@@ -75,7 +75,7 @@ class ShareService : LifecycleService() {
         mutableState.value = ShareState.Starting(method)
         when (method) {
             Method.EXISTING -> work = lifecycleScope.launch {
-                share(null, ShareError.NO_NETWORK) { findExisting(it) }
+                share(null, ShareError.NO_NETWORK) { now, _ -> findExisting(now) }
             }
             Method.HOTSPOT -> {
                 val before = currentInterfaces(connectivity)
@@ -84,7 +84,9 @@ class ShareService : LifecycleService() {
                     onStarted = { wifi ->
                         work?.cancel()
                         work = lifecycleScope.launch {
-                            share(wifi, ShareError.HOTSPOT_FAILED) { findOwnHotspot(it, before) }
+                            share(wifi, ShareError.HOTSPOT_FAILED) { now, late ->
+                                findOwnHotspot(now, before, acceptOld = late)
+                            }
                         }
                     },
                     onEnded = ::finish,
@@ -100,11 +102,15 @@ class ShareService : LifecycleService() {
     }
 
     /** Opens the proxy on the interface [find] picks, and watches both until the end. */
-    private suspend fun share(wifi: PairingPayload.Wifi?, notFound: ShareError, find: (List<Interface>) -> SharePoint?) {
+    private suspend fun share(
+        wifi: PairingPayload.Wifi?,
+        notFound: ShareError,
+        find: (now: List<Interface>, late: Boolean) -> SharePoint?,
+    ) {
         // The hotspot is announced a little before its address is set.
         var point: SharePoint? = null
         for (attempt in 1..ADDRESS_ATTEMPTS) {
-            point = withContext(Dispatchers.IO) { find(currentInterfaces(connectivity)) }
+            point = withContext(Dispatchers.IO) { find(currentInterfaces(connectivity), attempt > ADDRESS_ATTEMPTS / 2) }
             if (point != null || wifi == null) break
             delay(500)
         }

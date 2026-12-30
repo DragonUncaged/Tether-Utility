@@ -26,15 +26,15 @@ data class SharePoint(val interfaceName: String, val subnet: Subnet)
 
 /**
  * The interface of the hotspot the app has just started. [before] holds the
- * interfaces from just before, because a new one is the best sign there is.
+ * interfaces from just before: the hotspot is one that is new or has a new
+ * address. Until it shows up the answer is null, unless [acceptOld] is set.
  */
-fun findOwnHotspot(now: List<Interface>, before: List<Interface>): SharePoint? {
+fun findOwnHotspot(now: List<Interface>, before: List<Interface>, acceptOld: Boolean = false): SharePoint? {
     val old = before.map { it.name to it.subnets }.toSet()
-    return sharePoints(now.filter { it.role == Role.UNCLAIMED })
-        .maxByOrNull { point ->
-            val new = now.none { it.name == point.interfaceName && (it.name to it.subnets) in old }
-            (if (new) 2 else 0) + (if (HOTSPOT_NAME.containsMatchIn(point.interfaceName)) 1 else 0)
-        }
+    val (known, new) = now.filter { it.role == Role.UNCLAIMED }.partition { (it.name to it.subnets) in old }
+    fun best(interfaces: List<Interface>) =
+        sharePoints(interfaces).maxByOrNull { HOTSPOT_NAME.containsMatchIn(it.interfaceName) }
+    return best(new) ?: if (acceptOld) best(known) else null
 }
 
 /** The phone's own hotspot when it is on, or else the network it has joined. */

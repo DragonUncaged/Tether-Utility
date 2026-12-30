@@ -175,7 +175,12 @@ sharing. Take them from the app again.
 
 **"The last session did not end cleanly."** Run `sudo ./tether.sh restore`, on Windows
 `tether.ps1 restore` as administrator. This is needed after the command was killed or
-the computer lost power while connected.
+the computer lost power while connected. After `--mode local` no admin rights are
+needed: `./tether.sh restore`.
+
+**`restore` fails because a network adapter is gone for good.** Leave it out with
+`--forget`, for example `sudo ./tether.sh restore --forget en7`. `status` shows the
+names.
 
 **Connected, but nothing loads.** Check that the phone itself is online. With
 `--verbose` you see what the engine does. That output names the sites you visit, so
@@ -274,13 +279,13 @@ On 30 December 2026, on a Mac with Apple silicon:
 
 | What | How | Result |
 |---|---|---|
-| Go code | 76 unit tests with race detection; `go vet` for all three systems | pass |
-| Android app | 34 unit tests for the proxy, address rules, network choice and QR codes; lint with warnings as errors; debug build | pass |
+| Go code | 79 unit tests with race detection; `go vet` for all three systems | pass |
+| Android app | 37 unit tests for the proxy, address rules, network choice and QR codes; lint with warnings as errors; debug build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
-| The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, stop, restart with a new password | pass |
+| The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, stop, restart with a new password, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; wrong and missing password and private addresses refused | pass |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password | pass |
-| `--mode tunnel` | in **Linux containers**, through the app on the emulator, and against a stand-in: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, settings identical after Ctrl-C, engine crash and hard kill, with and without systemd-resolved | pass |
+| `--mode tunnel` | in **Linux containers**, through the app on the emulator, and against a stand-in: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS** | pass |
 
 A cable took the place of Wi-Fi between computer and emulator, so no real radio link
@@ -294,7 +299,8 @@ was involved.
 - the GitHub Actions workflow in `.github/workflows/test.yml`. It includes the Windows
   checks and has not run yet.
 - these commands on this page: everything under "Windows"; `sudo ./tether.sh connect`
-  and `restore` on macOS; and "Restoring the network by hand"
+  and `restore` on macOS; `restore --forget`; and "Restoring the
+  network by hand"
 
 ### Checks to do on real devices
 

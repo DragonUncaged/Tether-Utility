@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/brand"
 )
@@ -20,7 +22,12 @@ const (
 	exitNotRestored = 3 // the network settings still need "restore"
 )
 
-func main() { os.Exit(run(os.Args[1:])) }
+func main() {
+	// A write to a closed pipe normally ends a Go program on the spot. After
+	// Ctrl-C in "connect | tee log" that would skip restoring the network.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	os.Exit(run(os.Args[1:]))
+}
 
 func run(args []string) int {
 	if len(args) == 0 {
@@ -69,6 +76,9 @@ connect options
   --qr             Read the pairing text from the app instead of the above.
   --local-port N   The port for --mode local (default 2080).
   --verbose        Show the engine's log. It names the sites you visit.
+
+restore option
+  --forget NAME    Leave out a network adapter that is gone for good.
 
 You are asked for whatever is missing. The password and the pairing text are
 never accepted as arguments, because other users can see those. For scripts, put

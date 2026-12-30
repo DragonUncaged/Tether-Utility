@@ -31,10 +31,15 @@ func systemDir() string {
 	return "/var/lib/" + brand.ID
 }
 
-// userDir holds the engine and the session records of local mode.
+// userDir holds the engine and the session records of local mode. An admin gets
+// the system folder: sudo may keep HOME, and "restore" must not act with admin
+// rights on records that any program of that user can write.
 func userDir() (string, error) {
 	if d := os.Getenv(brand.EnvPrefix + "CACHE_DIR"); d != "" {
 		return d, nil
+	}
+	if proc.IsAdmin() {
+		return systemDir(), nil
 	}
 	d, err := os.UserCacheDir()
 	return filepath.Join(d, brand.ID), err
@@ -69,7 +74,12 @@ func (s session) write(path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o644)
+	// Write and rename, so a kill in between leaves no half-written record.
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func readSession(path string) (*session, error) {

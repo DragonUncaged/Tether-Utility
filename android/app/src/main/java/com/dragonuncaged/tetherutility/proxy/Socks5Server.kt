@@ -56,6 +56,9 @@ class Socks5Server(
     private val resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
     private val limits: Limits = Limits(),
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val threads: ExecutorService = Executors.newCachedThreadPool { work ->
+        Thread(null, work, "proxy", STACK_SIZE).apply { isDaemon = true }
+    },
 ) {
     @Volatile
     private var listener: ServerSocket? = null
@@ -69,10 +72,6 @@ class Socks5Server(
     private val bytesUp = AtomicLong()
     private val bytesDown = AtomicLong()
     private val devices = Devices(limits.deviceLinger, now)
-
-    private val threads: ExecutorService = Executors.newCachedThreadPool { work ->
-        Thread(null, work, "proxy", STACK_SIZE).apply { isDaemon = true }
-    }
 
     /** Port the server listens on, once [start] has returned. */
     val port: Int get() = listener?.localPort ?: 0
@@ -94,7 +93,15 @@ class Socks5Server(
             throw e
         }
         listener = socket
-        threads.execute { accept(socket) }
+        try {
+            // stop() may have run just before the line above and missed the socket.
+            if (stopped) throw IOException("stopped")
+            threads.execute { accept(socket) }
+        } catch (e: Throwable) { // no memory for a thread, or stopped just now
+            listener = null
+            socket.quietClose()
+            throw if (e is IOException) e else IOException(e)
+        }
     }
 
     /** Closes the port and every connection. The server cannot be started again. */
@@ -152,8 +159,10 @@ class Socks5Server(
                 device = client.inetAddress.also(devices::opened)
                 request(client, input, output)
             }
-        } catch (_: IOException) {
-            // The client went away or did not keep to the protocol. Nothing to do.
+        } catch (_: Throwable) {
+            // The client went away or did not keep to the protocol. Or the phone has
+            // no memory for another thread, which must cost this connection only: an
+            // error that leaves a thread ends the whole app.
         } finally {
             handshakeDone()
             device?.let(devices::closed)
@@ -213,8 +222,9 @@ class Socks5Server(
 
         var failure = REP_GENERAL_FAILURE
         val deadline = now() + limits.connectTimeout
-        for (candidate in candidates) {
-            val left = (deadline - now()).toInt()
+        for ((i, candidate) in candidates.withIndex()) {
+            // An address that never answers must leave time for the others.
+            val left = (deadline - now()).toInt() / (candidates.size - i)
             if (left <= 0) break
             val server = Socket()
             tracked(server) {
@@ -269,7 +279,7 @@ class Socks5Server(
                 lastActive.set(now())
             }
             to.shutdownOutput()
-        } catch (_: IOException) {
+        } catch (_: Throwable) { // see serve()
             from.quietClose()
             to.quietClose()
         }

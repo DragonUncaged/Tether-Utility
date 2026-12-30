@@ -17,6 +17,9 @@ func Isolate(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 }
 
+// Shield keeps Ctrl-C away from a short-lived tool.
+func Shield(cmd *exec.Cmd) { Isolate(cmd) }
+
 // job closes, and so ends the child, when our process ends for any reason.
 var job = sync.OnceValues(func() (windows.Handle, error) {
 	h, err := windows.CreateJobObject(nil, nil)

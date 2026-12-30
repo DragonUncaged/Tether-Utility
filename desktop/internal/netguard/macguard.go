@@ -93,7 +93,17 @@ func (g *macGuard) Apply(st State, dns string) error {
 func (g *macGuard) Restore(st State) error {
 	var errs []error
 	for _, l := range st.Links {
-		errs = append(errs, g.write(l))
+		err := g.write(l)
+		if err != nil {
+			// The service may have a new name by now. Its device still has the old one.
+			if out, lerr := g.run(networksetup, "-listnetworkserviceorder"); lerr == nil {
+				if svc := parseServiceOrder(out)[l.Name]; svc != "" && svc != l.Service {
+					l.Service = svc
+					err = g.write(l)
+				}
+			}
+		}
+		errs = append(errs, err)
 	}
 	g.flush()
 	return errors.Join(errs...)

@@ -33,7 +33,11 @@ class SharingInterfacesTest {
     @Test
     fun `finds the hotspot that has just appeared`() {
         val before = listOf(mobile, homeWifi, usb)
-        assertNull(findOwnHotspot(listOf(mobile, homeWifi), before))
+        // USB tethering was there already. It must not be taken for the hotspot
+        // while that has no address yet.
+        assertNull(findOwnHotspot(before, before))
+        assertEquals("rndis0", findOwnHotspot(before, before, acceptOld = true)?.interfaceName)
+        assertEquals("ap0", findOwnHotspot(before + hotspot, before + hotspot, acceptOld = true)?.interfaceName)
         assertEquals("ap0", findOwnHotspot(before + hotspot, before)?.interfaceName)
         // Under a name nobody has thought of, being new is enough.
         val odd = net("xyz7", Role.UNCLAIMED, "192.168.99.1/24")

@@ -138,21 +138,17 @@ func (c *connection) run(ctx context.Context) int {
 }
 
 func (c *connection) runLocal(ctx context.Context, bin string, cfg []byte) int {
-	p, err := engine.Start(ctx, bin, cfg, c.verbose)
-	if err != nil {
-		return failOrCancelled(ctx, err)
-	}
-	defer p.Stop()
-
 	dir, err := userDir()
 	if err != nil {
 		return fail(err)
 	}
 	record := filepath.Join(dir, "sessions", strconv.Itoa(os.Getpid())+".json")
-	if err := c.session(p, bin).write(record); err != nil {
-		return fail(err)
-	}
 	defer os.Remove(record)
+	p, err := engine.Start(ctx, bin, cfg, c.record(bin, record), c.verbose)
+	if err != nil {
+		return failOrCancelled(ctx, err)
+	}
+	defer p.Stop()
 
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(c.localPort))
 	say("")
@@ -222,14 +218,11 @@ func (c *connection) runTunnel(ctx context.Context, bin string, cfg []byte, ifac
 // tunnel runs from the first change until it is time to undo it. The engine has
 // stopped by the time it returns.
 func (c *connection) tunnel(ctx context.Context, bin string, cfg []byte, guard netguard.Guard, st netguard.State) error {
-	p, err := engine.Start(ctx, bin, cfg, c.verbose)
+	p, err := engine.Start(ctx, bin, cfg, c.record(bin, tunnelSessionPath()), c.verbose)
 	if err != nil {
 		return err
 	}
 	defer p.Stop()
-	if err := c.session(p, bin).write(tunnelSessionPath()); err != nil {
-		return err
-	}
 	if err := guard.Apply(st, engine.TunnelDNS); err != nil {
 		return err
 	}
@@ -239,15 +232,18 @@ func (c *connection) tunnel(ctx context.Context, bin string, cfg []byte, guard n
 	return c.watch(ctx, p)
 }
 
-func (c *connection) session(p *engine.Process, bin string) session {
-	s := session{
-		Mode: string(c.mode), Host: c.ph.host, Port: c.ph.port,
-		PID: os.Getpid(), EnginePID: p.PID(), Engine: bin, Since: time.Now().UTC().Truncate(time.Second),
+// record returns a function that notes the running engine in a file.
+func (c *connection) record(bin, path string) func(pid int) error {
+	return func(pid int) error {
+		s := session{
+			Mode: string(c.mode), Host: c.ph.host, Port: c.ph.port,
+			PID: os.Getpid(), EnginePID: pid, Engine: bin, Since: time.Now().UTC().Truncate(time.Second),
+		}
+		if c.mode == engine.ModeLocal {
+			s.LocalPort = c.localPort
+		}
+		return s.write(path)
 	}
-	if c.mode == engine.ModeLocal {
-		s.LocalPort = c.localPort
-	}
-	return s
 }
 
 // verify loads a tiny page through the connection. Failing only warns: the phone
@@ -409,6 +405,7 @@ func runCommand(name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	proc.Shield(cmd) // a second Ctrl-C must not break off the restoring
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {

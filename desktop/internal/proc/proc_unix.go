@@ -14,6 +14,9 @@ import (
 // Interrupt asks a process to exit.
 func Interrupt(p *os.Process) error { return p.Signal(syscall.SIGTERM) }
 
+// Shield keeps the terminal's Ctrl-C away from a short-lived tool.
+func Shield(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
+
 // Adopt does nothing here; see Isolate.
 func Adopt(*exec.Cmd) error { return nil }
 

@@ -34,7 +34,7 @@ run() {
 run 'TestTunnel/no_fallback' >"$work/loss.log" 2>&1 &
 loss=$!
 code=0
-run 'TestTunnel/(everything|an_engine|restore|a_wrong)' || code=1
+run 'TestTunnel/(everything|a_closed|an_engine|restore|a_wrong)' || code=1
 wait $loss || code=1
 cat "$work/loss.log"
 exit $code

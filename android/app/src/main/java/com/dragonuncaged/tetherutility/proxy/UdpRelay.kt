@@ -106,15 +106,19 @@ internal class UdpRelay(
     }
 
     private inline fun receive(socket: DatagramSocket, handle: (DatagramPacket) -> Unit) {
-        val buffer = ByteArray(65_535)
-        while (!socket.isClosed) {
-            try {
-                val packet = DatagramPacket(buffer, buffer.size)
-                socket.receive(packet)
-                handle(packet)
-            } catch (_: IOException) {
-                // Closed, which ends the loop, or one datagram that did not make it.
+        try {
+            val buffer = ByteArray(65_535)
+            while (!socket.isClosed) {
+                try {
+                    val packet = DatagramPacket(buffer, buffer.size)
+                    socket.receive(packet)
+                    handle(packet)
+                } catch (_: IOException) {
+                    // Closed, which ends the loop, or one datagram that did not make it.
+                }
             }
+        } catch (_: Throwable) { // out of memory; it must not end the whole app
+            close()
         }
     }
 

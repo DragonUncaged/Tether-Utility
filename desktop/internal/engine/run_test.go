@@ -62,7 +62,7 @@ func start(t *testing.T, ctx context.Context, behaviour string) (*Process, error
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Start(ctx, self, []byte("secret-config"), nil)
+	return Start(ctx, self, []byte("secret-config"), func(int) error { return nil }, nil)
 }
 
 func TestStartAndStop(t *testing.T) {
@@ -124,6 +124,28 @@ func TestCancelDuringStart(t *testing.T) {
 	defer cancel()
 	if _, err := start(t, ctx, "hangs"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A kill during a slow start must leave a record that "restore" can use.
+func TestRecordComesBeforeStarted(t *testing.T) {
+	t.Setenv("FAKE_ENGINE", "hangs")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	recorded := 0
+	_, err = Start(ctx, self, nil, func(pid int) error { recorded = pid; cancel(); return nil }, nil)
+	if !errors.Is(err, context.Canceled) || recorded == 0 {
+		t.Errorf("err = %v, recorded process %d", err, recorded)
+	}
+	full := errors.New("disk full")
+	pid := 0
+	_, err = Start(context.Background(), self, nil, func(p int) error { pid = p; return full }, nil)
+	if !errors.Is(err, full) || proc.Alive(pid) {
+		t.Errorf("err = %v, engine alive: %v", err, proc.Alive(pid))
 	}
 }
 

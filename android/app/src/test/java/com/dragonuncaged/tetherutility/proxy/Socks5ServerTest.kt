@@ -11,6 +11,10 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -37,8 +41,9 @@ class Socks5ServerTest {
         targets: TargetPolicy = TargetPolicy { true },
         peers: (InetAddress) -> Boolean = { true },
         resolve: (String) -> List<InetAddress> = { throw UnknownHostException(it) },
+        threads: ExecutorService = Executors.newCachedThreadPool(),
     ): Socks5Server {
-        val s = Socks5Server(LOOPBACK, Credentials(USER, PASS), targets, peers, resolve, limits)
+        val s = Socks5Server(LOOPBACK, Credentials(USER, PASS), targets, peers, resolve, limits, threads = threads)
         s.start(0)
         cleanup.addFirst(s::stop)
         return s
@@ -393,6 +398,53 @@ class Socks5ServerTest {
     }
 
     // ---- start and stop
+
+    @Test
+    fun `running out of threads costs one connection, not the app`() {
+        val escaped = AtomicInteger()
+        val full = AtomicInteger() // how many more threads there is no memory for
+        val pool = object : ThreadPoolExecutor(0, 100, 1, TimeUnit.SECONDS, SynchronousQueue(), { work ->
+            Thread(work).apply { setUncaughtExceptionHandler { _, _ -> escaped.incrementAndGet() } }
+        }) {
+            override fun execute(command: Runnable) {
+                if (full.getAndUpdate { maxOf(it - 1, 0) } > 0) throw OutOfMemoryError("pthread_create failed")
+                super.execute(command)
+            }
+        }
+        val s = server(threads = pool)
+        val port = echo()
+        for (command in listOf(1, 3)) {
+            val c = connect(s)
+            assertEquals(0, c.login())
+            full.set(1)
+            assertEquals(0, c.ask(command, LOOPBACK, if (command == 1) port else 0))
+            assertTrue(c.isClosed())
+        }
+        val c = connect(s)
+        c.login()
+        assertEquals(0, c.ask(1, LOOPBACK, port))
+        c.send(7)
+        assertEquals(listOf(7), c.read(1))
+        assertEquals(0, escaped.get())
+    }
+
+    @Test
+    fun `a dead address leaves time for the next one`() {
+        val dead = InetAddress.getByName("192.0.2.1") // reserved for documentation
+        val s = server(Limits(connectTimeout = 2_000), resolve = { listOf(dead, LOOPBACK) })
+        val c = connect(s)
+        c.login()
+        assertEquals(0, c.askName("two.test", echo()))
+    }
+
+    @Test
+    fun `stop during start leaves no open port`() {
+        val s = Socks5Server(LOOPBACK, Credentials(USER, PASS), { true })
+        s.stop()
+        for (attempt in 1..2) assertThrows(IOException::class.java) { s.start(0) }
+        assertFalse(s.isRunning)
+        assertEquals(0, s.port)
+    }
 
     @Test
     fun `stop closes everything at once`() {

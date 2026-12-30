@@ -20,3 +20,5 @@ func interrupt(p *os.Process) {
 
 // killBoth kills the command. Its job object takes the engine along.
 func killBoth(command, _ *os.Process) { command.Kill() }
+
+func interruptGroup(p *os.Process) { interrupt(p) }

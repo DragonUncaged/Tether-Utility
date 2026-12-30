@@ -1,10 +1,12 @@
 package e2e
 
 import (
+	"bufio"
 	"maps"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -167,6 +169,41 @@ func TestTunnel(t *testing.T) {
 			checkRestored(t)
 		})
 	}
+
+	// As in "connect | tee log", where Ctrl-C ends tee first, with a user who
+	// keeps pressing it.
+	t.Run("a closed pipe and more Ctrl-C do not stop the restoring", func(t *testing.T) {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(cli, args...)
+		cmd.Env = append(os.Environ(), env...)
+		cmd.Stdout, cmd.Stderr = w, w
+		ownGroup(cmd)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		w.Close()
+		sc := bufio.NewScanner(r)
+		for sc.Scan() && !strings.HasPrefix(sc.Text(), "Connected.") {
+		}
+		r.Close()
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		for {
+			interruptGroup(cmd.Process)
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("it ended with %v", err)
+				}
+				checkRestored(t)
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	})
 
 	t.Run("an engine crash restores the settings", func(t *testing.T) {
 		c := connect(t)

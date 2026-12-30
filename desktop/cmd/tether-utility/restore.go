@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,9 @@ func errNeedAdmin(cmd string) error {
 }
 
 func cmdRestore(args []string) int {
-	if code := parse(flag.NewFlagSet("restore", flag.ContinueOnError), args); code >= 0 {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	forget := fs.String("forget", "", "")
+	if code := parse(fs, args); code >= 0 {
 		return code
 	}
 	if err := stopOrphans(); err != nil {
@@ -68,6 +71,11 @@ func cmdRestore(args []string) int {
 		}
 	}
 	if st != nil {
+		if *forget != "" {
+			if err := forgetLink(st, *forget); err != nil {
+				return fail(err)
+			}
+		}
 		guard, err := netguard.New(runtime.GOOS, runCommand)
 		if err != nil {
 			return fail(err)
@@ -75,6 +83,7 @@ func cmdRestore(args []string) int {
 		if err := guard.Restore(*st); err != nil {
 			fmt.Fprintln(os.Stderr, "Error: the network settings could not be put back:", err)
 			fmt.Fprintln(os.Stderr, "They are still saved in", store.Path)
+			fmt.Fprintf(os.Stderr, "If a network adapter is gone for good, leave it out with --forget NAME. Saved: %s.\n", linkNames(st))
 			return exitNotRestored
 		}
 		if err := store.Clear(); err != nil {
@@ -86,6 +95,25 @@ func cmdRestore(args []string) int {
 	}
 	say("The network settings are back to what they were.")
 	return exitOK
+}
+
+// forgetLink leaves one network adapter out of what will be restored.
+func forgetLink(st *netguard.State, name string) error {
+	names := linkNames(st)
+	n := len(st.Links)
+	st.Links = slices.DeleteFunc(st.Links, func(l netguard.Link) bool { return l.Name == name })
+	if len(st.Links) == n {
+		return fmt.Errorf("no settings are saved for %q, only for %s", name, names)
+	}
+	return nil
+}
+
+func linkNames(st *netguard.State) string {
+	names := make([]string, len(st.Links))
+	for i, l := range st.Links {
+		names[i] = l.Name
+	}
+	return strings.Join(names, " and ")
 }
 
 // stopOrphans stops engines of local mode whose command was killed. Only macOS
@@ -173,11 +201,7 @@ func cmdStatus(args []string) int {
 		return fail(err)
 	}
 	if st != nil && !tunnelUp {
-		names := make([]string, len(st.Links))
-		for i, l := range st.Links {
-			names[i] = l.Name
-		}
-		say("The last session did not end cleanly. The original settings of %s are saved.", strings.Join(names, " and "))
+		say("The last session did not end cleanly. The original settings of %s are saved.", linkNames(st))
 		say("Run \"restore\" to put them back.")
 		code = exitNotRestored
 	}

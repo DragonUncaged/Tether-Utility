@@ -368,6 +368,20 @@ func TestMacRoundTrip(t *testing.T) {
 	}
 }
 
+func TestMacRenamedService(t *testing.T) {
+	f := fakeMac{dns: tunnelDNS + "\n", ipv6: []string{"IPv6: Off"}}
+	g := &macGuard{run: f.run}
+	st := newState("darwin")
+	st.Links = []Link{{Name: "en0", Service: "Old name", IPv6: "automatic"}}
+	if err := g.Restore(st); err != nil || f.dns != "" || f.ipv6[0] != "IPv6: Automatic" {
+		t.Errorf("err = %v, settings = %+v", err, f)
+	}
+	st.Links[0].Name = "en9"
+	if g.Restore(st) == nil {
+		t.Error("restoring a service that is gone was reported as done")
+	}
+}
+
 func TestMacProblems(t *testing.T) {
 	f := fakeMac{ipv6: []string{"IPv6: Automatic"}}
 	g := &macGuard{run: f.run}

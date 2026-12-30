@@ -50,7 +50,10 @@ type Process struct {
 //
 // The engine's log names every site the computer visits. Only its warnings and
 // errors are kept, in memory; verbose, when set, receives every line.
-func Start(ctx context.Context, bin string, config []byte, verbose func(string)) (*Process, error) {
+//
+// record is called with the process ID as soon as there is one. Starting takes a
+// while, and if we are killed meanwhile "restore" has to find the engine.
+func Start(ctx context.Context, bin string, config []byte, record func(pid int) error, verbose func(string)) (*Process, error) {
 	p := &Process{cmd: exec.Command(bin, "run", "-c", "stdin"), done: make(chan struct{})}
 	p.cmd.Stdin = bytes.NewReader(config)
 	proc.Isolate(p.cmd)
@@ -91,6 +94,10 @@ func Start(ctx context.Context, bin string, config []byte, verbose func(string))
 	}()
 	if err := <-startErr; err != nil {
 		return nil, fmt.Errorf("engine: could not start sing-box: %w", err)
+	}
+	if err := record(p.PID()); err != nil {
+		p.Stop()
+		return nil, err
 	}
 
 	timer := time.NewTimer(startTimeout)

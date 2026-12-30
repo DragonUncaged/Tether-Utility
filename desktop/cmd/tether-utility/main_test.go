@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
+
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/netguard"
 )
 
 const pairing = `{"v":1,"t":"tether-utility","socks":{"h":"192.168.43.1","p":1081,"auth":{"user":"u","pass":"secret-pass"}}}`
@@ -177,6 +179,16 @@ func TestDamagedState(t *testing.T) {
 		if code, out := capture(t, "", cmd); code == exitOK || !strings.Contains(out, "damaged") {
 			t.Errorf("%s: exit %d: %s", cmd, code, out)
 		}
+	}
+}
+
+func TestForgetLink(t *testing.T) {
+	st := &netguard.State{Links: []netguard.Link{{Name: "en0"}, {Name: "en7"}}}
+	if err := forgetLink(st, "en9"); err == nil || !strings.Contains(err.Error(), "en0 and en7") {
+		t.Errorf("an unknown name gives %v", err)
+	}
+	if err := forgetLink(st, "en7"); err != nil || linkNames(st) != "en0" {
+		t.Errorf("%v, left: %s", err, linkNames(st))
 	}
 }
 
