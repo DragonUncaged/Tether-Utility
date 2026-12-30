@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetherlinkutility.example/schemas/qr-payload.v1.json",
+  "title": "TLU pairing QR payload v1",
+  "description": "The JSON encoded in the pairing QR (and mirrored by internal/qrpayload/qrpayload.go and QrPayload.kt). Parsers MUST reject unknown fields and unknown versions. Non-JSON fallbacks (host:port, WIFI:...) are accepted by the join screens but are outside this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "t", "socks"],
+  "properties": {
+    "v": { "const": 1 },
+    "t": { "const": "tlu" },
+    "name": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Device name shown on the joining side, e.g. 'iPhone of Alex'."
+    },
+    "wifi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["s"],
+      "description": "Hotspot credentials. OPTIONAL: absent when the user did not save hotspot details and only the proxy is shared.",
+      "properties": {
+        "s": { "type": "string", "minLength": 1, "maxLength": 32, "description": "SSID" },
+        "p": { "type": "string", "maxLength": 63, "description": "Passphrase (empty for open networks)" },
+        "sec": { "enum": ["WPA", "WEP", "nopass"], "default": "WPA" }
+      }
+    },
+    "socks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["p"],
+      "properties": {
+        "h": {
+          "type": "string",
+          "maxLength": 253,
+          "description": "IPv4 address or hostname of the sharing phone. May be empty: 'the address this QR was reached from' (the joiner should prefer an explicit value and fall back to discovery)."
+        },
+        "p": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "auth": {
+          "description": "null for no-auth (v1 default); an object enables RFC 1929 user/password (per-session token).",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["user", "pass"],
+              "properties": {
+                "user": { "type": "string", "maxLength": 255 },
+                "pass": { "type": "string", "maxLength": 255 }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "quota": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "devices": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Advisory device limit (the phone enforces it)." }
+      }
+    }
+  },
+  "examples": [
+    {
+      "v": 1,
+      "t": "tlu",
+      "name": "iPhone of Alex",
+      "wifi": { "s": "TLU-AB12CD", "p": "s3cr3t-pass", "sec": "WPA" },
+      "socks": { "h": "192.168.43.1", "p": 1080, "auth": null },
+      "quota": { "devices": 5 }
+    }
+  ]
+}

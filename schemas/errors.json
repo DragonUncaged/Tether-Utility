@@ -1,0 +1,22 @@
+{
+  "$comment": "UI error code catalog (plan §8.4 item 4). Go returns codes only; the frontend renders i18n['error.'+code]. Every code must have an i18n string in every language shipped (Appendix B).",
+  "version": 1,
+  "errors": [
+    { "code": "no_servers", "i18n": "error.no_servers", "stage": "start", "recoverable": true, "when": "Nothing saved and nothing typed: the connect button has no address to use." },
+    { "code": "not_found", "i18n": "error.not_found", "stage": "scan", "recoverable": true, "when": "Discovery swept the candidates and no host answered the SOCKS5 greeting." },
+    { "code": "bad_address", "i18n": "error.bad_address", "stage": "start", "recoverable": true, "when": "Host is not an IP/hostname, or the port is outside 1..65535." },
+    { "code": "proxy_failed", "i18n": "error.proxy_failed", "stage": "start", "recoverable": true, "when": "SOCKS5 greeting/CONNECT through the phone failed (refused, timeout, REP != 0)." },
+    { "code": "proxy_unsupported", "i18n": "error.proxy_unsupported", "stage": "start", "recoverable": true, "when": "The endpoint is not SOCKS5 (wrong version byte), or demands an auth method we do not implement." },
+    { "code": "admin_cancelled", "i18n": "error.admin_cancelled", "stage": "elevate", "recoverable": true, "when": "The user dismissed the OS elevation prompt (pkexec / UAC / macOS auth)." },
+    { "code": "tunnel_failed", "i18n": "error.tunnel_failed", "stage": "tunnel", "recoverable": true, "when": "The helper could not create the TUN or apply routes/DNS." },
+    { "code": "engine_failed", "i18n": "error.engine_failed", "stage": "engine", "recoverable": true, "when": "sing-box exited with an error before the tunnel became usable." },
+    { "code": "engine_stopped", "i18n": "error.engine_stopped", "stage": "open", "recoverable": true, "when": "sing-box died while the tunnel was open (sub-state stopped=true; tunnel objects still held)." },
+    { "code": "tunnel_stopped", "i18n": "error.tunnel_stopped", "stage": "open", "recoverable": true, "when": "The helper/TUN vanished while the tunnel was open." },
+    { "code": "restore_failed", "i18n": "error.restore_failed", "stage": "close", "recoverable": true, "when": "Network settings could not be put back; the state file is kept for a retry." },
+    { "code": "cancelled", "i18n": "error.cancelled", "stage": "any", "recoverable": true, "when": "The user cancelled the in-flight operation (scan, open, close)." },
+    { "code": "unknown", "i18n": "error.unknown", "stage": "any", "recoverable": true, "when": "Anything not classified above." }
+  ],
+  "uiOnly": [
+    { "code": "scanning", "i18n": "state.scanning", "note": "Not an error: shown while a sweep is in progress." }
+  ]
+}

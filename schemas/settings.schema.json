@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetherlinkutility.example/schemas/settings.schema.json",
+  "title": "TLU desktop settings.json",
+  "description": "Matches internal/settings/settings.go. Stored at <UserConfigDir>/tetherlinkutility/settings.json, written atomically (temp + rename), mode 0600.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "servers"],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "servers": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Most recently used first. Deduplicated by host:port.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["host", "port", "lastUsedAt"],
+        "properties": {
+          "host": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "lastUsedAt": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "language": { "type": "string", "description": "Bcp47-ish UI language code, e.g. 'en' or 'tr'." },
+    "mode": { "enum": ["tunnel", "system", "local"] },
+    "keepRunning": { "type": "boolean", "description": "Keep the app in the tray when the window closes." },
+    "analytics": { "type": "boolean", "description": "Opt-in aggregate analytics (off by default)." },
+    "installId": { "type": "string", "description": "Random id generated on first run; never derived from hardware." }
+  },
+  "examples": [
+    {
+      "version": 1,
+      "servers": [
+        { "host": "192.168.43.1", "port": 1080, "lastUsedAt": "2026-12-30T12:00:00Z" }
+      ],
+      "language": "en",
+      "mode": "tunnel",
+      "keepRunning": true,
+      "analytics": false
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Runner entitlements (the iPhone app target).
+  - Hotspot Configuration: required to join the sharing phone's hotspot.
+  - Access WiFi Information: read the current SSID (optional, for UI).
+  NOTE: entitlements must also be enabled in the Apple Developer portal for
+  the App ID; they cannot be self-signed.
+-->
+<plist version="1.0">
+<dict>
+    <key>com.apple.developer.networking.HotspotConfiguration</key>
+    <true/>
+    <key>com.apple.developer.networking.wifi.info</key>
+    <true/>
+</dict>
+</plist>
