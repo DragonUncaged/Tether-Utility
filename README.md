@@ -1,114 +1,333 @@
-# `research/templates/` — starter code for the build (for the next agent)
+# Tether Utility
 
-These are **scaffolds**: the architecture, the hard-won facts and the test
-harness are written; the TODOs are the work left. They match
-`../../TetherLink_Utility_DeepDive_and_Build_Plan.md` §3.4 (module map), §8.2
-(component specs), §8.4 (schemas) and Appendices A–D (facts recovered from the
-vendor's binary and scripts).
+Use your Android phone's internet connection on a computer.
+
+- **On the phone**, an app opens a Wi-Fi hotspot (or uses a network you already
+  have) and shares its connection through a password-protected proxy.
+- **On the computer**, one command sends either everything or only the apps you
+  choose through that proxy.
+
+> **Status: works in tests, not yet tried on a real phone with mobile data, nor
+> with a real Mac or Windows PC in whole-computer mode.** See
+> [What was tested](#what-was-tested) before you rely on it.
+
+## How it works
 
 ```
-research/templates/
-├── AGENT_TODO.md              ← the checklist: what to do, in what order, with acceptance criteria
-├── desktop/                   ← Go module `example.com/tlu-desktop` — COMPILES + TESTS PASS today
-│   ├── cmd/tlucli/            the headless CLI (Phase 1 tool): probe · config · scan · qr
-│   ├── cmd/tlu-desktop/       Wails GUI adapter behind `-tags wails` (+ a stub main without the tag)
-│   └── internal/
-│       ├── engine/            sing-box config .Build(Options): 3 templates, JSON-validated
-│       ├── probe/             the SOCKS5 greeting probe (discovery + health check)
-│       ├── socks5/            minimal SOCKS5 client (CONNECT, IPv4/domain/IPv6, remote DNS)
-│       ├── socks5test/        fake SOCKS5 server for tests (ok / refuse / auth / silent / garbage)
-│       ├── discovery/         candidate IPs + concurrent sweep, gateway guess from /proc/net/route
-│       ├── wrapper/           session state machine (closed → opening → open → closing)
-│       ├── helper/            framed protocol (4-byte length + JSON) for the privileged helper
-│       ├── netguard/          restore-state store + per-OS command builders
-│       ├── sysproxy/          GNOME/KDE/macOS command builders (+ Windows TODO) & detection
-│       ├── qrpayload/         QR v1 encode/parse with host:port and WIFI: fallbacks
-│       └── settings/          JSON settings store (last 10 servers, atomic writes)
-├── android/                   Kotlin skeletons: ShareService, Socks5Server, ConnectVpnService, WifiJoiner, QrPayload, Manifest, build.gradle.kts
-├── ios/                       Swift skeletons: PacketTunnelProvider, HotspotConnector, entitlements, Info.plist
-├── scripts/                   install-tunnel-service.sh · restore-network-linux.sh · tlu-mac-restore.sh · tlu-win-setup.ps1
-└── schemas/                   qr-payload.v1.json · settings.schema.json · errors.json · event-frame.json · wails-bindings.md
+ computer                                     phone                     internet
+┌──────────────────────────┐  Wi-Fi   ┌──────────────────────┐
+│ your apps → sing-box ────┼─────────▶│ Tether Utility app   │──▶ mobile data
+│ (started by tether.sh /  │  SOCKS5, │ (username + password)│    or whatever the
+│  tether.ps1)             │  login   │                      │    phone is using
+└──────────────────────────┘          └──────────────────────┘
 ```
 
-## What is verified here, exactly
+The app is a SOCKS5 proxy. It makes the connections itself, so websites and the
+network see connections made by an app on the phone. The command on the computer
+runs [sing-box](https://sing-box.sagernet.org/), a separate open-source program,
+to bring your computer's traffic to the proxy.
 
-Run from `research/templates/desktop/` (any Go ≥ 1.22; this sandbox used
-`go1.27.5` unpacked to `/opt/go`):
+There are two ways to connect:
 
-```bash
-gofmt -l .            # prints nothing
-go vet ./...          # clean
-go build ./...        # builds (cmd/tlu-desktop without -tags wails is a stub that explains itself)
-go test ./...         # 10 packages, 57 test functions, all pass
-go run ./cmd/tlucli config -mode tunnel -host 192.168.43.1 -port 1080
-go run ./cmd/tlucli qr -host 192.168.43.1 -port 1080 -ssid TLU-AB12CD -pass s3cr3t
+| | `--mode tunnel` (default) | `--mode local` |
+|---|---|---|
+| What uses the phone | the whole computer | only apps you point at a proxy port |
+| Admin rights | needed | not needed |
+| Changes to the computer | DNS, IPv6 and routes, put back afterwards | none |
+| When the phone disappears | traffic stops; it does not fall back to another connection | those apps have no connection |
+
+## What is supported
+
+| | |
+|---|---|
+| Phone | Android 8.0 or newer. An iPhone cannot share this way; `ios/` is an unfinished sketch of the receiving side. |
+| macOS | Apple silicon and Intel |
+| Linux | x86-64 and ARM64, with or without systemd-resolved |
+| Windows | 10 and 11, x64 and ARM64 |
+| Traffic | TCP and UDP over IPv4, and names resolved through the phone. In whole-computer mode IPv6 is switched off, and `ping` does not work. |
+
+There are no ready-made downloads yet, so you build both parts yourself. That
+takes one command each.
+
+## 1. The phone
+
+You need [Android Studio](https://developer.android.com/studio), or JDK 17 and the
+Android SDK (platform 36, build tools 35.0.0).
+
+```sh
+cd android
+export ANDROID_HOME=/path/to/your/android/sdk
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Nothing else in this folder has been compiled: there was no Kotlin, Swift or
-PowerShell toolchain in the sandbox. Treat those files as reviewed-by-eye
-templates; the first thing to do on a real machine is get each one building.
+For the last line the phone needs USB debugging turned on. You can also copy the
+APK to the phone and open it there.
 
-## What the Go code already proves (the useful part)
+Then:
 
-- **The sing-box configs are right** (`internal/engine/config.go`): the three
-  modes from Appendix C — Linux/macOS tunnel (`auto_route`+`strict_route`,
-  `gvisor` stack, DNS `remote` over the phone, AAAA/HTTPS emptied,
-  `PHONE_IP/32 → direct`), Windows tunnel (`fakeip`, `dns.msftncsi.com`
-  predefine, half routes `0.0.0.0/1` + `128.0.0.0/1`), and the local `mixed`
-  inbound. `Build` validates the IP literal, the ports, and that the rendered
-  output is valid JSON. Tests assert the leak-relevant fields by name.
-- **The SOCKS5 contract is executable** (`internal/socks5`, `internal/probe`,
-  `internal/socks5test`): greeting `05 01 00` → expect `05 00`; CONNECT with
-  domain ATYP so DNS resolves on the phone; `ReplyError{Code}` for non-zero
-  REP; timeouts honoured; context cancellation honoured (set deadline in the
-  past to wake a blocked read).
-- **Discovery is deterministic** (`internal/discovery`): gateway first, the
-  /24 of each interface's own address (a /16 never becomes 65k probes),
-  network/broadcast skipped, self skipped, dedupe, cap, 64-way concurrent,
-  first hit wins and cancels the rest.
-- **The state machine the UI renders** is in `internal/wrapper` with all 13
-  error codes; `lost`/`stopped` are sub-flags of `open`, never a fallback.
-- **The restart safety net** is a design in `internal/netguard`: state saved
-  atomically *before* any change, second save refused (`ErrPending`), cleared
-  only after a verified restore; per-OS command lists mirror the vendor's
-  public scripts (resolvectl / resolv.conf+sysctl / networksetup / PowerShell).
+1. Open **Tether Utility** and choose how the computer should reach the phone.
+   - **Create a hotspot**: the app starts its own Wi-Fi network. Try this first.
+     Many phones cannot be on Wi-Fi at the same time, so turn Wi-Fi off if it
+     fails.
+   - **Use my phone's hotspot or current Wi-Fi**: turn on the hotspot in Android's
+     settings first, or have both on the same Wi-Fi.
+2. Tap **Start sharing**. Android asks for permission the first time. "Nearby
+   devices" (or location, before Android 13) is what it requires for a hotspot. The
+   app does not read your location.
+3. Leave the app or turn off the screen if you like. A notification stays, with a
+   button to stop.
 
-## Conventions
+The screen shows the Wi-Fi name and password, then the address, port, username and
+password for the computer. The QR code and **Copy pairing text** hold all of it.
+**The username and password are new every time you start sharing.**
 
-- **`TODO(agent):`** marks work left. `grep -rn "TODO(agent)" .` lists it all.
-  Every TODO says *what* and usually *why*; none should be deleted without
-  doing the work.
-- **Error codes are the UI contract** (`schemas/errors.json`). Go returns a
-  code; the page renders `i18n["error." + code]`. Do not invent new codes
-  without adding them to that file and to both languages.
-- **The GUI is behind `-tags wails`** so `go build ./...` never needs the Wails
-  module. When you wire it up: `go get github.com/wailsapp/wails/v2@latest`,
-  build with `-tags wails`, and copy `research/extracted_index.html` +
-  `research/extracted_app.js` into `cmd/tlu-desktop/frontend/` as the starting
-  page (the embed path is `all:frontend`).
-- **Schemas before code**: if you change a wire format, change
-  `schemas/*.json` first — `internal/qrpayload` and `android/.../QrPayload.kt`
-  must stay byte-compatible (there is a spec sample in both plus in the JSON
-  Schema example).
+## 2. The computer
 
-## The short path from here (details in `AGENT_TODO.md`)
+Install [Go](https://go.dev/dl/) 1.24 or newer, and get this repository. **Build
+the command while you still have internet**, by running `help` once as shown below.
 
-1. **Phase 0 spike**: on Android, run `Socks5Server.kt` inside
-   `ShareService.kt`; from the desktop run
-   `go run ./cmd/tlucli probe -host <phone> -port 1080` then
-   `go run ./cmd/tlucli config -mode tunnel -host <phone> -port 1080 > sb.json`
-   and `sing-box run -c sb.json` (config is already proven valid JSON).
-2. **Phase 1 CLI**: fill `engine.Run/supervisor`, privilege helper, netguard
-   apply+restore, `tlucli connect`; acceptance = the §6.6 leak checklist.
-3. **Phase 2 Android MVP**: the five Kotlin files, plus the Compose UI, QR,
-   device limit, `vpn`/`connectedDevice` FGS types.
-4. **Phases 3–8** as in the plan (§8.5); `AGENT_TODO.md` maps every remaining
-   TODO to a phase and a file.
+The first `connect` downloads sing-box (about 26 MB). If the computer has no other
+connection, that goes through the phone.
 
-## Provenance / caution
+### macOS and Linux
 
-The Go packages were written from the facts in the plan; where the plan says
-[INFERRED] the code says so too. Two known rough edges are documented in the
-code rather than hidden: an IPv6 `socks.h` host produces `"<host>/32"` in the
-`ip_cidr` rule (IPv4-only in the template — reject or convert), and the Wails
-adapter has not been compiled (no Wails deps here). Both are marked.
+```sh
+cd desktop
+./tether.sh help
+```
+
+Join the phone's Wi-Fi. Then connect the whole computer:
+
+```sh
+sudo ./tether.sh connect
+```
+
+or only some apps:
+
+```sh
+./tether.sh connect --mode local
+```
+
+It asks for the address, port, username and password from the app. Press **Ctrl-C**
+to disconnect.
+
+### Windows
+
+In PowerShell, in the `desktop` folder. For the whole computer, open PowerShell with
+"Run as administrator".
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tether.ps1 help
+powershell -ExecutionPolicy Bypass -File .\tether.ps1 connect
+powershell -ExecutionPolicy Bypass -File .\tether.ps1 connect --mode local
+```
+
+### Using `--mode local`
+
+Set `127.0.0.1`, port `2080`, as the HTTP or SOCKS5 proxy in the app. For example:
+
+```sh
+curl -x socks5h://127.0.0.1:2080 https://example.com/
+```
+
+In Firefox: Settings → Network Settings → Manual proxy configuration → SOCKS Host
+`127.0.0.1`, port `2080`, SOCKS v5, and "Proxy DNS when using SOCKS v5".
+
+### Giving the details another way
+
+```sh
+./tether.sh connect --mode local --host 192.168.43.1 --port 1080 --user tu-abcde  # asks for the password only
+./tether.sh connect --mode local --qr            # paste the app's pairing text
+./tether.sh connect --mode local --qr < file     # read it from a file or a pipe
+```
+
+Scripts can set `TETHER_PASSWORD` or `TETHER_QR`. A password on the command line is
+not accepted, because other users of the computer can see it there. For the same
+reason do not write `sudo TETHER_PASSWORD=...`; use
+`sudo --preserve-env=TETHER_PASSWORD ./tether.sh connect ...`.
+
+### All commands
+
+| | |
+|---|---|
+| `connect` | Connect until Ctrl-C. |
+| `restore` | Put the network settings back after a crash, a kill or a restart. |
+| `status` | Show whether you are connected and whether anything needs restoring. |
+| `help` | Show all options. |
+| `scan`, `probe`, `config`, `qr` | For troubleshooting. `help` explains them. |
+
+`connect` and `restore` end with 0 when all is well, 1 when something failed, 2 for
+wrong usage and 3 when network settings are still waiting to be restored.
+
+## Troubleshooting
+
+**The app cannot start a hotspot.** Turn off Wi-Fi and Android's own hotspot. Before
+Android 13, Location must be on. If the phone does not let apps do it, use its own
+hotspot with the second option.
+
+**"The phone does not answer."** Is sharing still on? Is the computer on the phone's
+Wi-Fi? Do address and port match the screen? `./tether.sh probe --host ADDRESS` checks
+only this and sends no password.
+
+**"The phone refused the username or password."** They change every time you start
+sharing. Take them from the app again.
+
+**"The last session did not end cleanly."** Run `sudo ./tether.sh restore`, on Windows
+`tether.ps1 restore` as administrator. This is needed after the command was killed or
+the computer lost power while connected.
+
+**Connected, but nothing loads.** Check that the phone itself is online. With
+`--verbose` you see what the engine does. That output names the sites you visit, so
+look through it before you share it.
+
+**A company VPN or another tunnel is running.** Turn it off, or use `--mode local`.
+
+### Restoring the network by hand
+
+You need this only if `restore` itself fails. The original settings are in
+`network-restore.json` in `/var/lib/tether-utility` (Linux),
+`/Library/Application Support/tether-utility` (macOS) or
+`C:\Program Files\tether-utility` (Windows). First restart the computer: that removes
+the tunnel and its routes. Then:
+
+macOS, for a Wi-Fi connection with automatic settings:
+
+```sh
+sudo networksetup -setdnsservers Wi-Fi Empty
+sudo networksetup -setv6automatic Wi-Fi
+```
+
+Linux. IPv6 comes back by itself with the restart. If `/etc/resolv.conf` still says
+"Written by Tether Utility", restart your network manager, or write your router's
+address into it:
+
+```sh
+echo "nameserver 192.168.1.1" | sudo tee /etc/resolv.conf
+```
+
+Windows, in PowerShell as administrator, with your adapter's name:
+
+```powershell
+netsh interface ipv4 set dnsservers name="Wi-Fi" source=dhcp
+Enable-NetAdapterBinding -Name "Wi-Fi" -ComponentID ms_tcpip6
+```
+
+Then delete `network-restore.json`.
+
+## Security
+
+- The proxy always asks for the username and password. They are random, made on the
+  phone, new for each session and not stored there. Anyone who sees the screen or the
+  QR code can use your connection until you stop sharing.
+- **The Wi-Fi password is what protects the link.** SOCKS5 itself is not encrypted, so
+  on a shared or open Wi-Fi others may be able to read the proxy password and any
+  traffic that is not encrypted by itself, as HTTPS is. Prefer the app's own hotspot.
+- The proxy listens only on the network you share over, never on mobile data. It
+  reaches the public internet only. The phone itself, your home network, a company VPN
+  and other private addresses are refused.
+- The app does not log or store which sites are used. The computer keeps sing-box's
+  warnings in memory only.
+- The command does not write the password to disk or put it in process arguments.
+- sing-box comes from its official GitHub releases. The version is pinned, and both
+  the archive and the program must match SHA-256 hashes in this repository, at the
+  download and at every start.
+- In whole-computer mode sing-box and this command run with admin rights. `sudo` runs
+  whatever is in your copy of this repository, so keep that folder yours.
+
+**Your carrier.** Your contract still applies, including any rule about tethering or
+sharing data. This project makes no promise that a carrier cannot notice sharing.
+
+## Building and testing
+
+```sh
+scripts/test.sh                # all checks that change no network settings, side by side
+scripts/test.sh go shell       # only some: go, vet, e2e, shell, android
+scripts/test-tunnel-linux.sh   # whole-computer mode, in disposable Linux containers
+```
+
+The first needs Go; ShellCheck and the Android SDK are used if they are there. The
+second needs docker, podman or Apple's `container` as well.
+
+You can try the command without a phone. In `desktop/`:
+
+```sh
+go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080 and prints its login
+./tether.sh connect --mode local --host 127.0.0.1 --user test-user
+```
+
+| Folder | |
+|---|---|
+| `android/app/` | the app: `proxy/` (server), `share/` (hotspot, service), `pairing/` (QR), `ui/` |
+| `desktop/tether.sh`, `tether.ps1` | find or build the command and start it |
+| `desktop/cmd/tether-utility/` | the command |
+| `desktop/internal/` | `engine` (sing-box), `netguard` (save and restore settings), `socks5`, `qrpayload`, … |
+| `desktop/e2e/` | end-to-end tests with the real engine |
+| `schemas/`, `testdata/qr/` | the pairing format, and samples that both sides test against |
+
+The product name is in one place per platform: `android/app/src/main/res/values/strings.xml`
+and `desktop/internal/brand/brand.go`.
+
+## What was tested
+
+On 30 December 2026, on a Mac with Apple silicon:
+
+| What | How | Result |
+|---|---|---|
+| Go code | 76 unit tests with race detection; `go vet` for all three systems | pass |
+| Android app | 34 unit tests for the proxy, address rules, network choice and QR codes; lint with warnings as errors; debug build | pass |
+| Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
+| The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, stop, restart with a new password | pass |
+| Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; wrong and missing password and private addresses refused | pass |
+| `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password | pass |
+| `--mode tunnel` | in **Linux containers**, through the app on the emulator, and against a stand-in: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, settings identical after Ctrl-C, engine crash and hard kill, with and without systemd-resolved | pass |
+| `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS** | pass |
+
+A cable took the place of Wi-Fi between computer and emulator, so no real radio link
+was involved.
+
+**Not tested:**
+
+- a real phone, real mobile data, and any Android version but 15
+- whole-computer mode on a real Mac, and on a Linux desktop outside a container
+- anything at all on Windows
+- the GitHub Actions workflow in `.github/workflows/test.yml`. It includes the Windows
+  checks and has not run yet.
+- these commands on this page: everything under "Windows"; `sudo ./tether.sh connect`
+  and `restore` on macOS; and "Restoring the network by hand"
+
+### Checks to do on real devices
+
+1. Phone on mobile data, Wi-Fi off: **Create a hotspot**, join it with a computer, and
+   open a few sites with `--mode local`.
+2. The same with the phone's own hotspot and the second option.
+3. Screen off for 30 minutes during a download: does it continue?
+4. On a Mac, note `networksetup -getdnsservers Wi-Fi` and
+   `networksetup -getinfo Wi-Fi`. Run `sudo ./tether.sh connect`, open sites, press
+   Ctrl-C. Both must show the same as before.
+5. Again, but end it with `sudo pkill -9 tether-utility` and then
+   `sudo ./tether.sh restore`.
+6. While connected, stop sharing on the phone: nothing may load until you press Ctrl-C.
+7. Steps 4 to 6 on Windows 11, with `Get-DnsClientServerAddress` and
+   `Get-NetAdapterBinding -ComponentID ms_tcpip6`, and killing it in Task Manager.
+8. While connected, open a DNS leak test page: it may show only resolvers reached
+   through the phone.
+
+## Not done yet
+
+- Signed releases and app stores: you get a debug build, made by yourself.
+- `desktop/cmd/tether-utility-gui/`: the start of a desktop window. It cannot connect.
+  `desktop/internal/helper`, `wrapper` and `settings` belong to it, and so do most files
+  in `schemas/`.
+- `android/unfinished/phone-to-phone/`: using a sharing phone from another phone. Not
+  part of the app.
+- `ios/`: a sketch for using a sharing phone from an iPhone. Never built.
+- IPv6 through the tunnel, a limit on data or devices, and choosing the hotspot's name.
+
+## Licences
+
+sing-box is a separate program under the GNU GPL, version 3 or later, with an extra
+condition about its name. It is not part of this repository. The command downloads it
+from the project's own releases and keeps its licence file next to it.
+
+This repository has no licence file yet.
