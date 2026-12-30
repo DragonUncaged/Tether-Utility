@@ -1,0 +1,40 @@
+#!/bin/sh
+# Tests whole-computer mode on Linux inside a disposable container, because it
+# changes DNS, IPv6 and routes. Needs Go and docker, podman or Apple's container.
+set -eu
+cd "$(dirname "$0")/../desktop"
+
+tool=${CONTAINER_TOOL:-}
+for t in docker podman container; do
+    [ -n "$tool" ] || ! command -v $t >/dev/null || tool=$t
+done
+case $tool in
+    "") echo "Install docker, podman or Apple's container first." >&2; exit 1 ;;
+    container) access="--cap-add ALL" ;; # a virtual machine of its own
+    *) access="--privileged --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0" ;;
+esac
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export GOOS=linux CGO_ENABLED=0
+go build -o "$work/tether-utility" ./cmd/tether-utility
+go test -c -o "$work/e2e.test" ./e2e
+
+run() {
+    # shellcheck disable=SC2086 # several options in one variable
+    "$tool" run --rm $access -v "$work:/t:ro" \
+        -e TETHER_E2E=tunnel -e TETHER_E2E_CLI=/t/tether-utility \
+        docker.io/library/debian:13-slim sh -ec '
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends ca-certificates iproute2 nftables procps >/dev/null
+            exec /t/e2e.test -test.v -test.timeout 5m -test.run "$1"' sh "$1"
+}
+
+# Two halves side by side, each in a network of its own.
+run 'TestTunnel/no_fallback' >"$work/loss.log" 2>&1 &
+loss=$!
+code=0
+run 'TestTunnel/(everything|an_engine|restore|a_wrong)' || code=1
+wait $loss || code=1
+cat "$work/loss.log"
+exit $code
