@@ -1,60 +1,65 @@
-// Android app module template (Kotlin DSL). Not a complete build: the point is
-// the SDK levels, the Compose setup, and the dependency list the plan expects.
-//
-// TODO(agent): generate the Gradle wrapper (gradlew) in this folder, add
-// settings.gradle.kts + the root build file, and a real launcher icon.
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
-    id("com.android.application") version "8.7.0"
-    id("org.jetbrains.kotlin.android") version "2.0.21"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
-    namespace = "com.example.tlu"
-    compileSdk = 35
+    namespace = "com.dragonuncaged.tetherutility"
+    compileSdk = 36
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "com.example.tlu"
-        // LocalOnlyHotspot is API 26. Below 26 the app cannot share at all.
-        minSdk = 26
-        targetSdk = 35
+        applicationId = "com.dragonuncaged.tetherutility"
+        minSdk = 26 // the first version with an app-controlled hotspot
+        targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0-template"
+        versionName = "0.1.0"
     }
 
-    buildTypes {
-        release {
-            isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-        }
-    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    lint {
+        warningsAsErrors = true
+        // Newer library and tool versions appear all the time; that must not
+        // break a build that did not change.
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
+        // It wants the launcher icon out of mipmap-anydpi-v26, where aapt2 does not find it.
+        disable += "ObsoleteSdkInt"
+    }
+    testOptions.unitTests.all {
+        // The test classes share nothing, so run them side by side.
+        it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+        it.systemProperty("fixtures", rootDir.resolve("../testdata/qr").path)
+        it.systemProperty("updateFixtures", providers.gradleProperty("updateFixtures").isPresent)
+        it.inputs.dir(rootDir.resolve("../testdata/qr"))
+        it.inputs.file(rootDir.resolve("../schemas/qr-payload.v1.json"))
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+        allWarningsAsErrors = true
+    }
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-
-    // Compose BOM — pick the versions that match the AGP/Kotlin above.
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3")
-
-    // QR: either the bundled ML Kit scanner or ZXing core for encoding.
-    implementation("com.google.zxing:core:3.5.3")
-    // implementation("com.google.mlkit:barcode-scanning:17.3.0") // connect mode
-
-    // Coroutines (StateFlow in the services).
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-
-    // TODO(agent): the connect-mode engine. Choose one:
-    //   - hev-socks5-tunnel via NDK/CMake (C, small, what HotShare uses), or
-    //   - tun2socks (Go/gVisor) via gomobile (bigger .aar).
-    // implementation(project(":hev-socks5-tunnel")) // JNI wrapper module
+    implementation(libs.androidx.core)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.compose)
+    implementation(libs.androidx.lifecycle.service)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
+    implementation(libs.coroutines.android)
+    implementation(libs.serialization.json)
+    implementation(libs.zxing.core)
+    testImplementation(libs.junit)
 }

@@ -1,7 +1,9 @@
-// ConnectVpnService.kt — connect mode ("use another phone's internet"), plan §5.4.
+// ConnectVpnService.kt — using another phone's internet on this phone.
+//
+// Not part of the app: see README.md in this folder.
 //
 // This is a VpnService with NO packet processing of its own yet: it creates a
-// TUN that captures the device's traffic, and the plan's engine (hev-socks5-
+// TUN that captures the device's traffic, and an engine (hev-socks5-
 // tunnel via JNI, or tun2socks) is what turns those packets into a SOCKS5
 // stream to the sharing phone.
 //
@@ -18,7 +20,7 @@
 //   - setUnderlyingNetworks(listOf(wifiNetwork)) on API 31+ (else traffic
 //     prefers mobile data).
 //   - try/catch on establish(); onRevoke -> stopSelf + notify UI.
-package com.example.tlu.vpn
+package com.dragonuncaged.tetherutility.vpn
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -35,12 +37,12 @@ import java.io.File
 class ConnectVpnService : VpnService() {
 
     companion object {
-        private const val TAG = "TLU/ConnectVpn"
-        private const val CHANNEL_ID = "tlu-vpn"
+        private const val TAG = "Tether/ConnectVpn"
+        private const val CHANNEL_ID = "vpn"
         private const val NOTIF_ID = 2
 
-        const val ACTION_START = "com.example.tlu.action.VPN_START"
-        const val ACTION_STOP = "com.example.tlu.action.VPN_STOP"
+        const val ACTION_START = "com.dragonuncaged.tetherutility.action.VPN_START"
+        const val ACTION_STOP = "com.dragonuncaged.tetherutility.action.VPN_STOP"
         const val EXTRA_HOST = "host"
         const val EXTRA_PORT = "port"
 
@@ -76,7 +78,7 @@ class ConnectVpnService : VpnService() {
 
     private fun startTunnel(): Boolean {
         val builder = Builder()
-            .setSession("Tether Link Utility")
+            .setSession("Tether Utility")
             .setMtu(TUN_MTU)
             .addAddress(TUN_ADDR, TUN_PREFIX)
             .addRoute("0.0.0.0", 0)
@@ -145,7 +147,7 @@ class ConnectVpnService : VpnService() {
         )
         val n = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_vpn_ic)
-            .setContentTitle("Tether Link Utility — connected")
+            .setContentTitle("Tether Utility — connected")
             .setContentText("Through $socksHost:$socksPort")
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())

@@ -1,93 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  AndroidManifest template for the TLU phone app (plan §5.6).
-  Package com.example.tlu is a placeholder — pick your own applicationId
-  (the vendor's is com.alparslan.tetherlinkutility).
-
-  Permissions and why (see plan §5.5 for the full table):
-    NEARBY_WIFI_DEVICES  API 33+: LocalOnlyHotspot / Wi-Fi suggestions. With
-                         android:usesPermissionFlags="neverForLocation" you do
-                         NOT need ACCESS_FINE_LOCATION on 33+.
-    ACCESS_FINE_LOCATION API 26..32 only (LocalOnlyHotspot + SSID access);
-                         declare with maxSdkVersion="32".
-    ACCESS_WIFI_STATE / CHANGE_WIFI_STATE  hotspot + suggestions.
-    INTERNET             the SOCKS5 server itself.
-    ACCESS_NETWORK_STATE to notice Wi-Fi changes.
-    FOREGROUND_SERVICE + typed FGS permissions: Android 14 requires the
-                         specific *_SPECIAL_USE/type permission for each FGS
-                         type; a VPN app MUST use foregroundServiceType="vpn".
-    POST_NOTIFICATIONS   Android 13+ for the ongoing notification.
-    CAMERA               only the connect mode (QR scan).
--->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- The proxy and its way to the internet. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- LocalOnlyHotspot / Wi-Fi join -->
+    <!-- The app's own hotspot. Android 13 and later ask for "nearby devices",
+         earlier versions for the location. The app never reads a location. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission
         android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="33" />
     <uses-permission
+        android:name="android.permission.ACCESS_COARSE_LOCATION"
+        android:maxSdkVersion="32" />
+    <uses-permission
         android:name="android.permission.ACCESS_FINE_LOCATION"
         android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 
-    <!-- Foreground services (Android 14 typed FGS) -->
+    <!-- Sharing goes on with the screen off, with a notification to stop it. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_VPN" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Connect mode: QR scan -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
-
-    <!-- Wi-Fi scanning on some OEMs benefits from location services on 33+ -->
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
+    <uses-feature
+        android:name="android.hardware.wifi"
+        android:required="true" />
 
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.TLU"
-        android:usesCleartextTraffic="false">
+        android:theme="@style/Theme.App"
+        tools:targetApi="31">
 
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
-            android:screenOrientation="portrait">
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!-- Share mode: runs the hotspot + SOCKS5 server.
-             Type connectedDevice is the one that covers hotspot/USB/BT tethering;
-             on Android 14 startForeground must also pass the matching type. -->
         <service
             android:name=".share.ShareService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
-
-        <!-- Connect mode: the app-scoped TUN that routes the device's traffic
-             through the phone's SOCKS5 port. Type vpn is mandatory on 14+. -->
-        <service
-            android:name=".vpn.ConnectVpnService"
-            android:exported="false"
-            android:permission="android.permission.BIND_VPN_SERVICE"
-            android:foregroundServiceType="vpn">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-        </service>
-
-        <!-- Android 12+ requires an explicit <queries> for some intents; the
-             settings-intent fallback only needs the standard one. -->
     </application>
 </manifest>

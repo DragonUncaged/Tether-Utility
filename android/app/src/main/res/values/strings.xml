@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The product name. Every other place in the app uses this one. -->
+    <string name="app_name">Tether Utility</string>
+
+    <string name="intro">Share this phone\'s internet connection with a computer. The computer joins the phone\'s Wi-Fi and connects with the Tether Utility desktop command.</string>
+    <string name="method_title">How should the computer reach this phone?</string>
+    <string name="method_hotspot">Create a hotspot</string>
+    <string name="method_hotspot_detail">The app starts its own Wi-Fi network. Try this first.</string>
+    <string name="method_existing">Use my phone\'s hotspot or current Wi-Fi</string>
+    <string name="method_existing_detail">Turn on the hotspot in Android\'s settings first, or have the phone and the computer on the same Wi-Fi.</string>
+    <string name="start">Start sharing</string>
+    <string name="stop">Stop sharing</string>
+    <string name="starting">Starting…</string>
+    <string name="starting_hotspot">Starting the hotspot. This can take half a minute.</string>
+    <string name="carrier_note">Your carrier\'s terms still apply to the data you share.</string>
+
+    <string name="sharing_on">Sharing is on</string>
+    <string name="step_wifi">1. Join this Wi-Fi on the computer</string>
+    <string name="step_wifi_existing">1. Put the computer on the same network</string>
+    <string name="step_wifi_existing_detail">Join this phone\'s hotspot, or the Wi-Fi this phone is on.</string>
+    <string name="step_connect">2. Enter this in the desktop command</string>
+    <string name="wifi_name">Wi-Fi name</string>
+    <string name="wifi_password">Wi-Fi password</string>
+    <string name="wifi_open">None. The network is open.</string>
+    <string name="address">Address</string>
+    <string name="port">Port</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="qr_description">QR code with the connection details</string>
+    <string name="qr_note">The code holds all of the above, passwords included. Show it only to people you share with.</string>
+    <string name="copy_pairing">Copy pairing text</string>
+    <string name="copied">Pairing text copied</string>
+    <string name="devices">Devices</string>
+    <string name="data_used">Data used</string>
+    <string name="data_detail">%1$s up, %2$s down</string>
+
+    <string name="error_permission">Android did not allow the hotspot. Allow the permission and try again, or use your phone\'s own hotspot, which needs no permission.</string>
+    <string name="error_location_off">On this Android version an app can only start a hotspot while Location is turned on. Turn it on and try again. The app does not read your location.</string>
+    <string name="error_hotspot_failed">Android could not start the hotspot. Turn off Wi-Fi and the phone\'s own hotspot and try again, or choose “Use my phone\'s hotspot or current Wi-Fi”.</string>
+    <string name="error_hotspot_not_allowed">This phone does not let apps start a hotspot. Turn on the hotspot in Android\'s settings and choose “Use my phone\'s hotspot or current Wi-Fi”.</string>
+    <string name="error_hotspot_stopped">Android turned the hotspot off, so sharing has stopped.</string>
+    <string name="error_no_network">There is no hotspot or Wi-Fi to share over. Turn on the phone\'s hotspot or connect to Wi-Fi, then try again.</string>
+    <string name="error_network_lost">The network you were sharing over is gone, so sharing has stopped.</string>
+    <string name="error_proxy">The app could not open a port to share through. Try again.</string>
+    <string name="open_app_settings">App permissions</string>
+    <string name="open_location_settings">Location settings</string>
+    <string name="open_wifi_settings">Network settings</string>
+
+    <string name="channel_name">Sharing</string>
+    <string name="channel_description">Shown while this phone shares its connection</string>
+    <plurals name="notification_devices">
+        <item quantity="one">%1$d device connected</item>
+        <item quantity="other">%1$d devices connected</item>
+    </plurals>
+</resources>

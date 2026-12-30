@@ -1,6 +1,8 @@
-// WifiJoiner.kt — join the sharing phone's hotspot from the connect mode.
+// WifiJoiner.kt — join the sharing phone's hotspot from another phone.
 //
-// Three strategies, in order (plan §5.4):
+// Not part of the app: see README.md in this folder.
+//
+// Three strategies, in order:
 //   1. WifiNetworkSuggestion (API 29+) — the system may show a one-time
 //      "allow this app to connect" notification; the app cannot force it.
 //   2. WifiNetworkSpecifier via ConnectivityManager.requestNetwork() — an
@@ -11,7 +13,7 @@
 //
 // TODO(agent): call (1) first; if the device does not auto-join within ~10 s,
 // surface a button for (2); always keep (3) as the last resort.
-package com.example.tlu.wifi
+package com.dragonuncaged.tetherutility.wifi
 
 import android.content.Context
 import android.net.ConnectivityManager
@@ -23,7 +25,7 @@ import android.os.Build
 import android.util.Log
 
 object WifiJoiner {
-    private const val TAG = "TLU/WifiJoiner"
+    private const val TAG = "Tether/WifiJoiner"
 
     /** Strategy 1: suggest the network; returns true if the suggestion was accepted. */
     fun suggest(ctx: Context, ssid: String, passphrase: String?): Boolean {
