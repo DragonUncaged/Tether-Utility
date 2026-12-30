@@ -218,14 +218,16 @@ func (c *connection) runTunnel(ctx context.Context, bin string, cfg []byte, ifac
 // tunnel runs from the first change until it is time to undo it. The engine has
 // stopped by the time it returns.
 func (c *connection) tunnel(ctx context.Context, bin string, cfg []byte, guard netguard.Guard, st netguard.State) error {
+	// Settings first: the engine drops all connections when it sees the network
+	// change, so changing it afterwards would cut the first ones.
+	if err := guard.Apply(st, engine.TunnelDNS); err != nil {
+		return err
+	}
 	p, err := engine.Start(ctx, bin, cfg, c.record(bin, tunnelSessionPath()), c.verbose)
 	if err != nil {
 		return err
 	}
 	defer p.Stop()
-	if err := guard.Apply(st, engine.TunnelDNS); err != nil {
-		return err
-	}
 	say("")
 	say("Connected. This whole computer now uses the phone. Press Ctrl-C to stop.")
 	c.verify(ctx, nil)

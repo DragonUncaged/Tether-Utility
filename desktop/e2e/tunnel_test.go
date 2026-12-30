@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bufio"
+	"context"
 	"maps"
 	"net"
 	"net/http"
@@ -112,6 +113,24 @@ func TestTunnel(t *testing.T) {
 		}
 		if !w.viaPhone() {
 			t.Error("the page did not come through the phone")
+		}
+		// The engine drops all connections when it sees the network change. Our own
+		// changes must not cause that right after "Connected".
+		dials := 0
+		tr := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			dials++
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		}}
+		defer tr.CloseIdleConnections()
+		keep := http.Client{Timeout: 4 * time.Second, Transport: tr}
+		for range 5 {
+			if _, err := get(&keep, w.url); err != nil {
+				t.Error(err)
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		if dials != 1 {
+			t.Errorf("an open connection was cut: %d connections instead of 1", dials)
 		}
 		if maps.Equal(before, w.settings(t)) {
 			t.Error("no setting changed, so this test compares the wrong things")
