@@ -1,8 +1,7 @@
 // Package helper defines the framed protocol between the unprivileged UI
-// process and the privileged helper / tunnel service (the vendor's
-// internal/helper.protocol + codec).
+// process and a privileged helper. Only the unfinished GUI needs it.
 //
-// Transport: a Unix socket (Linux: /run/tetherlinkutility/tunnel.sock, socket
+// Transport: a Unix socket (Linux: /run/tether-utility/tunnel.sock, socket
 // file owned by root, mode 0660, peer UID checked with SO_PEERCRED), a Mach
 // service / XPC on macOS, or a named pipe on Windows. The framing is the same
 // everywhere: 4-byte big-endian length, then a JSON Frame, max 1 MiB.

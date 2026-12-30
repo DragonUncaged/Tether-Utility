@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"example.com/tlu-desktop/internal/socks5test"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
 )
+
+var good = Auth{User: socks5test.User, Pass: socks5test.Pass}
 
 func TestEncodeAddr(t *testing.T) {
 	b, err := encodeAddr("192.168.43.1")
@@ -64,7 +66,7 @@ func TestDialThroughProxy(t *testing.T) {
 
 	echoHost, echoPort := startEcho(t)
 
-	conn, err := Dial(context.Background(), phost, pport, echoHost, echoPort, 2*time.Second)
+	conn, err := Dial(context.Background(), phost, pport, good, echoHost, echoPort, 2*time.Second)
 	if err != nil {
 		t.Fatalf("Dial: %v", err)
 	}
@@ -99,7 +101,7 @@ func TestDialSendsDomainForHostnames(t *testing.T) {
 	defer srv.Close()
 	phost, pport := srv.HostPort()
 
-	_, err = Dial(context.Background(), phost, pport, "example.com", 443, 2*time.Second)
+	_, err = Dial(context.Background(), phost, pport, good, "example.com", 443, 2*time.Second)
 	var rep *ReplyError
 	if !errors.As(err, &rep) {
 		t.Fatalf("expected *ReplyError, got %v", err)
@@ -113,20 +115,60 @@ func TestDialSendsDomainForHostnames(t *testing.T) {
 	}
 }
 
-func TestDialAuthRequired(t *testing.T) {
-	srv, err := socks5test.Start("auth")
+func TestAuthentication(t *testing.T) {
+	for _, c := range []struct {
+		name, mode string
+		auth       Auth
+		want       error
+	}{
+		{"right password", "ok", good, nil},
+		{"wrong password", "ok", Auth{good.User, "nope"}, ErrAuthRejected},
+		{"wrong user", "ok", Auth{"nope", good.Pass}, ErrAuthRejected},
+		{"server without a password", "open", good, ErrNoAuthOffered},
+		{"server with another method", "noauth", good, ErrNoAuthOffered},
+	} {
+		srv, err := socks5test.Start(c.mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, port := srv.HostPort()
+		if err := CheckAuth(context.Background(), host, port, c.auth, 2*time.Second); !errors.Is(err, c.want) {
+			t.Errorf("%s: CheckAuth = %v, want %v", c.name, err, c.want)
+		}
+		conn, err := Dial(context.Background(), host, port, c.auth, "127.0.0.1", 9, 2*time.Second)
+		if c.want != nil && !errors.Is(err, c.want) {
+			t.Errorf("%s: Dial = %v, want %v", c.name, err, c.want)
+		}
+		if conn != nil {
+			conn.Close()
+		}
+		srv.Close()
+		if n := len(srv.Requests()); c.want != nil && n != 0 {
+			t.Errorf("%s: %d requests got past the login", c.name, n)
+		}
+	}
+	for _, a := range []Auth{{}, {"u", ""}, {"", "p"}, {strings.Repeat("u", 256), "p"}} {
+		if a.Validate() == nil {
+			t.Errorf("Auth with lengths %d/%d was accepted", len(a.User), len(a.Pass))
+		}
+	}
+}
+
+func TestDialStopsWhenCancelled(t *testing.T) {
+	srv, err := socks5test.Start("silent")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	phost, pport := srv.HostPort()
-
-	_, err = Dial(context.Background(), phost, pport, "127.0.0.1", 80, 2*time.Second)
-	if err == nil {
-		t.Fatal("expected an error when the server demands auth")
+	host, port := srv.HostPort()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := CheckAuth(ctx, host, port, good, 20*time.Second); err == nil {
+		t.Fatal("a silent server passed")
 	}
-	if !strings.Contains(err.Error(), "auth") {
-		t.Errorf("error should mention auth: %v", err)
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("took %v to notice the cancellation", d)
 	}
 }
 
@@ -138,7 +180,7 @@ func TestDialRejectsBadPort(t *testing.T) {
 	defer srv.Close()
 	phost, pport := srv.HostPort()
 
-	if _, err := Dial(context.Background(), phost, pport, "127.0.0.1", 0, time.Second); err == nil {
+	if _, err := Dial(context.Background(), phost, pport, good, "127.0.0.1", 0, time.Second); err == nil {
 		t.Fatal("port 0 must be rejected")
 	}
 }

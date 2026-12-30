@@ -1,23 +1,23 @@
-// Package discovery implements "Search the network for a TLU server":
-// build a small list of candidate IPv4 hosts (gateway first, then the /24 the
-// machine is on), probe them concurrently with the SOCKS5 greeting, first
-// answer wins.
+// Package discovery searches the local network for a sharing phone: it builds a
+// short list of IPv4 candidates (default gateway first, then the /24 this
+// computer is on), probes them concurrently, and the first one that answers
+// "username/password required" wins.
 //
-// On a phone hotspot the phone IS the default gateway, so the gateway guess is
-// usually the answer; the sweep is the fallback (and the reason the vendor
-// warns that the search "may slow down your computer").
+// On a phone hotspot the phone is the default gateway, so the first guess is
+// usually right and the sweep is the fallback.
 package discovery
 
 import (
 	"context"
 	"net"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
-	"example.com/tlu-desktop/internal/probe"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/probe"
 )
 
 // Found is a discovered sharing device.
@@ -134,19 +134,48 @@ func LocalCandidates() []net.IP {
 	return out
 }
 
-// GuessGateway returns the default gateway on Linux, or nil elsewhere.
-// TODO(agent): macOS: parse `route -n get default`; Windows: GetBestRoute2 /
-// PowerShell Get-NetIPConfiguration. The desktop app may simply skip the guess
-// and start from the subnet sweep.
+// GuessGateway returns the default gateway, or nil when there is none.
 func GuessGateway() net.IP {
-	if runtime.GOOS != "linux" {
+	switch runtime.GOOS {
+	case "linux":
+		data, err := os.ReadFile("/proc/net/route")
+		if err != nil {
+			return nil
+		}
+		return parseProcNetRoute(data)
+	case "darwin":
+		out, err := exec.Command("/sbin/route", "-n", "get", "default").Output()
+		if err != nil {
+			return nil
+		}
+		return parseRouteGet(string(out))
+	case "windows":
+		out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+			"(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object {$_.RouteMetric + $_.InterfaceMetric} | Select-Object -First 1).NextHop").Output()
+		if err != nil {
+			return nil
+		}
+		return usableGateway(strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// parseRouteGet reads the "gateway:" line of `route -n get default`.
+func parseRouteGet(out string) net.IP {
+	for _, line := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "gateway:"); ok {
+			return usableGateway(strings.TrimSpace(v))
+		}
+	}
+	return nil
+}
+
+func usableGateway(s string) net.IP {
+	ip := net.ParseIP(s)
+	if ip == nil || ip.To4() == nil || ip.IsUnspecified() {
 		return nil
 	}
-	data, err := os.ReadFile("/proc/net/route")
-	if err != nil {
-		return nil
-	}
-	return parseProcNetRoute(data)
+	return ip.To4()
 }
 
 // parseProcNetRoute finds the default route (Destination 00000000) and decodes
@@ -194,8 +223,8 @@ func hexVal(c byte) int {
 }
 
 // Scan probes targets on port concurrently and returns the first host that
-// answers a SOCKS5 greeting. perTimeout is the per-host budget (default 400ms
-// in the app); concurrency is capped at len(targets) (default 64).
+// answers like a sharing phone. perTimeout is the per-host budget (default
+// 400ms); concurrency is capped at len(targets) (default 64).
 func Scan(ctx context.Context, targets []net.IP, port int, perTimeout time.Duration, concurrency int) (Found, bool) {
 	if perTimeout <= 0 {
 		perTimeout = 400 * time.Millisecond
@@ -226,7 +255,7 @@ func Scan(ctx context.Context, targets []net.IP, port int, perTimeout time.Durat
 					return
 				}
 				r := probe.Probe(ctx, ip.String(), port, perTimeout)
-				if r.OK {
+				if r.OK && r.AuthRequired {
 					once.Do(func() {
 						found = Found{Host: ip.String(), Port: port, Latency: r.Latency}
 						cancel()

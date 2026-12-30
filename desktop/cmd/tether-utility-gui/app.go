@@ -1,10 +1,8 @@
 //go:build wails
 
 // app.go is the Wails adapter: one exported method per window.go.main.App
-// binding the frontend calls (see research/extracted_app.js for the vendor's
-// call sites), plus the six events the frontend listens to.
-//
-//	events: promos, update, updateCheck, phones, state, output
+// binding the page calls, plus the events it listens to: update, updateCheck,
+// phones, state and output. schemas/wails-bindings.md describes both.
 //
 // Every method must return fast: anything that blocks belongs in a goroutine
 // that emits an event when it finishes. The UI polls Status() once a second.
@@ -18,11 +16,10 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"example.com/tlu-desktop/internal/discovery"
-	"example.com/tlu-desktop/internal/engine"
-	"example.com/tlu-desktop/internal/netguard"
-	"example.com/tlu-desktop/internal/settings"
-	"example.com/tlu-desktop/internal/wrapper"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/discovery"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/engine"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/settings"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/wrapper"
 )
 
 // TunnelServiceStatus is what TunnelServiceStatus() returns.
@@ -76,15 +73,13 @@ func (a *App) Init() map[string]any {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return map[string]any{
-		"platform":       platformName(),
-		"canSystemProxy": true, // TODO(agent): sysproxy.Detect(...) != KindNone
-		"version":        "0.0.0-template",
-		"servers":        a.cfg.Servers,
-		"language":       a.cfg.Language,
-		"mode":           a.cfg.Mode,
-		"session":        a.session,
-		"keepRunning":    a.cfg.KeepRunning,
-		"analytics":      a.cfg.Analytics,
+		"platform":    platformName(),
+		"version":     "0.0.0-template",
+		"servers":     a.cfg.Servers,
+		"language":    a.cfg.Language,
+		"mode":        a.cfg.Mode,
+		"session":     a.session,
+		"keepRunning": a.cfg.KeepRunning,
 	}
 }
 
@@ -95,7 +90,7 @@ func (a *App) Status() wrapper.Session {
 	return *a.session
 }
 
-// OpenTunnel opens a session to host:port in mode (tunnel|system|local).
+// OpenTunnel opens a session to host:port in mode (tunnel|local).
 // Errors are returned as wrapper.ErrorCode strings (see errors.json).
 func (a *App) OpenTunnel(host string, port int, mode string) error {
 	a.mu.Lock()
@@ -151,8 +146,7 @@ func (a *App) CloseTunnel() error {
 	_ = a.session.BeginClose()
 	a.emitState()
 
-	// TODO(agent): stop sing-box, wait for exit, restore netguard + sysproxy,
-	// verify, then a.session.Closed(); a.emitState().
+	// TODO(agent): stop sing-box, wait for exit, restore netguard, verify, then a.session.Closed(); a.emitState().
 	a.session.Closed()
 	a.emitState()
 	return nil
@@ -226,14 +220,6 @@ func (a *App) SetKeepRunning(on bool) error {
 	return a.store.Save(a.cfg)
 }
 
-// SetAnalytics toggles the opt-in analytics flag.
-func (a *App) SetAnalytics(on bool) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.cfg.Analytics = on
-	return a.store.Save(a.cfg)
-}
-
 // RemoveServer forgets a saved server (host, port).
 func (a *App) RemoveServer(host string, port int) error {
 	a.mu.Lock()
@@ -245,12 +231,9 @@ func (a *App) RemoveServer(host string, port int) error {
 // RestoreNetwork puts back leftover DNS/IPv6 settings from a crash. prompt
 // asks for elevation first (the helper shows the OS auth dialog).
 func (a *App) RestoreNetwork(prompt bool) error {
-	// TODO(agent): contact the helper (privileged) and run netguard.Restore.
-	// If the helper is unavailable, the CLI's `restore-network` path is the
-	// fallback (pkexec). Report restore_failed to the UI on error.
+	// TODO(agent): run the command's "restore" with admin rights.
 	_ = prompt
-	_ = netguard.State{}
-	return nil
+	return errors.New("RestoreNetwork: not implemented, run \"restore\" in a terminal")
 }
 
 // OpenUpdate opens the download page for the latest release (localised).
@@ -264,12 +247,6 @@ func (a *App) OpenURL(url string) {
 		return
 	}
 	runtime.BrowserOpenURL(a.ctx, url)
-}
-
-// OpenPromo records a promo click and opens its URL.
-func (a *App) OpenPromo(id, lang string) {
-	// TODO(agent): POST the click event, then runtime.BrowserOpenURL.
-	_, _ = id, lang
 }
 
 // TunnelServiceStatus reports whether the privileged tunnel helper is

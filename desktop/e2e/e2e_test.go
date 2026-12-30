@@ -1,0 +1,385 @@
+// Package e2e runs the real command with the real engine against a stand-in for
+// the phone (internal/socks5test). These tests start programs, use the network
+// and, in tunnel mode, change the computer's settings. So they only run when
+// asked to:
+//
+//	TETHER_E2E=local  go test ./e2e   any computer, changes no settings
+//	TETHER_E2E=tunnel go test ./e2e   only on a disposable machine, as admin
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
+)
+
+const (
+	exitOK          = 0
+	exitFailed      = 1
+	exitNotRestored = 3
+)
+
+// cli is the built command; cacheDir keeps the engine between tests.
+var cli, cacheDir string
+
+func TestMain(m *testing.M) {
+	if role := os.Getenv("TETHER_E2E_ROLE"); role != "" {
+		playRole(role)
+		return
+	}
+	os.Exit(func() int {
+		if os.Getenv("TETHER_E2E") == "" {
+			return m.Run()
+		}
+		dir, err := os.MkdirTemp("", "tether-e2e-")
+		if err != nil {
+			panic(err)
+		}
+		defer os.RemoveAll(dir)
+		cli = filepath.Join(dir, "tether-utility")
+		if runtime.GOOS == "windows" {
+			cli += ".exe"
+		}
+		if prebuilt := os.Getenv("TETHER_E2E_CLI"); prebuilt != "" {
+			cli = prebuilt
+		} else if out, err := exec.Command("go", "build", "-o", cli, "../cmd/tether-utility").CombinedOutput(); err != nil {
+			panic(fmt.Sprintf("%v: %s", err, out))
+		}
+		cacheDir = os.Getenv("TETHER_E2E_CACHE")
+		if cacheDir == "" {
+			cacheDir = filepath.Join(dir, "cache")
+		}
+		return m.Run()
+	}())
+}
+
+func need(t *testing.T, kind string) {
+	t.Helper()
+	if os.Getenv("TETHER_E2E") != kind {
+		t.Skipf("set TETHER_E2E=%s to run this", kind)
+	}
+}
+
+// command is one run of the CLI.
+type command struct {
+	t    *testing.T
+	cmd  *exec.Cmd
+	done chan struct{}
+
+	mu  sync.Mutex
+	out bytes.Buffer
+}
+
+func (c *command) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.out.Write(p)
+}
+
+func (c *command) output() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.out.String()
+}
+
+func start(t *testing.T, env []string, args ...string) *command {
+	t.Helper()
+	c := &command{t: t, cmd: exec.Command(cli, args...), done: make(chan struct{})}
+	c.cmd.Env = append(append(os.Environ(), "TETHER_CACHE_DIR="+cacheDir), env...)
+	c.cmd.Stdout, c.cmd.Stderr = c, c
+	ownGroup(c.cmd)
+	if err := c.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { c.cmd.Wait(); close(c.done) }()
+	t.Cleanup(func() {
+		select {
+		case <-c.done:
+		default:
+			interrupt(c.cmd.Process)
+			select {
+			case <-c.done:
+			case <-time.After(20 * time.Second):
+				c.cmd.Process.Kill()
+			}
+		}
+		if t.Failed() {
+			t.Logf("output of %q:\n%s", args, c.output())
+		}
+	})
+	return c
+}
+
+// waitFor returns once the output contains text.
+func (c *command) waitFor(text string, timeout time.Duration) {
+	c.t.Helper()
+	deadline := time.Now().Add(timeout)
+	for !strings.Contains(c.output(), text) {
+		select {
+		case <-c.done:
+			if strings.Contains(c.output(), text) {
+				return
+			}
+			c.t.Fatalf("the command ended with %d before it printed %q", c.cmd.ProcessState.ExitCode(), text)
+		case <-time.After(50 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			c.t.Fatalf("the command did not print %q within %v", text, timeout)
+		}
+	}
+}
+
+func (c *command) exitCode() int {
+	c.t.Helper()
+	select {
+	case <-c.done:
+	case <-time.After(60 * time.Second):
+		c.t.Fatal("the command did not end")
+	}
+	return c.cmd.ProcessState.ExitCode()
+}
+
+// run runs a command to its end and checks the exit code.
+func run(t *testing.T, want int, env []string, args ...string) string {
+	t.Helper()
+	c := start(t, env, args...)
+	if got := c.exitCode(); got != want {
+		t.Fatalf("%q ended with %d, want %d:\n%s", args, got, want, c.output())
+	}
+	return c.output()
+}
+
+func eventually(t *testing.T, what string, timeout time.Duration, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(timeout); !ok(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not happen within %v", what, timeout)
+		}
+	}
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func get(client *http.Client, url string) (string, error) {
+	resp, err := client.Get(url)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	return strings.TrimSpace(string(b)), err
+}
+
+// checkNoPassword looks for the password where other users could see it.
+func checkNoPassword(t *testing.T, dirs ...string) {
+	t.Helper()
+	ps := exec.Command("ps", "axww", "-o", "args")
+	if runtime.GOOS == "windows" {
+		ps = exec.Command("powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Process).CommandLine")
+	}
+	out, err := ps.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte("tether-utility")) {
+		t.Error("the process list does not even show the command")
+	}
+	if bytes.Contains(out, []byte(socks5test.Pass)) {
+		t.Error("the password is visible in the process list")
+	}
+	for _, dir := range dirs {
+		err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), "sing-box") {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			if bytes.Contains(b, []byte(socks5test.Pass)) {
+				t.Errorf("the password is in %s", path)
+			}
+			return err
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+var enginePID = regexp.MustCompile(`"enginePid": (\d+)`)
+
+// readEnginePID finds the running engine through the command's own record.
+func readEnginePID(t *testing.T, pattern string) *os.Process {
+	t.Helper()
+	files, _ := filepath.Glob(pattern)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if m := enginePID.FindSubmatch(b); err == nil && m != nil {
+			pid, _ := strconv.Atoi(string(m[1]))
+			p, err := os.FindProcess(pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+	}
+	t.Fatalf("no engine recorded in %s", pattern)
+	return nil
+}
+
+func TestLocal(t *testing.T) {
+	need(t, "local")
+	phone, err := socks5test.Start(socks5test.ModeOK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer phone.Close()
+	host, port := phone.HostPort()
+
+	page := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "hello from the web") })
+	plain, secure := httptest.NewServer(page), httptest.NewTLSServer(page)
+	defer plain.Close()
+	defer secure.Close()
+
+	state := t.TempDir()
+	env := []string{"TETHER_PASSWORD=" + socks5test.Pass, "TETHER_STATE_DIR=" + state}
+	sessions := filepath.Join(cacheDir, "sessions", "*.json")
+	args := func(localPort int) []string {
+		return []string{"connect", "--mode", "local", "--host", host, "--port", strconv.Itoa(port),
+			"--user", socks5test.User, "--local-port", strconv.Itoa(localPort)}
+	}
+	connect := func(t *testing.T) (*command, int) {
+		localPort := freePort(t)
+		c := start(t, env, args(localPort)...)
+		c.waitFor("Connected.", 3*time.Minute) // the first run downloads the engine
+		return c, localPort
+	}
+	closed := func(localPort int) func() bool {
+		return func() bool {
+			c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(localPort)))
+			if err == nil {
+				c.Close()
+			}
+			return err != nil
+		}
+	}
+
+	t.Run("pages load, and Ctrl-C ends it", func(t *testing.T) {
+		c, localPort := connect(t)
+		for _, scheme := range []string{"http", "socks5"} {
+			proxy := &url.URL{Scheme: scheme, Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(localPort))}
+			client := secure.Client()
+			client.Timeout = 10 * time.Second
+			client.Transport.(*http.Transport).Proxy = func(*http.Request) (*url.URL, error) { return proxy, nil }
+			for _, target := range []string{plain.URL, secure.URL} {
+				before := phone.Down.Load()
+				got, err := get(client, target)
+				if err != nil || got != "hello from the web" {
+					t.Errorf("%s through %s: %q, %v", target, scheme, got, err)
+				}
+				client.CloseIdleConnections()
+				eventually(t, "traffic through the phone", 5*time.Second, func() bool { return phone.Down.Load() > before })
+			}
+		}
+		if out := run(t, exitOK, env, "status"); !strings.Contains(out, fmt.Sprintf("the proxy at 127.0.0.1:%d", localPort)) {
+			t.Errorf("status says %q", out)
+		}
+		checkNoPassword(t, cacheDir, state)
+
+		interrupt(c.cmd.Process)
+		if code := c.exitCode(); code != exitOK {
+			t.Errorf("Ctrl-C ended it with %d", code)
+		}
+		if !closed(localPort)() {
+			t.Error("the port is still open")
+		}
+		if out := run(t, exitOK, env, "status"); !strings.Contains(out, "Not connected") {
+			t.Errorf("status says %q", out)
+		}
+	})
+
+	t.Run("a crash of the engine is reported", func(t *testing.T) {
+		c, _ := connect(t)
+		readEnginePID(t, sessions).Kill()
+		if code := c.exitCode(); code != exitFailed || !strings.Contains(c.output(), "stopped unexpectedly") {
+			t.Errorf("it ended with %d", code)
+		}
+	})
+
+	t.Run("restore cleans up after a hard kill", func(t *testing.T) {
+		c, localPort := connect(t)
+		c.cmd.Process.Kill()
+		c.exitCode()
+		if runtime.GOOS == "darwin" {
+			run(t, exitNotRestored, env, "status")
+		}
+		run(t, exitOK, env, "restore")
+		eventually(t, "the engine's end", 10*time.Second, closed(localPort))
+		run(t, exitOK, env, "status")
+	})
+
+	t.Run("a wrong password is refused", func(t *testing.T) {
+		out := run(t, exitFailed, []string{"TETHER_PASSWORD=wrong", "TETHER_STATE_DIR=" + state}, args(freePort(t))...)
+		if !strings.Contains(out, "refused the username or password") {
+			t.Errorf("it says %q", out)
+		}
+	})
+
+	t.Run("a phone that is not there is reported", func(t *testing.T) {
+		out := run(t, exitFailed, env, "connect", "--mode", "local", "--host", host, "--port", strconv.Itoa(freePort(t)),
+			"--user", socks5test.User)
+		if !strings.Contains(out, "does not answer") {
+			t.Errorf("it says %q", out)
+		}
+	})
+}
+
+// TestScript checks that tether.sh and tether.ps1 pass on arguments, input and
+// exit codes. The pairing text goes in through standard input.
+func TestScript(t *testing.T) {
+	need(t, "local")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	script := []string{"sh", filepath.Join("..", "tether.sh")}
+	if runtime.GOOS == "windows" {
+		script = []string{"powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", filepath.Join("..", "tether.ps1")}
+	}
+	pairing, err := os.Open("../../testdata/qr/from-phone.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pairing.Close()
+	cmd := exec.CommandContext(ctx, script[0], append(script[1:], "qr")...)
+	cmd.Stdin = pairing
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), `"192.168.43.1"`) || strings.Contains(string(out), "Ex4mple") {
+		t.Errorf("%v: %s", err, out)
+	}
+	cmd = exec.CommandContext(ctx, script[0], append(script[1:], "connect", "--mode", "nonsense")...)
+	if out, _ := cmd.CombinedOutput(); cmd.ProcessState.ExitCode() != 2 {
+		t.Errorf("exit code %d, want 2: %s", cmd.ProcessState.ExitCode(), out)
+	}
+}

@@ -1,198 +1,135 @@
-// Package engine owns the sing-box side of the desktop app: it renders the
-// configuration for the three desktop modes and (TODO) supervises the
-// sing-box process.
-//
-// The templates in this file are a working skeleton based on the vendor's
-// public guide (see ../../../../../TetherLink_Utility_DeepDive_and_Build_Plan.md,
-// Appendix C). They are JSON *data*; the TODO is process supervision, log
-// tailing, traffic polling and verification.
+// Package engine finds, verifies, configures and runs sing-box, the separate
+// program that carries the traffic.
 package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"net"
-	"strconv"
+	"net/netip"
 	"strings"
+
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/brand"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
 )
 
-// Mode is one of the desktop app's three ways to use the sharing device.
+// Mode is how the computer uses the phone.
 type Mode string
 
 const (
-	ModeTunnel Mode = "tunnel" // "Whole computer": TUN + DNS hijack + IPv6 off
-	ModeSystem Mode = "system" // OS system proxy -> local mixed inbound
-	ModeLocal  Mode = "local"  // local mixed inbound only (user points an app at it)
+	ModeTunnel Mode = "tunnel" // the whole computer, through a TUN interface
+	ModeLocal  Mode = "local"  // one proxy port on 127.0.0.1, nothing else changes
+)
+
+const (
+	tunAddr4 = "172.19.0.1/30"
+	tunAddr6 = "fdfe:dcba:9876::1/126"
+	// TunnelAddr is this computer's address inside the tunnel.
+	TunnelAddr = "172.19.0.1"
+	// TunnelDNS is the resolver address the engine answers on inside the tunnel.
+	TunnelDNS = "172.19.0.2"
+	// remoteDNS is asked over TCP through the phone, never directly.
+	remoteDNS = "8.8.8.8"
 )
 
 // Options are the inputs needed to render a config.
 type Options struct {
-	Host      string // sharing device IP (validated as an IP literal)
-	Port      int    // sharing device SOCKS5 port
-	Mode      Mode   // tunnel | system | local
-	Platform  string // "linux" | "darwin" | "windows" (empty => linux/mac template)
-	LocalPort int    // local mixed-inbound port, required for system/local
-	LogFile   string // optional sing-box log file path ("" => no "log" block)
+	Host      string      // the phone's address, an IP literal
+	Port      int         // the phone's SOCKS5 port
+	Auth      socks5.Auth // the session's username and password
+	Mode      Mode
+	Platform  string // GOOS value; only "windows" and "darwin" differ from the default
+	LocalPort int    // listening port, required for ModeLocal
+	// Uplink is the interface the phone is reached through. When set, the
+	// engine's own connection to the phone is pinned to it, so it cannot move to
+	// another network. Tunnel mode only.
+	Uplink string
 }
 
-// Build renders the sing-box config for o. It validates the inputs and returns
-// a JSON document that is syntactically valid.
+type object = map[string]any
+
+// Build renders the sing-box config. The result contains the proxy password:
+// pass it to the engine on stdin and do not write it to disk or to a log.
 func Build(o Options) ([]byte, error) {
-	if net.ParseIP(o.Host) == nil {
-		return nil, fmt.Errorf("engine: host %q is not an IP address", o.Host)
+	host, err := netip.ParseAddr(o.Host)
+	if err != nil || host.Zone() != "" {
+		return nil, fmt.Errorf("engine: %q is not an IP address", o.Host)
 	}
+	host = host.Unmap()
 	if o.Port < 1 || o.Port > 65535 {
-		return nil, fmt.Errorf("engine: port %d out of range", o.Port)
+		return nil, fmt.Errorf("engine: port %d is out of range", o.Port)
+	}
+	if err := o.Auth.Validate(); err != nil {
+		return nil, err
 	}
 
-	logBlock := ""
-	if o.LogFile != "" {
-		logBlock = fmt.Sprintf(`"log": { "level": "info", "timestamp": true, "output": %s },`, strconv.Quote(o.LogFile))
+	phone := object{
+		"type": "socks", "tag": "phone", "version": "5",
+		"server": host.String(), "server_port": o.Port,
+		"username": o.Auth.User, "password": o.Auth.Pass,
 	}
+	cfg := object{"log": object{"level": "info", "timestamp": false}}
 
-	var tmpl string
 	switch o.Mode {
-	case ModeTunnel:
-		if strings.EqualFold(o.Platform, "windows") {
-			tmpl = tunnelTemplateWindows
-		} else {
-			tmpl = tunnelTemplate
-		}
-	case ModeSystem, ModeLocal:
+	case ModeLocal:
 		if o.LocalPort < 1 || o.LocalPort > 65535 {
-			return nil, fmt.Errorf("engine: local port %d out of range", o.LocalPort)
+			return nil, fmt.Errorf("engine: local port %d is out of range", o.LocalPort)
 		}
-		tmpl = localTemplate
+		// No DNS block: names go to the phone unresolved.
+		cfg["inbounds"] = []object{{
+			"type": "mixed", "tag": "local", "listen": "127.0.0.1", "listen_port": o.LocalPort,
+		}}
+		cfg["outbounds"] = []object{phone}
+		cfg["route"] = object{"final": "phone"}
+
+	case ModeTunnel:
+		if !host.Is4() {
+			return nil, errors.New("engine: whole-computer mode needs the phone's IPv4 address")
+		}
+		direct := object{"type": "direct", "tag": "direct"}
+		if o.Uplink != "" {
+			phone["bind_interface"] = o.Uplink
+			direct["bind_interface"] = o.Uplink
+		}
+		tun := object{
+			"type": "tun", "tag": "tun", "address": []string{tunAddr4, tunAddr6}, "mtu": 1500,
+			"auto_route": true, "strict_route": true, "stack": "gvisor",
+		}
+		if !strings.EqualFold(o.Platform, "darwin") {
+			tun["interface_name"] = brand.TUNName
+		}
+		if strings.EqualFold(o.Platform, "linux") {
+			tun["iproute2_table_index"] = brand.LinuxTable
+			tun["iproute2_rule_index"] = brand.LinuxRules
+		}
+		if strings.EqualFold(o.Platform, "windows") {
+			// Two half routes always beat a default route. Windows can move its
+			// default route back to Wi-Fi while the phone is silent.
+			tun["route_address"] = []string{"0.0.0.0/1", "128.0.0.0/1", "::/1", "8000::/1"}
+		}
+		cfg["dns"] = object{
+			"servers": []object{{"type": "tcp", "tag": "remote", "server": remoteDNS, "detour": "phone"}},
+			// The tunnel carries IPv4 only, so IPv6 and HTTPS/SVCB lookups get an
+			// empty answer and applications go straight to IPv4.
+			"rules":    []object{{"query_type": []string{"AAAA", "HTTPS"}, "action": "predefined"}},
+			"final":    "remote",
+			"strategy": "ipv4_only",
+		}
+		cfg["inbounds"] = []object{tun}
+		cfg["outbounds"] = []object{phone, direct}
+		cfg["route"] = object{
+			"rules": []object{
+				{"port": 53, "action": "hijack-dns"},
+				{"ip_cidr": []string{host.String() + "/32"}, "action": "route", "outbound": "direct"},
+				{"ip_version": 6, "action": "reject", "no_drop": true},
+			},
+			"final":                   "phone",
+			"auto_detect_interface":   true,
+			"default_domain_resolver": "remote",
+		}
+
 	default:
 		return nil, fmt.Errorf("engine: unknown mode %q", o.Mode)
 	}
-
-	out := strings.NewReplacer(
-		"{{LOG}}", logBlock,
-		"{{HOST}}", o.Host,
-		"{{PORT}}", strconv.Itoa(o.Port),
-		"{{LOCAL_PORT}}", strconv.Itoa(o.LocalPort),
-	).Replace(tmpl)
-
-	// A template bug or a bad input must never produce a config sing-box
-	// silently rejects; check the JSON here.
-	if !json.Valid([]byte(out)) {
-		return nil, fmt.Errorf("engine: rendered config is not valid JSON")
-	}
-	return []byte(out), nil
+	return json.MarshalIndent(cfg, "", "  ")
 }
-
-// tunnelTemplate is the "Whole computer" config used on Linux and macOS.
-// Field notes:
-//   - dns.remote is resolved INSIDE the tunnel (detour phone-socks5) so no
-//     query leaks to the local network.
-//   - AAAA/HTTPS queries get an empty predefined answer (no IPv6, no SVCB).
-//   - the tun claims 0.0.0.0/0 + ::/0 via auto_route; strict_route adds fwmark
-//     rules (Linux) / rejects tunnelled traffic that tries to loop (all OSes).
-//   - PHONE_IP/32 -> direct keeps the tunnel's own connection out of the tun.
-const tunnelTemplate = `{
-  {{LOG}}
-  "dns": {
-    "servers": [
-      { "type": "tcp", "tag": "remote", "server": "8.8.8.8", "detour": "phone-socks5" },
-      { "type": "local", "tag": "local", "detour": "direct" }
-    ],
-    "rules": [ { "query_type": ["AAAA", "HTTPS"], "action": "predefined" } ],
-    "final": "remote",
-    "strategy": "ipv4_only"
-  },
-  "inbounds": [
-    { "type": "tun", "tag": "tun-in",
-      "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": 1500,
-      "auto_route": true, "strict_route": true, "stack": "gvisor" }
-  ],
-  "outbounds": [
-    { "type": "socks", "tag": "phone-socks5", "server": "{{HOST}}", "server_port": {{PORT}}, "version": "5" },
-    { "type": "direct", "tag": "direct" }
-  ],
-  "route": {
-    "rules": [
-      { "port": 53, "action": "hijack-dns" },
-      { "ip_cidr": ["{{HOST}}/32"], "outbound": "direct" },
-      { "ip_version": 6, "action": "reject", "no_drop": true }
-    ],
-    "final": "phone-socks5",
-    "auto_detect_interface": true,
-    "default_domain_resolver": "remote"
-  }
-}`
-
-// tunnelTemplateWindows is the Windows variant. Two differences that matter:
-//   - fakeip for A queries (avoids a DNS round-trip per connection), plus a
-//     hardcoded answer for dns.msftncsi.com so the OS connectivity probe works.
-//   - half routes (0.0.0.0/1 + 128.0.0.0/1) instead of a default route:
-//     Windows may switch its default route back to Wi-Fi while the phone is
-//     silent; half routes always win over any default route.
-const tunnelTemplateWindows = `{
-  {{LOG}}
-  "dns": {
-    "servers": [
-      { "type": "tcp", "tag": "remote", "server": "dns.google", "detour": "phone-socks5" },
-      { "type": "local", "tag": "local", "detour": "direct" },
-      { "type": "fakeip", "tag": "fakeip", "inet4_range": "198.18.0.0/15" }
-    ],
-    "rules": [
-      { "domain": ["dns.msftncsi.com"], "query_type": ["A"], "action": "predefined",
-        "answer": ["dns.msftncsi.com. IN A 131.107.255.255"] },
-      { "query_type": ["AAAA", "HTTPS"], "action": "predefined" },
-      { "query_type": ["A"], "server": "fakeip" }
-    ],
-    "final": "remote",
-    "strategy": "ipv4_only"
-  },
-  "inbounds": [
-    { "type": "tun", "tag": "tun-in",
-      "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": 1500,
-      "route_address": ["0.0.0.0/1", "128.0.0.0/1", "::/1", "8000::/1"],
-      "auto_route": true, "strict_route": true, "stack": "gvisor" }
-  ],
-  "outbounds": [
-    { "type": "socks", "tag": "phone-socks5", "server": "{{HOST}}", "server_port": {{PORT}}, "version": "5" },
-    { "type": "direct", "tag": "direct" }
-  ],
-  "route": {
-    "rules": [
-      { "port": 53, "action": "hijack-dns" },
-      { "ip_cidr": ["{{HOST}}/32"], "outbound": "direct" },
-      { "ip_version": 6, "action": "reject", "no_drop": true }
-    ],
-    "final": "phone-socks5",
-    "auto_detect_interface": true,
-    "default_domain_resolver": "remote"
-  }
-}`
-
-// localTemplate backs the "Browsers and most apps" (system proxy) and
-// "Local port only" modes: a mixed (HTTP+SOCKS) inbound on 127.0.0.1 that
-// forwards everything through the phone's SOCKS5 outbound. No TUN, no root.
-const localTemplate = `{
-  {{LOG}}
-  "dns": {
-    "servers": [
-      { "type": "tcp", "tag": "remote", "server": "8.8.8.8", "detour": "phone-socks5" },
-      { "type": "local", "tag": "local", "detour": "direct" }
-    ],
-    "rules": [ { "query_type": ["AAAA", "HTTPS"], "action": "predefined" } ],
-    "final": "remote",
-    "strategy": "ipv4_only"
-  },
-  "inbounds": [
-    { "type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": {{LOCAL_PORT}} }
-  ],
-  "outbounds": [
-    { "type": "socks", "tag": "phone-socks5", "server": "{{HOST}}", "server_port": {{PORT}}, "version": "5" },
-    { "type": "direct", "tag": "direct" }
-  ],
-  "route": {
-    "rules": [
-      { "ip_cidr": ["{{HOST}}/32"], "outbound": "direct" }
-    ],
-    "final": "phone-socks5",
-    "default_domain_resolver": "remote"
-  }
-}`

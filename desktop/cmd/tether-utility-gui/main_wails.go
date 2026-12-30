@@ -9,6 +9,8 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/brand"
 )
 
 //go:embed all:frontend
@@ -22,7 +24,7 @@ func main() {
 		log.Fatal(err)
 	}
 	err = wails.Run(&options.App{
-		Title:            "Tether Link Utility",
+		Title:            brand.Name,
 		Width:            980,
 		Height:           720,
 		AssetServer:      &assetserver.Options{Assets: assets},

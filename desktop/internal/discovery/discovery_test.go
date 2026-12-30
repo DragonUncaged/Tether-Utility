@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/tlu-desktop/internal/socks5test"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
 )
 
 func mustCIDR(t *testing.T, s string) *net.IPNet {
@@ -101,6 +101,30 @@ func TestScanFindsServer(t *testing.T) {
 	}
 	if found.Host != "127.0.0.1" || found.Port != port {
 		t.Errorf("found = %+v", found)
+	}
+}
+
+func TestScanIgnoresOpenProxies(t *testing.T) {
+	srv, err := socks5test.Start("open")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	_, port := srv.HostPort()
+	if f, ok := Scan(context.Background(), []net.IP{net.IPv4(127, 0, 0, 1)}, port, time.Second, 1); ok {
+		t.Fatalf("a proxy without a password was taken for a phone: %+v", f)
+	}
+}
+
+func TestParseRouteGet(t *testing.T) {
+	out := "   route to: default\ndestination: default\n       mask: default\n    gateway: 192.168.43.1\n  interface: en0\n"
+	if gw := parseRouteGet(out); gw.String() != "192.168.43.1" {
+		t.Errorf("gateway = %v", gw)
+	}
+	for _, bad := range []string{"", "gateway: link#5", "gateway: 0.0.0.0", "gateway: fe80::1"} {
+		if gw := parseRouteGet(bad); gw != nil {
+			t.Errorf("%q gave %v", bad, gw)
+		}
 	}
 }
 

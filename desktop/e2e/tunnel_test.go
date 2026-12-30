@@ -1,0 +1,210 @@
+package e2e
+
+import (
+	"maps"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/engine"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
+)
+
+// world is the network a tunnel test runs in.
+type world struct {
+	host string // the phone
+	port int
+
+	url      string // a page to load
+	viaPhone func() bool
+	// settings describes everything the command may change, for comparing.
+	settings func(t *testing.T) map[string]string
+
+	// The rest needs a network made for the test, and is nil elsewhere.
+	lose, regain map[string]func(t *testing.T) // ways for the phone to disappear
+	leaks        func() []string               // packets that left on the normal connection since the last call
+	more         func(t *testing.T)            // further checks while connected
+}
+
+func installEngine(t *testing.T, dir string) {
+	t.Helper()
+	cached, err := (&engine.Fetcher{Dir: filepath.Join(cacheDir, "engine")}).Ensure(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(cached)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "sing-box-"+engine.Version, filepath.Base(cached))
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTunnel(t *testing.T) {
+	need(t, "tunnel")
+	state := t.TempDir()
+	installEngine(t, filepath.Join(state, "engine")) // the test's own internet has no downloads
+	w := newWorld(t)
+	env := []string{"TETHER_PASSWORD=" + socks5test.Pass, "TETHER_STATE_DIR=" + state}
+	sessionFile := filepath.Join(state, "session.json")
+	args := []string{"connect", "--host", w.host, "--port", strconv.Itoa(w.port), "--user", socks5test.User}
+
+	page := func() error {
+		client := http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+		_, err := get(&client, w.url)
+		return err
+	}
+	connect := func(t *testing.T) *command {
+		c := start(t, env, args...)
+		c.waitFor("Connected.", 3*time.Minute)
+		return c
+	}
+	before := w.settings(t)
+	checkRestored := func(t *testing.T) {
+		t.Helper()
+		var now map[string]string
+		for range 60 { // addresses and automatic routes take a moment
+			if now = w.settings(t); maps.Equal(before, now) {
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		if !maps.Equal(before, now) {
+			for what := range before {
+				if before[what] != now[what] {
+					t.Errorf("%s\nbefore:\n%s\nnow:\n%s", what, before[what], now[what])
+				}
+			}
+			t.FailNow()
+		}
+		if _, err := os.Stat(filepath.Join(state, "network-restore.json")); !os.IsNotExist(err) {
+			t.Error("the saved settings are still there")
+		}
+		if err := page(); err != nil {
+			t.Errorf("the normal connection does not work: %v", err)
+		}
+		if w.viaPhone() {
+			t.Error("traffic still uses the phone")
+		}
+	}
+
+	t.Run("everything uses the phone until Ctrl-C", func(t *testing.T) {
+		c := connect(t)
+		c.waitFor("A test page loaded through the phone.", 20*time.Second)
+		if w.leaks != nil {
+			w.leaks()
+		}
+		w.viaPhone()
+		if err := page(); err != nil {
+			t.Error(err)
+		}
+		if !w.viaPhone() {
+			t.Error("the page did not come through the phone")
+		}
+		if maps.Equal(before, w.settings(t)) {
+			t.Error("no setting changed, so this test compares the wrong things")
+		}
+		if w.more != nil {
+			w.more(t)
+		}
+		if out := run(t, exitOK, env, "status"); !strings.Contains(out, "the whole computer uses the phone") {
+			t.Errorf("status says %q", out)
+		}
+		checkNoPassword(t, state, cacheDir)
+		if out := run(t, exitFailed, env, args...); !strings.Contains(out, "still running") {
+			t.Errorf("a second connect says %q", out)
+		}
+		if out := run(t, exitFailed, env, "restore"); !strings.Contains(out, "still running") {
+			t.Errorf("restore says %q", out)
+		}
+		if w.leaks != nil {
+			if l := w.leaks(); len(l) > 0 {
+				t.Errorf("packets went around the phone: %v", l)
+			}
+		}
+		interrupt(c.cmd.Process)
+		if code := c.exitCode(); code != exitOK {
+			t.Errorf("Ctrl-C ended it with %d", code)
+		}
+		checkRestored(t)
+	})
+
+	for name, lose := range w.lose {
+		t.Run("no fallback when "+name, func(t *testing.T) {
+			c := connect(t)
+			w.leaks()
+			lose(t)
+			for range 3 {
+				if page() == nil {
+					t.Error("a page loaded without the phone")
+				}
+			}
+			net.DialTimeout("udp", "203.0.113.80:9999", time.Second)
+			c.waitFor("The phone has stopped answering", 40*time.Second)
+			if l := w.leaks(); len(l) > 0 {
+				t.Errorf("packets went around the phone: %v", l)
+			}
+			w.regain[name](t)
+			c.waitFor("The phone is back.", 40*time.Second)
+			eventually(t, "a page through the phone", 20*time.Second, func() bool { return page() == nil })
+			if l := w.leaks(); len(l) > 0 {
+				t.Errorf("packets went around the phone: %v", l)
+			}
+			interrupt(c.cmd.Process)
+			if code := c.exitCode(); code != exitOK {
+				t.Errorf("Ctrl-C ended it with %d", code)
+			}
+			checkRestored(t)
+		})
+	}
+
+	t.Run("an engine crash restores the settings", func(t *testing.T) {
+		c := connect(t)
+		readEnginePID(t, sessionFile).Kill()
+		if code := c.exitCode(); code != exitFailed {
+			t.Errorf("it ended with %d", code)
+		}
+		checkRestored(t)
+	})
+
+	t.Run("restore recovers from a hard kill", func(t *testing.T) {
+		c := connect(t)
+		c.cmd.Process.Kill()
+		c.exitCode()
+		if out := run(t, exitNotRestored, env, "status"); !strings.Contains(out, "did not end cleanly") {
+			t.Errorf("status says %q", out)
+		}
+		if out := run(t, exitFailed, env, args...); !strings.Contains(out, `Run "restore" first`) {
+			t.Errorf("connect says %q", out)
+		}
+		run(t, exitOK, env, "restore")
+		checkRestored(t)
+		if out := run(t, exitOK, env, "restore"); !strings.Contains(out, "Nothing to restore") {
+			t.Errorf("a second restore says %q", out)
+		}
+	})
+
+	t.Run("restore recovers when everything was killed", func(t *testing.T) {
+		c := connect(t)
+		killBoth(c.cmd.Process, readEnginePID(t, sessionFile))
+		c.exitCode()
+		run(t, exitNotRestored, env, "status")
+		run(t, exitOK, env, "restore")
+		checkRestored(t)
+	})
+
+	t.Run("a wrong password changes nothing", func(t *testing.T) {
+		run(t, exitFailed, []string{"TETHER_PASSWORD=wrong", "TETHER_STATE_DIR=" + state}, args...)
+		checkRestored(t)
+	})
+}

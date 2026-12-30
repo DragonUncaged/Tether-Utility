@@ -1,10 +1,10 @@
-// Package socks5 is a minimal SOCKS5 client (RFC 1928) used by the desktop
-// "verify the tunnel works" step, the conformance tests, and as the template
-// for a full client.
+// Package socks5 is a minimal SOCKS5 client (RFC 1928) with username/password
+// authentication (RFC 1929). The CLI uses it to check the phone's credentials,
+// to watch that the phone is still there, and to download the engine through
+// the phone when the computer has no other internet connection.
 //
-// Implemented: no-auth handshake, CONNECT to IPv4 / IPv6 / DOMAIN targets.
-// TODO(agent): UDP ASSOCIATE ("UDP over SOCKS"), BIND -> unsupported, RFC 1929
-// user/password auth (the optional per-session token), and keepalive options.
+// Implemented: CONNECT to IPv4, IPv6 and domain targets. UDP ASSOCIATE and BIND
+// are not; the engine carries the user's UDP traffic.
 package socks5
 
 import (
@@ -22,6 +22,7 @@ const (
 	Version5 = 0x05
 
 	AuthNone         = 0x00
+	AuthUserPass     = 0x02
 	AuthNoAcceptable = 0xFF
 
 	CmdConnect      = 0x01
@@ -46,6 +47,28 @@ const (
 	RepAddrTypeNotSupported = 0x08
 )
 
+// Auth is the RFC 1929 username and password.
+type Auth struct {
+	User string
+	Pass string
+}
+
+// Validate checks the RFC 1929 length limits.
+func (a Auth) Validate() error {
+	if len(a.User) == 0 || len(a.User) > 255 || len(a.Pass) == 0 || len(a.Pass) > 255 {
+		return errors.New("socks5: username and password must each be 1 to 255 bytes")
+	}
+	return nil
+}
+
+var (
+	// ErrAuthRejected means the phone refused the username or password.
+	ErrAuthRejected = errors.New("socks5: username or password rejected")
+	// ErrNoAuthOffered means the server does not ask for a password, so it is
+	// not a phone running this app.
+	ErrNoAuthOffered = errors.New("socks5: server does not accept username/password authentication")
+)
+
 // ReplyError is returned when the proxy sends a non-zero REP byte.
 type ReplyError struct{ Code byte }
 
@@ -66,34 +89,64 @@ func (e *ReplyError) Error() string {
 // Dial connects to targetHost:targetPort THROUGH the SOCKS5 proxy at
 // proxyHost:proxyPort. The target host is sent as a domain name when it is not
 // an IP literal, so DNS resolution happens on the phone (remote DNS).
-func Dial(ctx context.Context, proxyHost string, proxyPort int, targetHost string, targetPort int, timeout time.Duration) (net.Conn, error) {
+func Dial(ctx context.Context, proxyHost string, proxyPort int, auth Auth, targetHost string, targetPort int, timeout time.Duration) (net.Conn, error) {
+	conn, stop, err := open(ctx, proxyHost, proxyPort, auth, timeout)
+	if err != nil {
+		return nil, err
+	}
+	err = requestConnect(conn, targetHost, targetPort)
+	if !stop() && err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Time{}) // clear: normal traffic follows
+	return conn, nil
+}
+
+// CheckAuth connects and logs in, then hangs up. It returns nil when the phone
+// is there and accepts the credentials.
+func CheckAuth(ctx context.Context, proxyHost string, proxyPort int, auth Auth, timeout time.Duration) error {
+	conn, stop, err := open(ctx, proxyHost, proxyPort, auth, timeout)
+	if err != nil {
+		return err
+	}
+	stop()
+	return conn.Close()
+}
+
+// open dials the proxy and authenticates. The returned connection still has its
+// deadline set and ctx still aborts it; call stop once the exchange is over.
+// stop reports false when ctx had already fired.
+func open(ctx context.Context, proxyHost string, proxyPort int, auth Auth, timeout time.Duration) (net.Conn, func() bool, error) {
+	if err := auth.Validate(); err != nil {
+		return nil, nil, err
+	}
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
 	d := net.Dialer{Timeout: timeout}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(proxyHost, strconv.Itoa(proxyPort)))
 	if err != nil {
-		return nil, fmt.Errorf("socks5: dial proxy: %w", err)
+		return nil, nil, fmt.Errorf("socks5: dial proxy: %w", err)
 	}
-
-	// The handshake and request must not hang forever either.
 	_ = conn.SetDeadline(time.Now().Add(timeout))
-
-	if err := handshake(conn); err != nil {
+	// A deadline in the past wakes a blocked read when the caller gives up.
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })
+	if err := handshake(conn, auth); err != nil {
+		stop()
 		conn.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	if err := requestConnect(conn, targetHost, targetPort); err != nil {
-		conn.Close()
-		return nil, err
-	}
-
-	_ = conn.SetDeadline(time.Time{}) // clear: normal traffic follows
-	return conn, nil
+	return conn, stop, nil
 }
 
-func handshake(conn net.Conn) error {
-	if _, err := conn.Write([]byte{Version5, 1, AuthNone}); err != nil {
+// handshake offers only username/password. An open proxy is refused on purpose:
+// the app never runs without a password.
+func handshake(conn net.Conn, auth Auth) error {
+	if _, err := conn.Write([]byte{Version5, 1, AuthUserPass}); err != nil {
 		return fmt.Errorf("socks5: write greeting: %w", err)
 	}
 	var r [2]byte
@@ -103,8 +156,26 @@ func handshake(conn net.Conn) error {
 	if r[0] != Version5 {
 		return fmt.Errorf("socks5: bad version 0x%02x", r[0])
 	}
-	if r[1] != AuthNone {
-		return fmt.Errorf("socks5: server requires auth method 0x%02x", r[1])
+	if r[1] != AuthUserPass {
+		return ErrNoAuthOffered
+	}
+
+	req := make([]byte, 0, 3+len(auth.User)+len(auth.Pass))
+	req = append(req, 0x01, byte(len(auth.User)))
+	req = append(req, auth.User...)
+	req = append(req, byte(len(auth.Pass)))
+	req = append(req, auth.Pass...)
+	if _, err := conn.Write(req); err != nil {
+		return fmt.Errorf("socks5: write credentials: %w", err)
+	}
+	if _, err := io.ReadFull(conn, r[:]); err != nil {
+		return fmt.Errorf("socks5: read authentication reply: %w", err)
+	}
+	if r[0] != 0x01 {
+		return fmt.Errorf("socks5: bad authentication version 0x%02x", r[0])
+	}
+	if r[1] != 0x00 {
+		return ErrAuthRejected
 	}
 	return nil
 }
