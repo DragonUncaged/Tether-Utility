@@ -1,0 +1,18 @@
+# Built or downloaded; nothing here belongs in the repository.
+/desktop/bin/
+/desktop/tether-utility
+/desktop/tether-utility.exe
+/desktop/internal/**/testdata/fuzz/
+
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/.idea/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+.DS_Store
