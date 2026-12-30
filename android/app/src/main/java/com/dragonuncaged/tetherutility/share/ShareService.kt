@@ -43,11 +43,13 @@ class ShareService : LifecycleService() {
     private var server: Socks5Server? = null
     private var work: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var lastStartId = 0
 
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        lastStartId = startId
         when (intent?.action) {
             ACTION_START -> {
                 // Android insists on the notification even if there is nothing to do.
@@ -171,7 +173,9 @@ class ShareService : LifecycleService() {
         release()
         mutableState.value = ShareState.Stopped(error)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // Not stopSelf(): someone may have tapped "Start" again already, and Android
+        // ends the whole app when a service stops with a start still on its way.
+        stopSelf(lastStartId)
     }
 
     private fun release() {
