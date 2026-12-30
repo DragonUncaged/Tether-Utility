@@ -289,7 +289,8 @@ On 30 December 2026, on a Mac with Apple silicon:
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS** | pass |
 
 A cable took the place of Wi-Fi between computer and emulator, so no real radio link
-was involved.
+was involved. Of 1,200 requests in whole-computer mode through the app, two hung until
+they timed out. The cause is not known; 800 requests through the app alone all worked.
 
 **Not tested:**
 
