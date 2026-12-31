@@ -41,12 +41,11 @@ import com.dragonuncaged.tetherutility.connect.Target
 import com.dragonuncaged.tetherutility.connect.isNearOthers
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.share.LimitsForm
-import com.dragonuncaged.tetherutility.share.Link
 import com.dragonuncaged.tetherutility.share.LoginSetting
 import com.dragonuncaged.tetherutility.share.ShareLimits
 import com.dragonuncaged.tetherutility.share.ShareService
 import com.dragonuncaged.tetherutility.share.ShareState
-import com.dragonuncaged.tetherutility.share.watchLink
+import com.dragonuncaged.tetherutility.share.watchHotspot
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -54,7 +53,7 @@ class MainActivity : ComponentActivity() {
     /** What to go on with once the user has answered Android's questions. */
     private var pendingTarget: Target? = null
     private var login by mutableStateOf(LoginSetting())
-    private var link by mutableStateOf<Link?>(null)
+    private var hotspot by mutableStateOf<Boolean?>(null)
     private var version = ""
 
     private var showScanner: () -> Unit = {}
@@ -80,7 +79,8 @@ class MainActivity : ComponentActivity() {
         login = ShareService.loginStore(this).load()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                watchLink(getSystemService(ConnectivityManager::class.java)).collect { link = it }
+                ConnectService.look()
+                watchHotspot(this@MainActivity).collect { hotspot = it }
             }
         }
         val app = packageManager.getPackageInfo(packageName, 0)
@@ -129,23 +129,22 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Share(state: ShareState, onOtherPhone: () -> Unit) {
         var devices by rememberSaveable { mutableStateOf(settings.getString(DEVICES, null).orEmpty()) }
-        var gigabytes by rememberSaveable { mutableStateOf(settings.getString(GIGABYTES, null).orEmpty()) }
         var device by rememberSaveable {
             val last = settings.getString(OTHER_DEVICE, null)
             mutableStateOf(OtherDevice.entries.find { it.name == last } ?: OtherDevice.MAC_LINUX)
         }
         ShareScreen(
-            state, link, login, LimitsForm(devices, gigabytes), device, version,
+            state, hotspot, login, LimitsForm(devices), device, version,
             // The service reads the file, so show only what is in there.
             onLogin = { if (ShareService.loginStore(this).save(it)) login = it },
-            onLimits = { devices = it.devices; gigabytes = it.gigabytes },
+            onLimits = { devices = it.devices },
             onDevice = {
                 device = it
                 settings.edit { putString(OTHER_DEVICE, it.name) }
             },
             onHotspotSettings = ::openHotspotSettings,
             onStart = {
-                settings.edit { putString(DEVICES, devices).putString(GIGABYTES, gigabytes) }
+                settings.edit { putString(DEVICES, devices) }
                 share()
             },
             onStop = { ShareService.stop(this) },
@@ -219,7 +218,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startSharing() {
-        val limits = LimitsForm(settings.getString(DEVICES, null).orEmpty(), settings.getString(GIGABYTES, null).orEmpty())
+        val limits = LimitsForm(settings.getString(DEVICES, null).orEmpty())
         ShareService.start(this, limits.limits() ?: ShareLimits())
     }
 
@@ -302,7 +301,6 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val PENDING_TARGET = "target"
         const val DEVICES = "devices"
-        const val GIGABYTES = "gigabytes"
         const val OTHER_DEVICE = "other_device"
     }
 }

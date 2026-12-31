@@ -96,9 +96,12 @@ func TestProbeRefusedConnection(t *testing.T) {
 	addr := ln.Addr().(*net.TCPAddr)
 	ln.Close()
 
-	res := probe.Probe(context.Background(), "127.0.0.1", addr.Port, time.Second)
+	res := probe.Probe(context.Background(), "127.0.0.1", addr.Port, 5*time.Second)
 	if res.OK {
 		t.Fatalf("closed port must not be OK")
+	}
+	if res.Unreached {
+		t.Errorf("the address answered with a refusal: %+v", res)
 	}
 	if res.Err == "" {
 		t.Errorf("expected an error message")

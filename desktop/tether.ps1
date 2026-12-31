@@ -1,8 +1,14 @@
 # Starts the Tether Utility command on Windows. Run "tether.ps1 help".
 #
-# This script only finds the program and passes everything on to it. It uses the
-# tether-utility.exe next to it, or builds that when Go is installed.
+# This script only finds the program and passes everything on to it, with admin
+# rights if it needs them. It uses the tether-utility.exe next to it, or builds that
+# when Go is installed.
 $ErrorActionPreference = 'Stop'
+
+# Puts one argument into a command line in the way that programs on Windows read it.
+function ConvertTo-Quoted([string]$Text) {
+    '"' + ($Text -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
 
 $exe = Join-Path $PSScriptRoot 'tether-utility.exe'
 $module = Join-Path $PSScriptRoot 'go.mod'
@@ -64,6 +70,27 @@ if ($command -eq 'connect') {
     }
 }
 try {
+    & $exe needs-admin @args
+    if ($LASTEXITCODE -eq 0) {
+        # A program with admin rights gets a new window, and neither input nor
+        # variables from this one.
+        if ($args[0] -eq 'connect' -and ($env:TETHER_PASSWORD -or $env:TETHER_QR)) {
+            [Console]::Error.WriteLine('Piped input, TETHER_PASSWORD and TETHER_QR cannot get past the admin prompt of Windows.')
+            [Console]::Error.WriteLine('Open PowerShell with "Run as administrator" and run this again there.')
+            exit 1
+        }
+        [Console]::Error.WriteLine('This changes the network settings of this computer, so Windows asks for your permission.')
+        [Console]::Error.WriteLine('Everything else happens in the window that opens then.')
+        $line = (@('own-window') + $args | ForEach-Object { ConvertTo-Quoted $_ }) -join ' '
+        try {
+            $window = Start-Process -FilePath $exe -ArgumentList $line -Verb RunAs -Wait -PassThru
+        }
+        catch {
+            [Console]::Error.WriteLine("It did not start, and nothing was changed: $($_.Exception.Message)")
+            exit 1
+        }
+        exit $window.ExitCode
+    }
     & $exe @args
 }
 finally {

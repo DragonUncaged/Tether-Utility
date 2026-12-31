@@ -37,6 +37,7 @@ type Options struct {
 	Mode       string // default ModeOK
 	Addr       string // default 127.0.0.1:0
 	User, Pass string // default User, Pass
+	Full       bool   // serves as many other devices as it may, so every request gets REP=0x02
 	// Dial makes the outgoing TCP connections; default net.Dial.
 	Dial func(network, addr string) (net.Conn, error)
 	// ListenPacket opens the outgoing UDP socket; default net.ListenPacket.
@@ -125,6 +126,13 @@ func (s *Server) Requests() []Request {
 	return append([]Request(nil), s.reqs...)
 }
 
+// SetFull changes Options.Full while the server runs.
+func (s *Server) SetFull(full bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.o.Full = full
+}
+
 // Close stops the listener, drops every connection and waits for the handlers.
 func (s *Server) Close() {
 	s.ln.Close()
@@ -193,10 +201,11 @@ func (s *Server) handle(c *net.TCPConn) {
 	}
 	s.mu.Lock()
 	s.reqs = append(s.reqs, Request{Cmd: req[1], Host: host, Port: port})
+	full := s.o.Full
 	s.mu.Unlock()
 
 	switch {
-	case s.o.Mode == ModeRefuse:
+	case s.o.Mode == ModeRefuse || full:
 		reply(c, 2, netip.AddrPort{})
 	case req[1] == 1:
 		s.connect(c, host, port)

@@ -63,6 +63,14 @@ struct PairingTests {
         }
     }
 
+    @Test func carriesTheDeviceLimit() throws {
+        var pairing = open
+        pairing.devices = 5
+        let text = try pairing.encoded()
+        #expect(text.hasSuffix(#""p":1080},"quota":{"devices":5}}"#), "as the Android app writes it")
+        #expect(try PairingText(text) == .pairing(pairing))
+    }
+
     @Test func refusesWhatTheOthersRefuse() throws {
         struct Case: Decodable { var name: String, text: String }
         let cases = try JSONDecoder().decode([Case].self, from: fixture("testdata/qr/invalid.json"))
@@ -98,7 +106,7 @@ struct PairingTests {
         let changes: [(inout Pairing) -> Void] = [
             { $0.login?.pass = "" }, { $0.login?.user = "" }, { $0.login?.user = String(repeating: "x", count: 256) }, { $0.port = 0 },
             { $0.host = "bad host" }, { $0.wifi?.ssid = "" }, { $0.wifi?.password = String(repeating: "x", count: 64) },
-            { $0.name = String(repeating: "x", count: 65) },
+            { $0.name = String(repeating: "x", count: 65) }, { $0.devices = 0 }, { $0.devices = 65 },
         ]
         for change in changes {
             var pairing = sample

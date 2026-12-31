@@ -6,12 +6,11 @@ different computers have different keys. Uninstall the old one first.
 **Which version of the app is this?** The start screen shows it at the bottom, for
 example "Version 0.1.0 (3)". The number in brackets is higher in every newer build.
 
-**The app says "Your phone is on Wi-Fi", but you want to use the hotspot.** Turn the
-hotspot on. The app always prefers it, and the screen changes by itself.
+**The app says "Turn on your phone's hotspot", but the phone is on Wi-Fi.** It shares over its
+own hotspot only. Turn the hotspot on, and the screen changes by itself.
 
 **"No sharing phone found."** or **"The phone does not answer."** Is sharing still on?
-Is the computer on the phone's Wi-Fi? Some shared Wi-Fi networks keep devices apart; use
-the phone's hotspot there. If a cable or another network is connected too, give the
+Is the computer on the phone's hotspot? If a cable or another network is connected too, give the
 address that the app shows under **Connection details** with `--host`, and `--port` if
 it is not 1080. `./tether.sh probe --host ADDRESS` checks only this and sends no
 password.
@@ -24,23 +23,28 @@ what it shows, or scan its code.
 wanted or no longer taken. Somebody changed **Require a password** in the app. Connect
 again, with what the app shows while it is sharing.
 
-**"The phone is now on another network"** (in the app). Sharing without a password does not
-move to another network by itself. Look which one the phone is on and start again.
+**"Your phone's hotspot went off"** (in the app). Some phones turn it off when nobody has used
+it for a while, or when they join a Wi-Fi. Turn it on and start sharing again.
+
+**`status` says "Not sure: this command cannot reach the phone".** It asks the phone itself, and
+the system may not let it. macOS keeps some programs from the local network. If pages load,
+you are connected. If they do not, the phone does not answer.
 
 **"No sharing phone found"** (in the app). Is sharing on? Is this phone on the other
-phone's hotspot? If Android says that this Wi-Fi has no internet, stay connected. If both
-phones are on somebody else's Wi-Fi, open **Connection details** and scan the code on the
-sharing phone.
+phone's hotspot? If Android says that this Wi-Fi has no internet, stay connected. If
+that does not help, open **Connection details** and scan the code on the sharing phone.
 
 **"Android did not allow the VPN."** Tap **Connect** again and choose OK. If Android does
 not ask, another VPN app is set to "Always-on" in Android's VPN settings. Turn that off.
 
 **A connected phone says "No internet from the other phone".** The sharing phone is out of reach or has
 stopped sharing. It continues by itself when this phone is on the hotspot again and the
-other one shares.
+other one shares. The app looks once a minute, and at once when you open it.
 
-**Connected, but every site is refused.** The sharing phone may have a limit on devices.
-Disconnect another one and wait 30 seconds.
+**"The other phone already serves as many devices as its owner allows."** There is a limit under
+**Advanced** on the sharing phone. Disconnect another device, wait a minute and a half, and connect
+again. If this comes up while you are connected, another device has taken this computer's place. Just
+wait: it goes on when there is room.
 
 **No internet after "Disconnect".** "Block connections without VPN" is on in Android's
 VPN settings. Turn it off there, or connect again.
@@ -49,10 +53,10 @@ VPN settings. Turn it off there, or connect again.
 the background. Allow this one to run there, in Android's battery settings.
 
 **"The last session did not end cleanly."** The command was killed, or the computer lost
-power, while connected. Run `restore`. After `--mode local` it needs no admin rights.
+power, while connected. Run `./tether.sh restore`.
 
 **`restore` fails because a network adapter is gone for good.** Leave it out with
-`--forget`, for example `sudo ./tether.sh restore --forget en7`. `status` shows the
+`--forget`, for example `./tether.sh restore --forget en7`. `status` shows the
 names.
 
 **`restore` says it cannot tell** which network service, adapter or start of the computer
@@ -61,7 +65,8 @@ says, or restore the network by hand as described below.
 
 **"Another program uses the routing rule numbers"** or **"the IPv6 route … could not be
 restored afterwards"** (Linux). `connect` stops before it changes anything, because it
-could not undo it cleanly. Use `--mode local`, or remove what the message names.
+could not undo it cleanly. Remove what the message names, or connect
+[without an admin password](commands.md#without-an-admin-password).
 
 **"… is not safe to use with admin rights."** Other programs can change the folder that
 the message names, so its contents cannot be trusted. Make it, and every folder above it,
@@ -71,19 +76,23 @@ writable by the admin only.
 `--verbose` you see what the engine does. That output names the sites you visit, so
 look through it before you share it.
 
-**A company VPN or another tunnel is running.** Turn it off, or use `--mode local`.
+**A company VPN or another tunnel is running.** Turn it off first.
 
 ## On an iPhone
 
-**"No sharing phone answers."** Is the iPhone on that phone's hotspot, and does the phone
-still say "Sharing is on"? If it shares over a Wi-Fi instead of its hotspot, open
-**Connection details** on both phones and scan the code.
+**"No sharing phone found."** Is the iPhone on that phone's hotspot, and does the phone
+still say "Sharing is on"? If that does not help, open **Connection details** on both phones
+and scan the code.
 
 **"This iPhone could not join the sharing phone's Wi-Fi."** Join it in the Settings app and
 tap **Connect**.
 
-**"The other phone wants a password"**, or it refused the one you typed. Somebody turned on
-**Require a password** on that phone. Type what it shows while it is sharing.
+**"The other phone wants a username and password"**, or it **refused** the ones you typed, or it
+**does not ask for** them **any more**. Somebody changed **Require a password** on that phone.
+Connect again, with what it shows while it is sharing.
+
+**"The other phone already serves as many devices as its owner allows."** There is a limit under
+**Advanced** on that phone. A device that has left still counts for 90 seconds.
 
 **The iPhone is offline while connected.** That is on purpose when the sharing phone does
 not answer. Bring it back, or tap **Disconnect**. If the app is gone, turn the VPN off in

@@ -109,7 +109,6 @@ func TestTunnel(t *testing.T) {
 
 	t.Run("everything uses the phone until Ctrl-C", func(t *testing.T) {
 		c := connect(t)
-		c.waitFor("A test page loaded through the phone.", 20*time.Second)
 		if w.leaks != nil {
 			w.leaks()
 		}
@@ -178,7 +177,7 @@ func TestTunnel(t *testing.T) {
 			if got := w.udp(t, "lost"); strings.HasSuffix(got, ":lost") {
 				t.Errorf("UDP got an answer without the phone: %q", got)
 			}
-			c.waitFor("The phone has stopped answering", 40*time.Second)
+			c.waitFor("The phone has stopped answering", lookEvery)
 			if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "does not answer") {
 				t.Errorf("status says %q", out)
 			}
@@ -311,8 +310,6 @@ func TestTunnel(t *testing.T) {
 				client := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 				if local { // by address, because the phone of this test has no DNS
 					client.Transport.(*http.Transport).Proxy = http.ProxyURL(&url.URL{Scheme: "socks5", Host: "127.0.0.1:2080"})
-				} else {
-					c.waitFor("A test page loaded through the phone.", 20*time.Second)
 				}
 				if got, err := get(&client, w.url); err != nil || got != "phone" {
 					t.Errorf("%q: a page says %q, %v", args, got, err)
@@ -333,6 +330,10 @@ func TestTunnel(t *testing.T) {
 			checkRestored(t)
 		})
 	}
+
+	t.Run("a normal user types the admin password", func(t *testing.T) {
+		testScriptAsUser(t, w, state, checkRestored)
+	})
 
 	t.Run("an open folder is refused", func(t *testing.T) {
 		open := t.TempDir()

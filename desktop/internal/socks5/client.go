@@ -1,10 +1,10 @@
 // Package socks5 is a minimal SOCKS5 client (RFC 1928), with or without
-// username/password authentication (RFC 1929). The CLI uses it to check the login,
-// to watch that the phone is still there, and to download the engine through
-// the phone when the computer has no other internet connection.
+// username/password authentication (RFC 1929). The CLI uses it to check the login
+// and the device limit, to watch that the phone is still there, and to download the
+// engine through the phone when the computer has no other internet connection.
 //
-// Implemented: CONNECT to IPv4, IPv6 and domain targets. UDP ASSOCIATE and BIND
-// are not; the engine carries the user's UDP traffic.
+// Implemented: CONNECT to IPv4, IPv6 and domain targets. UDP ASSOCIATE is only asked
+// for and given back, and BIND is missing; the engine carries the user's UDP traffic.
 package socks5
 
 import (
@@ -71,6 +71,8 @@ var (
 	ErrLoginWanted = errors.New("socks5: server wants a login")
 	// ErrNoLoginWanted means a login was given and the phone takes none.
 	ErrNoLoginWanted = errors.New("socks5: server does not take a login")
+	// ErrDeviceLimit means the phone already serves as many devices as its owner allows.
+	ErrDeviceLimit = errors.New("socks5: server serves no more devices")
 )
 
 // ReplyError is returned when the proxy sends a non-zero REP byte.
@@ -110,15 +112,28 @@ func Dial(ctx context.Context, proxyHost string, proxyPort int, auth Auth, targe
 	return conn, nil
 }
 
-// CheckAuth connects and logs in, then hangs up. It returns nil when the phone
-// is there and takes auth as it is, like the engine will offer it.
-func CheckAuth(ctx context.Context, proxyHost string, proxyPort int, auth Auth, timeout time.Duration) error {
+// CheckPlace connects and logs in, asks for a UDP association and gives it back at once.
+// That uses no internet. It returns nil when the phone is there, takes auth as it is, like
+// the engine will offer it, and has room for this computer, which it then counts as a
+// device, whether or not it can do UDP. Without room it returns ErrDeviceLimit.
+func CheckPlace(ctx context.Context, proxyHost string, proxyPort int, auth Auth, timeout time.Duration) error {
 	conn, stop, err := open(ctx, proxyHost, proxyPort, auth, timeout)
 	if err != nil {
 		return err
 	}
-	stop()
-	return conn.Close()
+	defer conn.Close()
+	err = request(conn, CmdUDPAssociate, "0.0.0.0", 0)
+	if !stop() && err == nil {
+		err = ctx.Err()
+	}
+	var reply *ReplyError
+	switch {
+	case !errors.As(err, &reply):
+		return err
+	case reply.Code == RepNotAllowed:
+		return ErrDeviceLimit
+	}
+	return nil
 }
 
 // open dials the proxy and authenticates. The returned connection still has its
@@ -194,12 +209,16 @@ func requestConnect(conn net.Conn, host string, port int) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("socks5: target port %d out of range", port)
 	}
+	return request(conn, CmdConnect, host, port)
+}
+
+func request(conn net.Conn, cmd byte, host string, port int) error {
 	addr, err := encodeAddr(host)
 	if err != nil {
 		return err
 	}
 	req := make([]byte, 0, 6+len(addr))
-	req = append(req, Version5, CmdConnect, 0x00)
+	req = append(req, Version5, cmd, 0x00)
 	req = append(req, addr...)
 	req = binary.BigEndian.AppendUint16(req, uint16(port))
 	if _, err := conn.Write(req); err != nil {

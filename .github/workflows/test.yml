@@ -86,7 +86,9 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/tether-utility" ./cmd/tether-utility
           go test -c -o "$RUNNER_TEMP/e2e.test" ./e2e
-          sudo TETHER_E2E=tunnel TETHER_E2E_CLI="$RUNNER_TEMP/tether-utility" "$RUNNER_TEMP/e2e.test" -test.v -test.run TestTunnel
+          # One of these tests runs tether.sh as the normal user again, who then goes through sudo.
+          sudo TETHER_E2E=tunnel TETHER_E2E_CLI="$RUNNER_TEMP/tether-utility" TETHER_E2E_SCRIPT="$PWD/tether.sh" \
+            "$RUNNER_TEMP/e2e.test" -test.v -test.run TestTunnel
       - name: Connect and restore on Windows
         if: runner.os == 'Windows'
         working-directory: desktop
@@ -143,6 +145,8 @@ jobs:
       - name: Unit tests, lint, debug build and unsigned release build
         working-directory: android
         run: ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - name: No path of the building computer in the app
+        run: scripts/check-apk.py android/app/build/outputs/apk/debug/*.apk android/app/build/outputs/apk/release/*.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tether-utility-debug-apk
@@ -155,8 +159,11 @@ jobs:
           path: android/app/build/reports
           retention-days: 7
 
-  # Two linked emulators. This has never run on GitHub yet, so for now a failure
-  # informs but does not block. Remove continue-on-error once it has passed.
+  # Two linked emulators. Both tests passed on the main branch on 31 December 2026, before
+  # the repairs in scripts/test-android-emulator.sh. An earlier run failed: one emulator had
+  # no mobile data, another one no way out through its Wi-Fi. The two faults come and go, so
+  # for now a failure informs but does not block. Remove continue-on-error once both tests
+  # have passed on a pull request with the repaired script as well.
   android-emulator:
     strategy:
       fail-fast: false
@@ -211,6 +218,8 @@ jobs:
           cache-dependency-path: desktop/go.sum
       - run: xcodebuild -version -sdk iphoneos
       - name: Test the package with the real engine on macOS
+        env:
+          TETHER_CHANGE_NETWORK: 1 # makes and removes a network like an iPhone hotspot
         run: scripts/test.sh ios
       # The steps below run after a failure too, to show everything that is wrong at once.
       - name: Pick a simulator

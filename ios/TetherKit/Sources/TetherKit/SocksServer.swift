@@ -1,8 +1,7 @@
 import Darwin
 import Foundation
 
-/// Limits of one `SocksServer`, the same as the Android app's, but without its limits
-/// on devices and data. Times are in seconds.
+/// Limits of one `SocksServer`, the same as the Android app's. Times are in seconds.
 public struct SocksLimits: Sendable {
     public var connections = 512
     /// Connections that have not finished the greeting and login, so that these cannot
@@ -12,7 +11,11 @@ public struct SocksLimits: Sendable {
     public var connectTimeout: TimeInterval = 10
     public var idleTimeout: TimeInterval = 300
     public var udpIdleTimeout: TimeInterval = 120
-    public var deviceLinger: TimeInterval = 30
+    /// More than the minute between two looks that a connected device takes at the phone,
+    /// so that one with nothing to load does not come and go.
+    public var deviceLinger: TimeInterval = 90
+    /// How many devices may use it at the same time.
+    public var devices = Int.max
 
     public init() {}
 
@@ -23,8 +26,6 @@ public struct SocksLimits: Sendable {
 public struct ShareStats: Equatable, Codable, Sendable {
     public var devices = 0
     public var connections = 0
-    public var bytesUp: Int64 = 0
-    public var bytesDown: Int64 = 0
 
     public init() {}
 }
@@ -42,6 +43,8 @@ public final class SocksServer: @unchecked Sendable {
     let credentials: Credentials?
     let targets: TargetPolicy
     let limits: SocksLimits
+    /// Called on the server's thread when a device comes or goes. Set it before `start`.
+    var devicesChanged: (@Sendable () -> Void)?
     private let peers: @Sendable (IPAddress) -> Bool
     private let resolver: Resolver
     private let lookups = OperationQueue()
@@ -55,8 +58,8 @@ public final class SocksServer: @unchecked Sendable {
 
     // Used on the loop's thread only.
     private var listener: EventLoop.Watch?
-    private var listenAgainAt: TimeInterval?
-    private var checkedAt: TimeInterval = 0
+    private var listenAgainAt = TimeInterval.infinity
+    private var checkAt = TimeInterval.infinity
     private var connections: [ObjectIdentifier: SocksConnection] = [:]
     var address = IPAddress(bytes: [0, 0, 0, 0])!
     /// Shared by all connections, so that an idle one costs next to nothing.
@@ -135,7 +138,7 @@ public final class SocksServer: @unchecked Sendable {
         loop.post { [self] in
             loop.stop()
             connections = [:]
-            count { $0.connections = 0 }
+            lock.withLock { counters.connections = 0 }
         }
         loop.waitUntilEnded(timeout: 2)
     }
@@ -144,14 +147,21 @@ public final class SocksServer: @unchecked Sendable {
 
     var events: EventLoop { loop! }
 
-    func count(_ change: (inout ShareStats) -> Void) { lock.withLock { change(&counters) } }
+    /// A connection wants to be checked at `time`.
+    func check(at time: TimeInterval) { checkAt = min(checkAt, time) }
 
     func deviceOpened(_ address: IPAddress) { lock.withLock { devices.opened(address, now: monotonicTime()) } }
 
-    func deviceRequested(_ address: IPAddress) { lock.withLock { devices.requested(address) } }
+    /// False for a device too many.
+    func deviceRequested(_ address: IPAddress) -> Bool {
+        lock.withLock {
+            devices.requested(address, now: monotonicTime(), linger: limits.deviceLinger, limit: limits.devices)
+        }
+    }
 
     func ended(_ connection: SocksConnection, loggedIn: Bool) {
         guard connections.removeValue(forKey: ObjectIdentifier(connection)) != nil else { return }
+        if connections.isEmpty { checkAt = .infinity }
         lock.withLock {
             counters.connections = connections.count
             if loggedIn { devices.closed(connection.peer, now: monotonicTime()) }
@@ -196,24 +206,27 @@ public final class SocksServer: @unchecked Sendable {
             setOption(fd, IPPROTO_TCP, TCP_NODELAY, 1)
             let connection = SocksConnection(server: self, client: fd, peer: peer)
             connections[ObjectIdentifier(connection)] = connection
-            count { $0.connections = connections.count }
+            check(at: connection.due)
+            lock.withLock { counters.connections = connections.count }
         }
     }
 
-    private func tick() -> TimeInterval? {
+    /// Does what is due. Returns the seconds until something is again, or nil when only
+    /// a socket can bring something new. So the phone can sleep while nobody loads anything.
+    func tick() -> TimeInterval? {
         let now = monotonicTime()
-        if let at = listenAgainAt, now >= at, let listener {
-            listenAgainAt = nil
+        if now >= listenAgainAt, let listener {
+            listenAgainAt = .infinity
             events.update(listener, read: true, write: false)
         }
-        if connections.isEmpty { return listenAgainAt.map { max($0 - now, 0) } }
-        let shortest = min(limits.handshakeTimeout, limits.connectTimeout, limits.idleTimeout, limits.udpIdleTimeout)
-        let interval = min(max(shortest / 8, 0.02), 1)
-        if now - checkedAt >= interval {
-            checkedAt = now
+        if now >= checkAt {
             for connection in Array(connections.values) { connection.check(now) }
+            checkAt = connections.values.map(\.due).min() ?? .infinity
         }
-        return listenAgainAt == nil ? interval : min(interval, 0.05)
+        let (changed, until) = lock.withLock { (devices.changed(now: now, linger: limits.deviceLinger), devices.until) }
+        if changed { devicesChanged?() }
+        let next = min(listenAgainAt, checkAt, until)
+        return next == .infinity ? nil : max(next - now, 0)
     }
 }
 
@@ -229,23 +242,45 @@ struct Devices {
     }
 
     private var entries: [IPAddress: Entry] = [:]
+    private var touched = false
+    private var last = 0
+    /// When the next device is forgotten, if nothing else happens.
+    private(set) var until = TimeInterval.infinity
 
     mutating func opened(_ address: IPAddress, now: TimeInterval) {
         entries[address, default: Entry()].open += 1
         entries[address]?.seen = now
+        touched = true
     }
 
-    /// Comes between `opened` and `closed`.
-    mutating func requested(_ address: IPAddress) { entries[address]?.used = true }
+    /// Comes between `opened` and `closed`. Returns false for a device too many.
+    mutating func requested(_ address: IPAddress, now: TimeInterval, linger: TimeInterval, limit: Int = .max) -> Bool {
+        guard let entry = entries[address] else { return false }
+        guard entry.used || count(now: now, linger: linger) < limit else { return false }
+        entries[address]?.used = true
+        touched = true
+        return true
+    }
 
     mutating func closed(_ address: IPAddress, now: TimeInterval) {
         entries[address]?.open -= 1
         entries[address]?.seen = now
+        touched = true
     }
 
     mutating func count(now: TimeInterval, linger: TimeInterval) -> Int {
-        entries = entries.filter { $0.value.open > 0 || now - $0.value.seen <= linger }
+        entries = entries.filter { $0.value.open > 0 || now - $0.value.seen < linger }
         return entries.values.filter(\.used).count
+    }
+
+    /// Whether the count is another one than at the last call.
+    mutating func changed(now: TimeInterval, linger: TimeInterval) -> Bool {
+        guard touched || now >= until else { return false }
+        touched = false
+        let before = last
+        last = count(now: now, linger: linger)
+        until = entries.values.filter { $0.open == 0 }.map { $0.seen + linger }.min() ?? .infinity
+        return last != before
     }
 }
 

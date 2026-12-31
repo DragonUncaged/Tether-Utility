@@ -14,6 +14,11 @@ public enum TunnelFailure: Int, Error, CaseIterable, Codable, CustomNSError, Sen
     case loginWanted
     /// There is a login and the phone takes none.
     case loginNotWanted
+    /// The phone serves as many devices already as its owner allows.
+    case deviceLimit
+
+    /// Waiting does not help while connected: only a new start asks for the login or drops it.
+    public var needsNewStart: Bool { [.loginRefused, .loginWanted, .loginNotWanted].contains(self) }
 
     public static let errorDomain = "TetherUtility.TunnelFailure"
     public var errorCode: Int { rawValue }
@@ -50,8 +55,8 @@ public struct ConnectDetails: Codable, Equatable, Sendable {
     /// Whether `host` is an address the tunnel can use, and not a name.
     public var hasUsableAddress: Bool { IPAddress(host)?.isIPv4 == true }
 
-    /// Finds the phone's port if need be, and drops a login that it does not want. What
-    /// comes back works. Blocks for as long as `check` does, or twice that.
+    /// Finds the phone's port if need be. What comes back works. Blocks for as long as
+    /// `check` does.
     public func reach(over interface: UInt32, timeout: TimeInterval = 5) -> Result<ConnectDetails, TunnelFailure> {
         reach(over: interface, timeout: timeout, ports: Array(usualPorts))
     }
@@ -64,8 +69,9 @@ public struct ConnectDetails: Codable, Equatable, Sendable {
             answers[i] = tries[i].known(over: interface, timeout: timeout)
         }
         let all = tries.indices.compactMap { answers[$0] }
-        // A phone that wants another login is a phone. Anything else is worth less.
-        for rank in [[nil, .loginWanted, .loginRefused], [.notAProxy]] as [[TunnelFailure?]] {
+        // A phone that does not let us in is a phone. Anything else is worth less.
+        let phone: [TunnelFailure?] = [nil, .loginWanted, .loginRefused, .loginNotWanted, .deviceLimit]
+        for rank in [phone, [.notAProxy]] {
             if let found = all.first(where: { rank.contains($0.failure) }) { return found }
         }
         return all[0]
@@ -74,10 +80,7 @@ public struct ConnectDetails: Codable, Equatable, Sendable {
     private func known(over interface: UInt32, timeout: TimeInterval) -> Result<ConnectDetails, TunnelFailure> {
         var details = self
         details.isPortUnknown = false
-        guard let failure = check(over: interface, timeout: timeout) else { return .success(details) }
-        guard failure == .loginNotWanted else { return .failure(failure) }
-        details.login = nil // the phone has dropped it since
-        return details.known(over: interface, timeout: timeout)
+        return check(over: interface, timeout: timeout).map(Result.failure) ?? .success(details)
     }
 
     private final class Answers: @unchecked Sendable {
@@ -90,8 +93,10 @@ public struct ConnectDetails: Codable, Equatable, Sendable {
         }
     }
 
-    /// Connects to the phone's proxy once and logs in if there is a login, over the interface with the index
-    /// `interface` only. Blocks for `timeout` seconds at most. Nil means all is well.
+    /// Connects to the phone's proxy once, logs in if there is a login, and asks for a UDP
+    /// association, which it gives back at once. That shows all that the tunnel needs without
+    /// reaching for any website. Uses the interface with the index `interface` only and
+    /// blocks for `timeout` seconds at most. Nil means all is well.
     public func check(over interface: UInt32, timeout: TimeInterval = 5) -> TunnelFailure? {
         guard let address = IPAddress(host), address.isIPv4, let port = UInt16(exactly: port),
               let fd = try? makeSocket(AF_INET, SOCK_STREAM)
@@ -132,11 +137,18 @@ public struct ConnectDetails: Codable, Equatable, Sendable {
         case [Socks.version, Socks.noAcceptableMethod]: return login == nil ? .loginWanted : .loginNotWanted
         default: return .notAProxy
         }
-        guard let login else { return nil }
-        let (user, pass) = (Array(login.user.utf8), Array(login.pass.utf8))
-        guard (1...255).contains(user.count), (1...255).contains(pass.count) else { return .loginRefused }
-        let answer = ask([Socks.loginVersion, UInt8(user.count)] + user + [UInt8(pass.count)] + pass)
-        return answer == [Socks.loginVersion, 0] ? nil : .loginRefused
+        if let login {
+            let (user, pass) = (Array(login.user.utf8), Array(login.pass.utf8))
+            guard (1...255).contains(user.count), (1...255).contains(pass.count) else { return .loginRefused }
+            let answer = ask([Socks.loginVersion, UInt8(user.count)] + user + [UInt8(pass.count)] + pass)
+            guard answer == [Socks.loginVersion, 0] else { return .loginRefused }
+        }
+        return switch ask([Socks.version, Socks.udpAssociate, 0, 1, 0, 0, 0, 0, 0, 0]) {
+        case [Socks.version, Socks.Reply.succeeded.rawValue]: nil
+        case [Socks.version, Socks.Reply.notAllowed.rawValue]: .deviceLimit
+        case let answer?: answer[0] == Socks.version ? .phoneUnreachable : .notAProxy
+        case nil: .phoneUnreachable
+        }
     }
 }
 

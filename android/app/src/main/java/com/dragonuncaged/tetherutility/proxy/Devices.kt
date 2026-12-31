@@ -39,7 +39,11 @@ internal class Devices(private val linger: Long, private val limit: Int = Int.MA
     @Synchronized
     fun count(): Int {
         val oldest = now() - linger
-        entries.values.removeAll { it.open == 0 && it.lastSeen < oldest }
+        entries.values.removeAll { it.open == 0 && it.lastSeen <= oldest }
         return entries.values.count { it.used }
     }
+
+    /** When the next device leaves the count if it does not come back, or null. */
+    @Synchronized
+    fun nextToLeave(): Long? = entries.values.filter { it.used && it.open == 0 }.minOfOrNull { it.lastSeen + linger }
 }

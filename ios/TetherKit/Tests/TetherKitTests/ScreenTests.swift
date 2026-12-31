@@ -17,9 +17,7 @@ struct ConnectScreenTests {
     }
 
     private func connected(_ problem: TunnelFailure? = nil) -> TunnelStatus {
-        var traffic = TunnelEngine.Traffic()
-        (traffic.bytesUp, traffic.bytesDown) = (30, 12)
-        return .connected(ConnectionStatus(host: "192.168.43.1", port: 1080, traffic: traffic, problem: problem))
+        .connected(ConnectionStatus(host: "192.168.43.1", port: 1080, problem: problem))
     }
 
     @Test func asksForTheHotspotOnlyWithoutWifi() {
@@ -68,8 +66,8 @@ struct ConnectScreenTests {
     @Test func saysWhatTheTunnelDoes() {
         #expect(screen(joining: true, router: .at(router)) == .busy(.joining))
         #expect(screen(.starting, joining: true) == .busy(.connecting))
-        #expect(screen(.on) == .connected(bytes: 0))
-        #expect(screen(.on, status: connected()) == .connected(bytes: 42))
+        #expect(screen(.on) == .connected)
+        #expect(screen(.on, status: connected()) == .connected)
         #expect(screen(.on, status: connected(.phoneUnreachable)) == .offline(.phoneUnreachable))
         #expect(screen(.stopping, status: connected()) == .busy(.disconnecting))
     }
@@ -82,13 +80,65 @@ struct ConnectScreenTests {
     }
 }
 
+struct TunnelCourseTests {
+    private func run(_ phases: [TunnelPhase], begin: Bool = true, stopAfter: Int? = nil) -> [TunnelCourse.End] {
+        var course = TunnelCourse()
+        if begin { course.begin() }
+        return phases.enumerated().compactMap { i, phase in
+            if i == stopAfter { course.stop() }
+            return course.follow(phase)
+        }
+    }
+
+    @Test func tellsAFailedStartFromAnEnd() {
+        // iOS may or may not say that it is taking a failed start down.
+        #expect(run([.starting, .off]) == [.failed])
+        #expect(run([.starting, .stopping, .off]) == [.failed])
+        #expect(run([.off]) == [.failed], "iOS did not even try")
+        #expect(run([.starting, .on, .stopping, .off]) == [.over])
+        #expect(run([.starting, .on, .off, .off]) == [.over], "only once")
+        #expect(run([.starting, .stopping, .off], stopAfter: 1) == [.over], "the user has cancelled it")
+        #expect(run([.starting, .on, .stopping, .off, .starting, .off]) == [.over, .failed])
+    }
+
+    @Test func takesUpWhatIsUnderWayWhenTheAppOpens() {
+        #expect(run([.off], begin: false).isEmpty)
+        #expect(run([.on, .stopping, .off], begin: false) == [.over])
+        #expect(run([.stopping, .off], begin: false) == [.over])
+        #expect(run([.starting, .stopping, .off], begin: false) == [.failed])
+    }
+
+    @Test func looksOftenOnlyWhileThePhoneIsMissing() {
+        let host = "192.168.43.1"
+        #expect(ConnectionStatus(host: host, port: 1080, problem: nil).askAgainAfter == .seconds(60))
+        #expect(ConnectionStatus(host: host, port: 1080, problem: .phoneUnreachable).askAgainAfter == .seconds(5))
+        #expect(SocksLimits().deviceLinger > 60, "or a device with nothing to load comes and goes")
+    }
+
+    @Test func signalsReachWhoeverListens() async throws {
+        try await blocking {
+            let (signal, other) = (StatusSignal(name: "test.\(UUID())"), StatusSignal(name: "test.\(UUID())"))
+            let count = Counter()
+            var listener = signal.listen { count.add() }
+            #expect(listener != nil)
+            other.post()
+            signal.post()
+            #expect(eventually { count.value == 1 })
+            listener = nil
+            signal.post()
+            usleep(200_000)
+            #expect(count.value == 1)
+        }
+    }
+}
+
 struct ShareScreenTests {
     private let login = Credentials(user: "user", pass: "pass")
 
-    private func sharing(_ phase: ShareStatus.Phase = .sharing, login: Credentials? = nil, devices: Int = 0) -> TunnelStatus {
+    private func sharing(_ phase: ShareStatus.Phase = .sharing, login: Credentials? = nil, devices: Int = 0, limit: Int? = nil) -> TunnelStatus {
         var stats = ShareStats()
-        (stats.devices, stats.bytesUp, stats.bytesDown) = (devices, 30, 12)
-        return .sharing(ShareStatus(phase: phase, host: "172.20.10.1", port: 1080, login: login, stats: stats))
+        stats.devices = devices
+        return .sharing(ShareStatus(phase: phase, host: "172.20.10.1", port: 1080, login: login, limit: limit, stats: stats))
     }
 
     private func screen(_ phase: TunnelPhase, _ status: TunnelStatus? = nil, mode: TunnelMode = .share) -> ShareScreen {
@@ -100,7 +150,7 @@ struct ShareScreenTests {
         #expect(screen(.starting) == .starting)
         #expect(screen(.on) == .starting) // until the extension has said how it is doing
         #expect(screen(.stopping, sharing()) == .stopping)
-        #expect(screen(.on, sharing(.portTaken)) == .portTaken(1080))
+        #expect(screen(.on, sharing(.portsTaken)) == .portsTaken)
     }
 
     @Test func givesTheLoginOnlyWhenOneIsNeeded() {
@@ -110,7 +160,8 @@ struct ShareScreenTests {
     }
 
     @Test func aComputerThatUsesThePhoneReplacesTheInstructionsUntilItIsGone() {
-        #expect(screen(.on, sharing(devices: 2)) == .connected(devices: 2, bytes: 42))
+        #expect(screen(.on, sharing(devices: 2)) == .connected(devices: 2, limit: nil))
+        #expect(screen(.on, sharing(devices: 2, limit: 5)) == .connected(devices: 2, limit: 5))
         #expect(screen(.on, sharing(devices: 0)) == .instructions(login: nil, waiting: false))
     }
 
@@ -156,7 +207,7 @@ struct ReachTests {
             defer { open.stop() }
             let found = ConnectDetails(host: "127.0.0.1", port: open.port)
             #expect(reach(open.port) == .success(found))
-            #expect(reach(open.port, login) == .success(found)) // the phone has dropped its login since
+            #expect(reach(open.port, login) == .failure(.loginNotWanted), "the phone has dropped its login since")
 
             let closed = try phone(login: login)
             defer { closed.stop() }

@@ -37,8 +37,8 @@ fun <N> pickHotspot(links: Collection<Link<N>>): Link<N>? =
 /** True for an IP address, false for a name. */
 fun isAddress(host: String) = ':' in host || host.all { it.isDigit() || it == '.' }
 
-/** Follows the networks of this phone from [open] to [close]. */
-class Links(private val connectivity: ConnectivityManager) {
+/** Follows the networks of this phone from [open] to [close]. [changed] is called on another thread. */
+class Links(private val connectivity: ConnectivityManager, private val changed: () -> Unit) {
     private val types = HashMap<Network, Link.Type>()
     private val properties = HashMap<Network, LinkProperties>()
 
@@ -55,15 +55,23 @@ class Links(private val connectivity: ConnectivityManager) {
     }
 
     private val watcher = object : ConnectivityManager.NetworkCallback() {
-        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
-            synchronized(this@Links) { types[network] = capabilities.type() }
+        // The capabilities change with the signal strength, but the type never does.
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            val type = capabilities.type()
+            if (synchronized(this@Links) { types.put(network, type) } != type) changed()
+        }
 
-        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
             synchronized(this@Links) { this@Links.properties[network] = properties }
+            changed()
+        }
 
-        override fun onLost(network: Network): Unit = synchronized(this@Links) {
-            types.remove(network)
-            properties.remove(network)
+        override fun onLost(network: Network) {
+            synchronized(this@Links) {
+                types.remove(network)
+                properties.remove(network)
+            }
+            changed()
         }
     }
 

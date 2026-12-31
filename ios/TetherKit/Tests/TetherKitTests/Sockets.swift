@@ -123,18 +123,23 @@ final class TestSocket: @unchecked Sendable {
 /// A TCP server that hands every connection to `handle`, each on its own thread.
 final class TestServer: Sendable {
     let port: Int
-    private let fd: Int32
+    private let ended = Counter()
 
     init(_ address: IPAddress = loopback, _ handle: @escaping @Sendable (TestSocket) throws -> Void) {
         let fd = socket(address.isIPv4 ? AF_INET : AF_INET6, SOCK_STREAM, 0)
         _ = Endpoint(address, 0).withSockaddr { bind(fd, $0, $1) }
         listen(fd, 100)
-        self.fd = fd
+        prepare(fd)
         port = Int(localEndpoint(fd)!.port)
-        Thread.detachNewThread {
-            while true {
+        // Only this thread closes the socket. Closed in deinit, its number could belong to
+        // another test's server by the time this thread accepts again.
+        Thread.detachNewThread { [ended] in
+            defer { close(fd) }
+            while ended.value == 0 {
+                var item = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                poll(&item, 1, 20)
                 let client = accept(fd, nil, nil)
-                guard client >= 0 else { return }
+                guard client >= 0 else { continue }
                 Thread.detachNewThread {
                     let socket = TestSocket(fd: client)
                     try? handle(socket)
@@ -144,8 +149,7 @@ final class TestServer: Sendable {
         }
     }
 
-    // shutdown() wakes the thread in accept(); close() alone would not.
-    deinit { shutdown(fd, SHUT_RDWR); close(fd) }
+    deinit { ended.add() }
 
     static func echo(_ address: IPAddress = loopback) -> TestServer {
         TestServer(address) { s in
@@ -200,4 +204,18 @@ func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async thr
     try await withCheckedThrowingContinuation { done in
         Thread.detachNewThread { done.resume(with: Result(catching: work)) }
     }
+}
+
+/// Counts from any thread.
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
+}
+
+/// Carries a value out of a closure that has ended before it is read.
+final class Box<Value>: @unchecked Sendable {
+    var value: Value
+    init(_ value: Value) { self.value = value }
 }

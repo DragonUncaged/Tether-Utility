@@ -12,11 +12,11 @@ final class SocksConnection: @unchecked Sendable {
     private var target: EventLoop.Watch?
     private var udp: UdpRelay?
 
-    private var stage = Stage.handshake
+    private var stage = Stage.handshake { didSet { server.check(at: due) } }
     private var handshake: Handshake
     private var loggedIn = false
     /// When the current stage has taken too long. Relaying has `lastActive` instead.
-    private var deadline: TimeInterval
+    private var deadline: TimeInterval { didSet { server.check(at: due) } }
     private var lastActive: TimeInterval
 
     private var candidates: ArraySlice<IPAddress> = []
@@ -48,19 +48,25 @@ final class SocksConnection: @unchecked Sendable {
         server.events.update(client, read: true, write: false)
     }
 
-    /// Called every now and then to enforce the timeouts.
-    func check(_ now: TimeInterval) {
+    /// When the next timeout is, if nothing happens until then.
+    var due: TimeInterval {
         switch stage {
-        case .handshake, .leaving: if now >= deadline { close() }
-        case .resolving: if now >= deadline { refuse(.hostUnreachable) }
+        case .handshake, .leaving, .resolving, .connecting: deadline
+        case .relaying: lastActive + server.limits.idleTimeout
+        case .associated: max(lastActive, udp?.lastActive ?? 0) + server.limits.udpIdleTimeout
+        case .ended: .infinity
+        }
+    }
+
+    /// Enforces the timeouts.
+    func check(_ now: TimeInterval) {
+        guard now >= due else { return }
+        switch stage {
+        case .handshake, .leaving, .relaying, .associated: close()
+        case .resolving: refuse(.hostUnreachable)
         case .connecting:
-            if now >= deadline {
-                failure = .hostUnreachable
-                connectNext()
-            }
-        case .relaying: if now - lastActive >= server.limits.idleTimeout { close() }
-        case .associated:
-            if now - max(lastActive, udp?.lastActive ?? 0) >= server.limits.udpIdleTimeout { close() }
+            failure = .hostUnreachable
+            connectNext()
         case .ended: break
         }
     }
@@ -105,8 +111,7 @@ final class SocksConnection: @unchecked Sendable {
                 send(bytes)
             case let .refuse(bytes): leave(bytes)
             case let .request(request):
-                server.deviceRequested(peer)
-                handle(request)
+                if server.deviceRequested(peer) { handle(request) } else { refuse(.notAllowed) }
             }
         }
     }
@@ -222,8 +227,8 @@ final class SocksConnection: @unchecked Sendable {
 
     private func pump() {
         guard stage == .relaying, let target else { return }
-        guard move(&up, from: client, to: target, { $0.bytesUp += $1 }),
-              move(&down, from: target, to: client, { $0.bytesDown += $1 }),
+        guard move(&up, from: client, to: target),
+              move(&down, from: target, to: client),
               !(up.ended && down.ended)
         else { return close() }
         server.events.update(client, read: up.waiting.isEmpty && !up.ended, write: !down.waiting.isEmpty)
@@ -233,17 +238,13 @@ final class SocksConnection: @unchecked Sendable {
     /// Moves what it can in one direction. At the end of the data it closes only the
     /// sending half of `to`, so the other direction can finish. False on any error,
     /// which ends both.
-    private func move(
-        _ direction: inout Direction, from: EventLoop.Watch, to: EventLoop.Watch,
-        _ add: (inout ShareStats, Int64) -> Void
-    ) -> Bool {
+    private func move(_ direction: inout Direction, from: EventLoop.Watch, to: EventLoop.Watch) -> Bool {
         for _ in 0..<4 { // then let the other connections have a turn
             if !direction.waiting.isEmpty {
                 let sent = direction.waiting.withUnsafeBytes { Darwin.send(to.fd, $0.baseAddress, $0.count, 0) }
                 guard sent >= 0 else { return errno == EWOULDBLOCK || errno == EINTR }
                 direction.waiting = direction.waiting.dropFirst(sent)
                 lastActive = monotonicTime()
-                server.count { add(&$0, Int64(sent)) }
                 if !direction.waiting.isEmpty { return true }
                 direction.waiting = [] // give the memory back
             }

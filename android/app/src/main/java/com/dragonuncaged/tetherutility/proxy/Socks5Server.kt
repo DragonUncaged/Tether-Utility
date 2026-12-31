@@ -29,18 +29,12 @@ data class Limits(
     val connectTimeout: Int = 10_000,
     val idleTimeout: Int = 300_000,
     val udpIdleTimeout: Int = 120_000,
-    val deviceLinger: Long = 30_000,
+    /** More than the minute between two looks of a connected computer or phone that is not in use. */
+    val deviceLinger: Long = 90_000,
     val devices: Int = Int.MAX_VALUE,
-    /** Up and down together. When they are used up, nothing passes any more. */
-    val bytes: Long = Long.MAX_VALUE,
 )
 
-data class ProxyStats(
-    val devices: Int = 0,
-    val connections: Int = 0,
-    val bytesUp: Long = 0,
-    val bytesDown: Long = 0,
-)
+data class ProxyStats(val devices: Int = 0, val connections: Int = 0)
 
 /**
  * A SOCKS5 server (RFC 1928) with CONNECT and UDP ASSOCIATE. It asks for a username
@@ -58,6 +52,8 @@ class Socks5Server(
     private val resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
     private val limits: Limits = Limits(),
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** Called on any thread when a device comes or goes, and when the server ends. */
+    private val changed: () -> Unit = {},
     private val threads: ExecutorService = Executors.newCachedThreadPool { work ->
         Thread(null, work, "proxy", STACK_SIZE).apply { isDaemon = true }
     },
@@ -69,21 +65,19 @@ class Socks5Server(
     private var stopped = false
 
     private val open: MutableSet<Closeable> = ConcurrentHashMap.newKeySet()
-    private val relays: MutableSet<Relay> = ConcurrentHashMap.newKeySet()
+    private val quiet: MutableSet<Quiet> = ConcurrentHashMap.newKeySet()
     private val connections = AtomicInteger()
     private val handshakes = AtomicInteger()
-    private val traffic = Traffic(limits.bytes)
     private val devices = Devices(limits.deviceLinger, limits.devices, now)
+    private var reported = 0
+    private val alarm = Alarm(now, ::check)
 
     /** Port the server listens on, once [start] has returned. */
     val port: Int get() = listener?.localPort ?: 0
 
     val isRunning: Boolean get() = !stopped && listener?.isClosed == false
 
-    fun stats() = ProxyStats(devices.count(), connections.get(), traffic.up, traffic.down)
-
-    /** True once [Limits.bytes] is used up. */
-    val isUsedUp: Boolean get() = traffic.isUsedUp
+    fun stats() = ProxyStats(devices.count(), connections.get())
 
     /** Starts listening on [port], or on a free port for 0. Returns at once. */
     @Throws(IOException::class)
@@ -101,8 +95,10 @@ class Socks5Server(
         try {
             // stop() may have run just before the line above and missed the socket.
             if (stopped) throw IOException("stopped")
+            threads.execute(alarm::run)
             threads.execute { accept(socket) }
         } catch (e: Throwable) { // no memory for a thread, or stopped just now
+            alarm.close()
             listener = null
             socket.quietClose()
             throw if (e is IOException) e else IOException(e)
@@ -112,27 +108,34 @@ class Socks5Server(
     /** Closes the port and every connection. The server cannot be started again. */
     fun stop() {
         stopped = true
+        alarm.close()
         listener?.quietClose()
         open.forEach { it.quietClose() }
         threads.shutdown()
         threads.awaitTermination(2, TimeUnit.SECONDS)
     }
 
+    /** Ends what is idle and forgets devices that have left. Returns when to look again. */
+    private fun check(): Long? {
+        quiet.forEach { it.closeIfIdle() }
+        report()
+        return (quiet.map { it.due } + listOfNotNull(devices.nextToLeave())).minOrNull()
+    }
+
+    @Synchronized
+    private fun report() {
+        val count = devices.count()
+        if (count == reported) return
+        reported = count
+        changed()
+    }
+
     private fun accept(socket: ServerSocket) {
-        val pause = (limits.idleTimeout / 4).coerceAtLeast(1)
-        var lastCheck = now()
         while (!stopped) {
-            if (now() - lastCheck >= pause) {
-                lastCheck = now()
-                relays.forEach { it.closeIfIdle() }
-            }
             val client = try {
-                socket.soTimeout = pause
                 socket.accept()
-            } catch (_: SocketTimeoutException) {
-                continue
             } catch (_: IOException) {
-                if (socket.isClosed) return
+                if (socket.isClosed) break
                 Thread.sleep(50) // for example out of file descriptors; let some go
                 continue
             }
@@ -152,6 +155,7 @@ class Socks5Server(
                 client.quietClose()
             }
         }
+        changed()
     }
 
     private fun serve(client: Socket) {
@@ -181,6 +185,7 @@ class Socks5Server(
         } finally {
             handshakeDone()
             device?.let(devices::closed)
+            alarm.by(devices.nextToLeave())
             connections.decrementAndGet()
         }
     }
@@ -207,6 +212,7 @@ class Socks5Server(
         val head = input.bytes(4)
         if (head[0].toInt() != VERSION) return
         val welcome = devices.requested(client.inetAddress)
+        report()
         val target = when (head[3].toInt()) {
             ATYP_IPV4 -> Target(InetAddress.getByAddress(input.bytes(4)), null, input.port())
             ATYP_IPV6 -> Target(InetAddress.getByAddress(input.bytes(16)), null, input.port())
@@ -263,17 +269,38 @@ class Socks5Server(
     }
 
     /**
-     * A connection that passes data on. The accept thread closes it when nothing has
-     * moved for too long, whether its threads wait for data or for somebody to take
-     * it: a socket's own timeout covers reading only.
+     * Something that passes data on, and that [alarm] closes when nothing has moved for
+     * [timeout] ms, whether its threads wait for data or for somebody to take it: a
+     * socket's own timeout covers reading only.
      */
+    private inner class Quiet(val timeout: Int, val lastActive: () -> Long, val close: () -> Unit) {
+        @Volatile
+        private var closed = false
+
+        val due: Long get() = if (closed) Long.MAX_VALUE else lastActive() + timeout
+
+        fun closeIfIdle() {
+            if (now() < due) return
+            closed = true
+            close()
+        }
+    }
+
+    /** Runs [block], and [close] when nothing has moved for [timeout] ms. */
+    private fun whileActive(timeout: Int, lastActive: () -> Long, close: () -> Unit, block: () -> Unit) {
+        val entry = Quiet(timeout, lastActive, close)
+        quiet.add(entry)
+        try {
+            alarm.by(entry.due)
+            block()
+        } finally {
+            quiet.remove(entry)
+        }
+    }
+
     private inner class Relay(val client: Socket, val server: Socket) {
         @Volatile
         var lastActive = now()
-
-        fun closeIfIdle() {
-            if (now() - lastActive >= limits.idleTimeout) close()
-        }
 
         fun close() {
             client.quietClose()
@@ -284,13 +311,10 @@ class Socks5Server(
     private fun relay(client: Socket, server: Socket) {
         client.soTimeout = 0
         val relay = Relay(client, server)
-        relays.add(relay)
-        try {
-            val upload = threads.submit { pump(client, server, traffic::up, relay) }
-            pump(server, client, traffic::down, relay)
+        whileActive(limits.idleTimeout, relay::lastActive, relay::close) {
+            val upload = threads.submit { pump(client, server, relay) }
+            pump(server, client, relay)
             upload.get()
-        } finally {
-            relays.remove(relay)
         }
     }
 
@@ -298,7 +322,7 @@ class Socks5Server(
      * Copies one direction. At the end of the data it closes only the sending half
      * of [to], so the other direction can finish. Any error ends both.
      */
-    private fun pump(from: Socket, to: Socket, mayPass: (Int) -> Boolean, relay: Relay) {
+    private fun pump(from: Socket, to: Socket, relay: Relay) {
         try {
             val input = from.getInputStream()
             val output = to.getOutputStream()
@@ -306,7 +330,6 @@ class Socks5Server(
             while (true) {
                 val n = input.read(buffer)
                 if (n < 0) break
-                if (!mayPass(n)) throw IOException("the data limit is used up")
                 output.write(buffer, 0, n)
                 relay.lastActive = now()
             }
@@ -320,7 +343,7 @@ class Socks5Server(
         val relay = try {
             UdpRelay(
                 address, client.inetAddress, clientPort,
-                resolve, targets, traffic, now,
+                resolve, targets, now,
             )
         } catch (_: IOException) {
             return output.write(reply(REP_GENERAL_FAILURE))
@@ -330,14 +353,10 @@ class Socks5Server(
             threads.execute(relay::fromClient)
             threads.execute(relay::fromInternet)
             // The association lasts as long as this TCP connection.
-            client.soTimeout = (limits.udpIdleTimeout / 4).coerceAtLeast(1)
+            client.soTimeout = 0
             val input = client.getInputStream()
-            while (true) {
-                try {
-                    if (input.read() < 0) return
-                } catch (_: SocketTimeoutException) {
-                    if (now() - relay.lastActive >= limits.udpIdleTimeout) return
-                }
+            whileActive(limits.udpIdleTimeout, relay::lastActive, client::quietClose) {
+                while (input.read() >= 0) Unit
             }
         }
     }

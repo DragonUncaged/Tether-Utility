@@ -17,6 +17,7 @@ import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -43,8 +44,9 @@ class Socks5ServerTest {
         resolve: (String) -> List<InetAddress> = { throw UnknownHostException(it) },
         threads: ExecutorService = Executors.newCachedThreadPool(),
         credentials: Credentials? = Credentials(USER, PASS),
+        changed: () -> Unit = {},
     ): Socks5Server {
-        val s = Socks5Server(LOOPBACK, credentials, targets, peers, resolve, limits, threads = threads)
+        val s = Socks5Server(LOOPBACK, credentials, targets, peers, resolve, limits, changed = changed, threads = threads)
         s.start(0)
         cleanup.addFirst(s::stop)
         return s
@@ -288,8 +290,6 @@ class Socks5ServerTest {
         }
         clients.forEach { it.join(30_000) }
         assertEquals(0, failures.get())
-        assertEquals(40L * data.size, s.stats().bytesUp)
-        assertEquals(40L * data.size, s.stats().bytesDown)
         assertEquals(1, s.stats().devices)
         eventually { s.stats().connections == 0 }
     }
@@ -367,12 +367,16 @@ class Socks5ServerTest {
         d.requested(a); d.requested(b)
         assertEquals(2, d.count())
         d.closed(a); d.closed(b)
-        time = 101
+        assertEquals("b leaves first", 100L, d.nextToLeave())
+        time = 100
         assertEquals(1, d.count()) // a still has a connection
+        assertEquals(null, d.nextToLeave())
         d.closed(a)
         assertEquals(1, d.count()) // and lingers after its last one
-        time = 300
+        assertEquals(200L, d.nextToLeave())
+        time = 200
         assertEquals(0, d.count())
+        assertEquals(null, d.nextToLeave())
     }
 
     @Test
@@ -414,35 +418,6 @@ class Socks5ServerTest {
     }
 
     @Test
-    fun `passes nothing more once the data is used up`() {
-        val port = echo()
-        val s = server(Limits(bytes = 1_000))
-        val c = connect(s)
-        c.login()
-        c.ask(1, LOOPBACK, port)
-        c.send(ByteArray(400))
-        c.read(400)
-        assertFalse(s.isUsedUp)
-        c.send(ByteArray(400)) // 800 there and back again would be 1600
-        assertTrue(c.isClosed())
-        assertTrue(s.isUsedUp)
-        assertTrue(s.stats().run { bytesUp + bytesDown } <= 1_000)
-
-        val next = connect(s)
-        next.login()
-        next.ask(1, LOOPBACK, port)
-        next.send(1)
-        assertTrue(next.isClosed())
-
-        val echo = udpEcho()
-        val udp = connect(s)
-        udp.login()
-        assertEquals(0, udp.ask(3, LOOPBACK, 0))
-        val message = byteArrayOf(0, 0, 0) + encodeAddress(LOOPBACK, echo.localPort) + 1
-        assertEquals(null, udpSocket().exchange(udp.boundPort, message, 300))
-    }
-
-    @Test
     fun `a device that only looks for the phone does not count, one that checks on it stays`() {
         val s = server(Limits(deviceLinger = 400), credentials = null)
         fun greet() {
@@ -468,6 +443,66 @@ class Socks5ServerTest {
             assertEquals(1, s.stats().devices)
         }
         eventually { s.stats().devices == 0 }
+    }
+
+    @Test
+    fun `says when a device comes or goes, and nothing in between`() {
+        val calls = AtomicInteger()
+        val s = server(Limits(deviceLinger = 300), credentials = null, changed = { calls.incrementAndGet() })
+        val port = echo()
+        fun use() = connect(s).apply {
+            send(5, 1, 0)
+            read(2)
+            ask(1, LOOPBACK, port)
+        }
+        assertEquals(0, calls.get())
+        val first = use()
+        assertEquals("it came", 1, calls.get())
+        val more = List(3) { use() }
+        first.send("hello".toByteArray())
+        first.text(5)
+        assertEquals("the same device", 1, calls.get())
+        (more + first).forEach { it.socket.close() }
+        // Nobody asks for the count here, as nobody does while the app shares.
+        eventually { calls.get() == 2 }
+        assertEquals(0, s.stats().devices)
+        use()
+        assertEquals("it is back", 3, calls.get())
+    }
+
+    @Test
+    fun `a device leaves on time while the connection of another one is quiet`() {
+        val now = AtomicLong(0)
+        val left = CountDownLatch(1)
+        val alarm = Alarm(now::get) { left.countDown(); null }
+        thread(isDaemon = true, block = alarm::run)
+        cleanup.addFirst(alarm::close)
+        alarm.by(300_000) // a quiet connection may stay for five minutes
+        alarm.by(null)
+        alarm.by(50)
+        Thread.sleep(20)
+        assertEquals("not before it is due", 1, left.count)
+        now.set(50)
+        assertTrue(left.await(3, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `sleeps while there is nothing to wait for`() {
+        val checks = AtomicInteger()
+        val asked = AtomicInteger()
+        val alarm = Alarm({ asked.incrementAndGet(); System.nanoTime() / 1_000_000 }) {
+            if (checks.incrementAndGet() == 1) throw OutOfMemoryError("the first time")
+            null
+        }
+        val runs = thread(isDaemon = true, block = alarm::run)
+        alarm.by(0)
+        eventually { checks.get() == 2 } // it tried again
+        val before = asked.get()
+        Thread.sleep(300)
+        assertEquals(before, asked.get())
+        alarm.close()
+        runs.join(3_000)
+        assertFalse(runs.isAlive)
     }
 
     // ---- UDP
@@ -510,14 +545,11 @@ class Socks5ServerTest {
         val port = echo.localPort
         val named = byteArrayOf(0, 0, 0, 3, 4) + "echo".toByteArray() + (port shr 8).toByte() + port.toByte()
         assertArrayEquals(header + "yo".toByteArray(), mine.exchange(c.boundPort, named + "yo".toByteArray()))
-        // A datagram is counted once it is sent, so its answer can be here first.
-        eventually { s.stats().run { bytesUp == 4L && bytesDown == 4L } }
 
         assertEquals("another socket", null, udpSocket().exchange(c.boundPort, header + "no".toByteArray(), 300))
         val fragment = header.copyOf().also { it[2] = 1 }
         assertEquals("a fragment", null, mine.exchange(c.boundPort, fragment + "no".toByteArray(), 300))
         for (length in 0 until header.size) mine.exchange(c.boundPort, header.copyOf(length), 1) // must not break it
-        assertEquals("refused datagrams do not count", listOf(4L, 4L), s.stats().run { listOf(bytesUp, bytesDown) })
         assertArrayEquals(header + "ok".toByteArray(), mine.exchange(c.boundPort, header + "ok".toByteArray()))
 
         c.socket.close()
@@ -628,7 +660,8 @@ class Socks5ServerTest {
 
     @Test
     fun `stop closes everything at once`() {
-        val s = server()
+        val end = CountDownLatch(1)
+        val s = server(changed = { end.countDown() })
         val waiting = connect(s)
         val active = connect(s).apply { login(); ask(1, LOOPBACK, target { Thread.sleep(20_000) }) }
         val port = s.port
@@ -637,6 +670,7 @@ class Socks5ServerTest {
         assertTrue(stopped.await(3, TimeUnit.SECONDS))
         assertTrue(waiting.isClosed())
         assertTrue(active.isClosed())
+        assertTrue("it says that it has ended", end.await(3, TimeUnit.SECONDS))
         assertFalse(s.isRunning)
         assertEquals(0, s.stats().connections)
         assertThrows(IOException::class.java) { Socket(LOOPBACK, port).close() }

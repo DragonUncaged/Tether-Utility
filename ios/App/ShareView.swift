@@ -10,9 +10,13 @@ struct ShareView: View {
     @State private var login = LoginSetting { try Keychain.read("login") }
     @State private var showsAdvanced = false
     @State private var showsDetails = false
-    @State private var windows = false
+    @State private var device = OtherDevice.macLinux
+    @AppStorage("devices") private var devices = ""
     @State private var copied = false
 
+    private enum OtherDevice { case macLinux, windows, android }
+
+    private var limit: DeviceLimit { DeviceLimit(devices) }
     private var screen: ShareScreen { ShareScreen(phase: tunnel.phase, mode: tunnel.mode, status: tunnel.status) }
 
     var body: some View {
@@ -26,7 +30,7 @@ struct ShareView: View {
         case .stopping: String(localized: "Stopping…")
         case .instructions: String(localized: "Sharing is on")
         case .connected: String(localized: "Connected")
-        case .portTaken: String(localized: "Sharing does not work yet")
+        case .portsTaken: String(localized: "Sharing does not work yet")
         case .connecting: String(localized: "This iPhone uses another phone")
         }
     }
@@ -38,16 +42,15 @@ struct ShareView: View {
         case let .instructions(login, waiting):
             instructions(login, waiting)
             connectionDetails(showsLogin: false)
-        case let .connected(devices, bytes):
+        case let .connected(devices, limit):
             Section {
-                LabeledContent("Devices", value: String(devices))
-                LabeledContent("Data used", value: dataUsed(bytes))
+                LabeledContent("Devices", value: limit.map { String(localized: "\(devices) of \($0)") } ?? String(devices))
             }
             connectionDetails(showsLogin: true)
-        case let .portTaken(port):
-            Problem(text: String(localized: "Another app uses port \(String(port)). Close it, and this goes on by itself."))
+        case .portsTaken:
+            Problem(text: String(localized: "The app could not open a port to share through. It keeps trying by itself."))
         case .connecting:
-            Section { Text("An iPhone can either share or connect. Disconnect first, on the Connect tab.") }
+            Section { Text("This iPhone is using another phone's internet. Disconnect first, then share.") }
         }
     }
 
@@ -55,10 +58,10 @@ struct ShareView: View {
         switch screen {
         case .start:
             BigButton(title: "Start sharing") {
-                let request = TunnelRequest.share(login: login.credentials)
+                let request = TunnelRequest.share(login: login.credentials, limit: limit.devices)
                 Task { await tunnel.start(request) }
             }
-            .disabled(!login.isUsable)
+            .disabled(!login.isUsable || limit.isWrong)
         case .stopping, .connecting: EmptyView()
         default: BigButton(title: "Stop sharing", ends: true) { tunnel.stop() }
         }
@@ -74,22 +77,34 @@ struct ShareView: View {
             Text("Sharing from an iPhone is an experiment. Apple does not support it, and it may not work on yours. An Android phone shares more reliably.")
         }
         Section {
-            // With an unusable login the start button is off, and only the inside tells why.
-            DisclosureGroup(isExpanded: Binding { showsAdvanced || !login.isUsable } set: { showsAdvanced = $0 }) {
+            // While something in here is wrong the start button is off, and only the inside tells why.
+            DisclosureGroup(isExpanded: Binding { showsAdvanced || !login.isUsable || limit.isWrong } set: { showsAdvanced = $0 }) {
                 advanced
             } label: {
                 Text("Advanced")
-                if login.required, login.isUsable, !showsAdvanced { Text("A password is required.") }
+                if !showsAdvanced {
+                    if login.required, login.isUsable { Text("A password is required.") }
+                    if limit.devices != nil { Text("There is a limit.") }
+                }
             }
         } footer: {
-            Text("iOS shows sharing as a VPN, but this iPhone's own traffic does not go through it. Your carrier's terms still apply to the data you share.")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("iOS shows sharing as a VPN, but this iPhone's own traffic does not go through it. Your carrier's terms still apply to the data you share.")
+                Text(verbatim: Self.version)
+            }
         }
     }
+
+    private static let version: String = {
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let code = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return String(localized: "Version \(name) (\(code))")
+    }()
 
     @ViewBuilder private var advanced: some View {
         Toggle(isOn: Binding { login.required } set: { on in change { $0.require(on) } }) {
             Text("Require a password")
-            Text("The computer then has to log in. You can change the username and password.")
+            Text("The other device then has to log in. You can change the username and password.")
         }
         if login.required {
             Field(title: "Username", text: Binding { login.user } set: { text in change { $0.user = text } })
@@ -99,6 +114,8 @@ struct ShareView: View {
                     .foregroundStyle(.red)
             }
         }
+        Field(title: "Devices at the same time", text: $devices, keyboard: .numberPad, prompt: "No limit")
+        if limit.isWrong { Text("Enter a number from 1 to 64, or leave it empty.").foregroundStyle(.red) }
     }
 
     /// Shows and uses only what could be saved, so that it is the same next time.
@@ -113,26 +130,31 @@ struct ShareView: View {
     /// One path from top to bottom: join, type, and only if needed log in.
     private func instructions(_ login: Credentials?, _ waiting: Bool) -> some View {
         Section {
-            Text("Join this iPhone's hotspot.")
-            Text("Then open a terminal in the “desktop” folder of Tether Utility and run:")
-            Picker("Computer", selection: $windows) {
-                Text("Mac or Linux").tag(false)
-                Text("Windows").tag(true)
+            Picker("Other device", selection: $device) {
+                Text("Mac or Linux").tag(OtherDevice.macLinux)
+                Text("Windows").tag(OtherDevice.windows)
+                Text("Android phone").tag(OtherDevice.android)
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.inline)
             .labelsHidden()
-            Text(verbatim: windows ? DesktopCommand.windows : DesktopCommand.macLinux)
-                .font(.callout.monospaced())
-                .textSelection(.enabled)
+            Text("Join this iPhone's hotspot.")
+            if device == .android {
+                Text("Then open Tether Utility there and tap “Use another phone's internet”.")
+            } else {
+                Text("Then open a terminal in the “desktop” folder of Tether Utility and run:")
+                Text(verbatim: device == .windows ? DesktopCommand.windows : DesktopCommand.macLinux)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+            }
             if let login {
                 Text("When it asks for a login, type:")
                 details(of: login)
             }
         } header: {
-            Text("Now on your computer")
+            Text("Now on the other device")
         } footer: {
             if waiting {
-                Text("If the computer does not see the hotspot, open Personal Hotspot in the Settings app and stay on that screen.")
+                Text("If the other device does not see the hotspot, open Personal Hotspot in the Settings app and stay on that screen.")
             }
         }
     }
@@ -145,7 +167,7 @@ struct ShareView: View {
     /// While the instructions are there, they show the login.
     @ViewBuilder private func connectionDetails(showsLogin: Bool) -> some View {
         if case let .sharing(status) = tunnel.status {
-            let pairing = Pairing(name: "iPhone", host: status.host, port: status.port, login: status.login)
+            let pairing = Pairing(name: "iPhone", host: status.host, port: status.port, login: status.login, devices: status.limit)
             Section {
                 DisclosureGroup("Connection details", isExpanded: $showsDetails) {
                     LabeledContent("Address", value: status.host).textSelection(.enabled)
