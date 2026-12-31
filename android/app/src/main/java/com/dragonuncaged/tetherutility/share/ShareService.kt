@@ -20,6 +20,7 @@ import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.proxy.Credentials
 import com.dragonuncaged.tetherutility.proxy.InternetOnly
+import com.dragonuncaged.tetherutility.proxy.Reserved
 import com.dragonuncaged.tetherutility.proxy.Socks5Server
 import com.dragonuncaged.tetherutility.proxy.Subnet
 import com.dragonuncaged.tetherutility.ui.MainActivity
@@ -40,7 +41,7 @@ import kotlinx.coroutines.withContext
  */
 class ShareService : LifecycleService() {
     private var hotspot: Hotspot? = null
-    private var server: Socks5Server? = null
+    private var closeServer: Reserved? = null
     private var work: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastStartId = 0
@@ -123,7 +124,13 @@ class ShareService : LifecycleService() {
             InternetOnly(::localNetworks),
             peers = { it in point.subnet },
         )
-        server = proxy
+        // Closing sockets counts as network use, which the main thread must not do. The
+        // proxy may use up all threads, so the one that closes it has to exist first.
+        closeServer = try {
+            Reserved("proxy-stop") { proxy.stop() }
+        } catch (_: OutOfMemoryError) {
+            return finish(ShareError.PROXY)
+        }
         val open = withContext(Dispatchers.IO) {
             PORTS.any { port ->
                 try {
@@ -187,9 +194,8 @@ class ShareService : LifecycleService() {
     private fun release() {
         hotspot?.close()
         hotspot = null
-        // Closing sockets counts as network use, which the main thread must not do.
-        server?.let { Thread(it::stop, "proxy-stop").start() }
-        server = null
+        closeServer?.run()
+        closeServer = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         work?.cancel()
