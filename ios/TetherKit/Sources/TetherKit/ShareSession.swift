@@ -124,6 +124,9 @@ public final class ShareSession: @unchecked Sendable {
 /// Tells when an interface or an address of this device comes or goes. The kernel says
 /// so on a routing socket, which a VPN extension may open too.
 final class NetworkEvents {
+    /// RTM_NEWADDR, RTM_DELADDR and RTM_IFINFO of <net/route.h>, a header that the SDK of
+    /// the iPhone does not have.
+    private static let aboutAddresses: Set<UInt8> = [0xc, 0xd, 0xe]
     private let source: any DispatchSourceRead
 
     convenience init(on queue: DispatchQueue, _ changed: @escaping @Sendable () -> Void) throws {
@@ -148,7 +151,7 @@ final class NetworkEvents {
             if count < 0, errno == ENOBUFS { found = true; continue } // some were lost
             guard count > 0 else { return found }
             // Every message starts with its length, a version and the type.
-            if count > 3, [RTM_NEWADDR, RTM_DELADDR, RTM_IFINFO].contains(Int32(message[3])) { found = true }
+            if count > 3, aboutAddresses.contains(message[3]) { found = true }
         }
     }
 }

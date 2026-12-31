@@ -457,12 +457,14 @@ struct SocksServerTests {
             #expect(count.value == 0)
             _ = try c.ask(1, loopback, echo.port)
             #expect(eventually { count.value == 1 })
-            #expect(eventually { (rest() ?? 0) > 200 }, "an open connection only has its 300 seconds")
+            // For its 300 seconds, or after a slow lookup for the 10 it had to connect: that
+            // deadline stays, and wakes the server once for nothing.
+            #expect(eventually { (rest() ?? 0) > 5 }, "an open connection does not keep the server awake")
             c.send([1])
             #expect(try c.read(1) == [1])
             c.close()
             #expect(eventually { server.stats.connections == 0 })
-            #expect((rest() ?? 9) <= 0.4)
+            #expect((rest() ?? 0) <= 0.4, "nil when the device is forgotten already")
             #expect(eventually { count.value == 2 })
             #expect(server.stats.devices == 0 && rest() == nil)
         }
@@ -775,10 +777,15 @@ struct ShareSessionTests {
             let queue = DispatchQueue(label: "events")
             let events = NetworkEvents(pair[0], on: queue) { count.add() }
             func say(_ type: Int32) { end.send([4, 0, 5, UInt8(type)]) }
-            say(RTM_ADD); say(RTM_DELETE)
+            #if os(macOS)
+            let (routes, addresses) = ([RTM_ADD, RTM_DELETE], [RTM_NEWADDR, RTM_DELADDR, RTM_IFINFO])
+            #else // the same, but only the Mac's SDK has the names
+            let (routes, addresses): ([Int32], [Int32]) = ([1, 2], [12, 13, 14])
+            #endif
+            routes.forEach(say)
             usleep(100_000)
             #expect(count.value == 0)
-            for (i, type) in [RTM_NEWADDR, RTM_DELADDR, RTM_IFINFO].enumerated() {
+            for (i, type) in addresses.enumerated() {
                 say(type)
                 #expect(eventually { count.value == i + 1 })
             }
