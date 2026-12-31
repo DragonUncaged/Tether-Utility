@@ -30,8 +30,9 @@ go version
 
 ### Mac
 
-In the Terminal. Git, which comes with Apple's developer tools. Click **Install** in the window that opens, and
-wait until it is done:
+In the Terminal. Building needs macOS 13 or newer. The ready-made download also works on macOS 12.
+
+Git, which comes with Apple's developer tools. Click **Install** in the window that opens, and wait until it is done:
 
 ```sh
 xcode-select --install
@@ -63,9 +64,9 @@ sudo apt install -y git curl
 Go. The one from `apt` is often too old, so this takes it from the Go project and replaces what is in `/usr/local/go`:
 
 ```sh
-curl -fL -o go.tar.gz "https://go.dev/dl/go1.27.5.linux-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz"
-sudo rm -rf /usr/local/go
-sudo tar -C /usr/local -xzf go.tar.gz
+curl -fL -o go.tar.gz "https://go.dev/dl/go1.27.5.linux-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" &&
+sudo rm -rf /usr/local/go &&
+sudo tar -C /usr/local -xzf go.tar.gz &&
 sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
 ```
 

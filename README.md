@@ -92,7 +92,11 @@ password does not show while you type.
 - The first time, it also downloads 26 MB that it needs, over the phone if there is no other internet.
 - **To stop,** press **Ctrl-C** in that window. This puts the network settings back. Then tap **Stop sharing** on the
   phone and turn the hotspot off.
-- **Next time** you only need the folder and the one line with `connect`.
+- **Next time** you do not download it again. Open a new window and go back to the folder. Then run the one line with
+  `connect`. If you did not change the folder before the download, this takes you there:
+  - Windows: `cd tether-utility-windows`, or `cd tether-utility-windows-arm64` with an ARM processor
+  - Mac: `cd tether-utility-mac`
+  - Linux: `cd tether-utility-linux-x64`, or `cd tether-utility-linux-arm64` with an ARM processor
 
 ## Connect another Android phone
 
@@ -169,7 +173,8 @@ The other device then asks for it. Without it, everyone who has your hotspot's p
 computer is connected, IPv6 is off and `ping` does not work.
 
 **Something went wrong?** See [Troubleshooting](docs/troubleshooting.md). If the internet does not come back after a
-crash or a restart, run the same line with `restore` instead of `connect`.
+crash or a restart, open a new window and [go back to the same folder](#on-every-system). Then run the same line with
+`restore` instead of `connect`.
 
 **Has it been tested?** Partly. On 31 December 2026 a whole Mac used the internet of one real Android phone for almost
 an hour, with an earlier version of the app. Sites loaded, sometimes slowly, and we do not know why. Ctrl-C put the
@@ -202,8 +207,9 @@ git --version
 go version
 ```
 
-**Mac**, in the Terminal. Git, which comes with Apple's developer tools. Click **Install** in the window that opens, and
-wait until it is done:
+**Mac**, in the Terminal. Building needs macOS 13 or newer. The ready-made download also works on macOS 12.
+
+Git, which comes with Apple's developer tools. Click **Install** in the window that opens, and wait until it is done:
 
 ```sh
 xcode-select --install
@@ -233,9 +239,9 @@ sudo apt install -y git curl
 Go. The one from `apt` is often too old, so this takes it from the Go project and replaces what is in `/usr/local/go`:
 
 ```sh
-curl -fL -o go.tar.gz "https://go.dev/dl/go1.27.5.linux-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz"
-sudo rm -rf /usr/local/go
-sudo tar -C /usr/local -xzf go.tar.gz
+curl -fL -o go.tar.gz "https://go.dev/dl/go1.27.5.linux-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" &&
+sudo rm -rf /usr/local/go &&
+sudo tar -C /usr/local -xzf go.tar.gz &&
 sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
 ```
 

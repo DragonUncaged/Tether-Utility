@@ -41,7 +41,12 @@ licences() {
     for system in darwin linux windows; do
         (cd desktop && GOOS=$system go list -deps \
             -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}{{end}}' ./cmd/tether-utility)
-    done | sort -u >"$work/modules"
+    done >"$work/found"
+    sort -u "$work/found" >"$work/modules"
+    [ -s "$work/modules" ] || {
+        echo "go list found no packages in the program, so their licences would be missing." >&2
+        exit 1
+    }
     while IFS='|' read -r name folder; do
         notice "$name" "$folder"
     done <"$work/modules"
