@@ -67,7 +67,7 @@ Keep the hotspot on, and go to your computer.
 <summary><b>Mac or Linux</b></summary>
 
 ```sh
-./tether.sh connect --mode local
+./tether.sh connect
 ```
 
 </details>
@@ -76,56 +76,25 @@ Keep the hotspot on, and go to your computer.
 <summary><b>Windows (PowerShell)</b></summary>
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\tether.ps1 connect --mode local
+powershell -ExecutionPolicy Bypass -File .\tether.ps1 connect
 ```
 
 </details>
 
-It finds the phone by itself. There is no address or password to type. Wait for **Connected**, and leave this window open:
+It asks for the password you use to log in to the computer, because it changes the computer's network settings. The
+password does not show while you type. Windows asks **Yes** or **No** instead and goes on in a new window.
 
-<img src="docs/images/terminal.png" width="640" alt="The terminal after the command: Found the phone, Connected, A test page loaded through the phone.">
+It finds the phone by itself. Wait for **Connected**, and leave this window open:
 
-## Step 3: open a website
+<img src="docs/images/terminal.png" width="640" alt="The terminal after the command: it asks for the admin password, finds the phone and says: Connected. Everything on this computer now uses the phone.">
 
-Open a second terminal and run this. It opens a Chrome window that uses your phone's internet.
+That is all. Every app on the computer now uses your phone's internet. The phone says **Connected** too:
 
-<details open>
-<summary><b>Mac</b></summary>
-
-```sh
-open -na "Google Chrome" --args --user-data-dir=/tmp/tether-chrome --proxy-server=socks5://127.0.0.1:2080
-```
-
-</details>
-
-<details>
-<summary><b>Windows (PowerShell)</b></summary>
-
-```powershell
-Start-Process chrome "--user-data-dir=$env:TEMP\tether-chrome --proxy-server=socks5://127.0.0.1:2080"
-```
-
-</details>
-
-<details>
-<summary><b>Linux</b></summary>
-
-```sh
-google-chrome --user-data-dir=/tmp/tether-chrome --proxy-server=socks5://127.0.0.1:2080
-```
-
-</details>
-
-Open any website in that window. The phone now says **Connected**, and **Data used** goes up:
-
-<img src="docs/images/connected.jpg" width="220" alt="The app says: Connected. One device, and the data used.">
-
-Only this Chrome window uses the phone. You can also use it for
-[other apps](docs/commands.md#other-apps-than-chrome) or [the whole computer](docs/commands.md#the-whole-computer).
+<img src="docs/images/connected.jpg" width="220" alt="The app says: Connected. One device.">
 
 ## When you are done
 
-1. On the computer, press **Ctrl-C** in the first terminal.
+1. On the computer, press **Ctrl-C** in that window. This puts the network settings back.
 2. On the phone, tap **Stop sharing** and turn the hotspot off.
 
 ## Questions
@@ -138,7 +107,8 @@ The computer then asks for it. Without it, everyone who has your hotspot's passw
 
 **Something does not work?** See [Troubleshooting](docs/troubleshooting.md).
 
-**Has it been tested?** Yes, on one real Android phone with a Mac. Nobody has used it on a real Windows computer yet.
+**Has it been tested?** An earlier version worked on one real Android phone with a Mac, for single apps. Using the
+phone for the whole computer has only run on test computers so far, and nobody has used it on a real Windows computer yet.
 [Everything that was tested](docs/development.md#what-was-tested)
 
 ## More

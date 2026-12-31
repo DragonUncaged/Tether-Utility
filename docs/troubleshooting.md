@@ -24,10 +24,10 @@ again, with what the app shows while it is sharing.
 move to another network by itself. Look which one the phone is on and start again.
 
 **"The last session did not end cleanly."** The command was killed, or the computer lost
-power, while connected. Run `restore`. After `--mode local` it needs no admin rights.
+power, while connected. Run `./tether.sh restore`.
 
 **`restore` fails because a network adapter is gone for good.** Leave it out with
-`--forget`, for example `sudo ./tether.sh restore --forget en7`. `status` shows the
+`--forget`, for example `./tether.sh restore --forget en7`. `status` shows the
 names.
 
 **`restore` says it cannot tell** which network service, adapter or start of the computer
@@ -36,7 +36,8 @@ says, or restore the network by hand as described below.
 
 **"Another program uses the routing rule numbers"** or **"the IPv6 route … could not be
 restored afterwards"** (Linux). `connect` stops before it changes anything, because it
-could not undo it cleanly. Use `--mode local`, or remove what the message names.
+could not undo it cleanly. Remove what the message names, or connect
+[without an admin password](commands.md#without-an-admin-password).
 
 **"… is not safe to use with admin rights."** Other programs can change the folder that
 the message names, so its contents cannot be trusted. Make it, and every folder above it,
@@ -46,7 +47,7 @@ writable by the admin only.
 `--verbose` you see what the engine does. That output names the sites you visit, so
 look through it before you share it.
 
-**A company VPN or another tunnel is running.** Turn it off, or use `--mode local`.
+**A company VPN or another tunnel is running.** Turn it off first.
 
 ## On an iPhone
 

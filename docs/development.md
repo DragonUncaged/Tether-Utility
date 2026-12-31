@@ -70,13 +70,13 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 
 | What | How | Result |
 |---|---|---|
-| Go code | 90 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
+| Go code | 94 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
 | Android app | 59 unit tests for the proxy, address rules, network choice, the screens, the password setting and QR codes; lint with warnings as errors; debug build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot and over a joined Wi-Fi, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
-| `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
+| `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, a normal user typing the admin password in a terminal, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
 | A real phone | see below | works |
 
@@ -84,7 +84,7 @@ The iPhone app, on 31 December 2026 on the same Mac:
 
 | What | How | Result |
 |---|---|---|
-| Package | 79 tests: pairing against `testdata/qr`, address rules, which screen is shown when, finding the phone's port, the proxy server and the password setting, with a login and without. An earlier version also with the thread sanitizer | pass |
+| Package | 86 tests: pairing against `testdata/qr`, address rules, which screen is shown when, finding the phone's port, the proxy server and the password setting, when devices come and go, with a login and without. Also with the thread sanitizer, except for one test about open files that cannot run under it | pass |
 | Tunnel | 12 tests with the real engine, built for macOS, and hand-made packets: DNS, TCP, UDP, IPv6, phone gone and back, wrong interface, restarts, 256 connections (13 MB); with a login and without, against the stand-in for the phone and the app's own proxy | pass |
 | Proxy server | on macOS, with the desktop command in `--mode local`, with a login and without: real HTTPS sites, 30 requests at once, a 10 MB download, private addresses refused | pass |
 | App and extension | built by GitHub with Xcode 26.6, for the simulator and, unsigned, for an iPhone; the tunnel engine too | pass |
@@ -92,7 +92,7 @@ The iPhone app, on 31 December 2026 on the same Mac:
 | Finding the phone | the app's code for it reads the right router address from macOS | pass |
 
 **The real phone.** One Android phone with its own hotspot, and a Mac with `--mode
-local`, twice.
+local`, twice. The command loaded a test page then, which it no longer does.
 
 With the screens as they are now and no login: the app saw that the hotspot was on, `connect`
 found the phone at the gateway with nothing typed, and its test page loaded at the first try.
@@ -111,11 +111,11 @@ these must pass. The computers are GitHub's own, with a stand-in for the phone:
 | Check | On | What it runs |
 |---|---|---|
 | `desktop` | Ubuntu, macOS, Windows Server 2025 | the Go tests, and `--mode local` with the real sing-box: pages, Ctrl-C, engine crash, hard kill, wrong password, phone gone. Pairing text through a pipe, on Windows with PowerShell 5.1 |
-| `tunnel-experimental` | macOS, Windows Server 2025 | `--mode tunnel` on the computer itself: pages and name lookups through the stand-in, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. On Windows also that a lookup around the phone is blocked |
+| `tunnel-experimental` | macOS, Windows Server 2025 | `--mode tunnel` on the computer itself, on macOS also through `tether.sh` and `sudo`: pages and name lookups through the stand-in, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. On Windows also that a lookup around the phone is blocked |
 | `tunnel-linux` | Ubuntu | `scripts/test-tunnel-linux.sh` |
 | `scripts`, `shellcheck` | Windows, Ubuntu | `tether.ps1` and the shell scripts, without running them |
 | `android` | Ubuntu | unit tests, lint and debug build |
-| `ios` | macOS | the package with the real tunnel engine, and again in the iPhone simulator without it; the app and its extension, built for the simulator and, unsigned, for an iPhone; the app started in the simulator, with pictures of both tabs |
+| `ios` | macOS | the package with the real tunnel engine and with a real network like an iPhone's hotspot that comes and goes, and again in the iPhone simulator without it; the app and its extension, built for the simulator and, unsigned, for an iPhone; the app started in the simulator, with pictures of both tabs |
 
 On Windows the stand-in phone asks for names over HTTPS. It runs on the same computer, where
 sing-box blocks lookups outside the tunnel for every other program. A real phone is not affected.
@@ -142,25 +142,24 @@ through the app alone all worked.
   whole-computer mode
 - on Windows: Windows 10 and 11, ARM64, a real phone, Ctrl-C in `tether.ps1` after piped
   input, and network adapters with names like "以太网"
-- these steps of the README: installing the app from the download page, the Chrome commands
-  for Linux and Windows, and everything else for Windows
-- building the app in Android Studio, and `sudo ./tether.sh connect` and `restore` on macOS
+- these steps of the README: installing the app from the download page, the password prompt
+  on somebody's own Mac, and everything for Windows, its admin prompt included
+- building the app in Android Studio
 - `restore --forget`, the PowerShell form of the [build commands](build.md), and
   [restoring the network by hand](troubleshooting.md#restoring-the-network-by-hand)
 
 ### Checks to do on real devices
 
-1. Phone on mobile data, Wi-Fi off, its own hotspot on: follow the README with
-   `--mode local` and open a few sites. Does `connect` find the phone with nothing to
-   type? Does the first test page load now?
+1. Phone on mobile data, Wi-Fi off, its own hotspot on: follow the README and open a few
+   sites and other apps. Does `connect` find the phone with only the admin password to type?
 2. With the hotspot and Wi-Fi off, open the app and tap **Open hotspot settings**. Does it
    open the right page? Does the app go on by itself when you come back with it on?
 3. Screen off for 30 minutes during a download: does it continue?
 4. On a Mac, note `networksetup -getdnsservers Wi-Fi` and
-   `networksetup -getinfo Wi-Fi`. Run `sudo ./tether.sh connect`, open sites, press
+   `networksetup -getinfo Wi-Fi`. Run `./tether.sh connect`, open sites, press
    Ctrl-C. Both must show the same as before.
 5. Again, but end it with `sudo pkill -9 tether-utility` and then
-   `sudo ./tether.sh restore`.
+   `./tether.sh restore`.
 6. While connected, stop sharing on the phone: nothing may load until you press Ctrl-C,
    and `./tether.sh status` must say that the phone does not answer.
 7. Steps 4 to 6 on Windows 11, with `Get-DnsClientServerAddress` and
@@ -178,12 +177,13 @@ Do them on every iOS version you care about, and write down which.
 2. Android phone sharing with its own hotspot. Open the app before the iPhone has joined, then
    join in Settings and come back. Does the screen change by itself? Does **Connect** find the
    phone with nothing scanned or typed, ask for the VPN once and for no login, and say
-   "Connected"? Do sites load, and does "Data used" rise on both phones? Then the same by
+   "Connected"? Do sites load, and does the Android phone say "Connected" as well? Then the same by
    scanning, with both phones on one Wi-Fi and the hotspot off. Last, scan the code in
    Android's own hotspot settings: does the iPhone join?
 3. While connected, open a page that shows your IP address and one that tests for DNS and
    IPv6 leaks. Only the Android phone's carrier may appear.
-4. Stop sharing on the Android phone. Within ten seconds the app must say so, and nothing
+4. Stop sharing on the Android phone. The app must say so within about a minute, or at once
+   when you open it, and nothing
    may load, with mobile data on. Turn the hotspot off as well: still nothing. Disconnect:
    the iPhone is online again.
 5. **Require a password** on in the Android app: does **Connect** ask for it, and does scanning
@@ -197,7 +197,8 @@ Do them on every iOS version you care about, and write down which.
    iPhone's own connection? If so, "How it works" is right to warn of it.
 9. Make and receive a call and an SMS while connected.
 10. Sharing: turn on Personal Hotspot, start sharing, join with a computer, and connect with
-   `./tether.sh connect --mode local`. Does the app say "Sharing is on"? Does the computer
+   `./tether.sh connect`. Does the app go from "Sharing is on" to "Connected", and back about
+   90 seconds after you disconnect? Does the computer
    find the iPhone with nothing to type? Repeat over USB. If it fails, note the iOS version
    and the address the computer got: newer versions may give it only IPv6 or 192.0.0.2.
 11. Turn on **Require a password** under **Advanced**, close the app from the app switcher

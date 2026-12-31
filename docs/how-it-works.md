@@ -14,14 +14,21 @@ network see connections made by an app on the phone. The command on the computer
 runs [sing-box](https://sing-box.sagernet.org/), a separate open-source program,
 to bring your computer's traffic to the proxy.
 
-There are two ways to connect:
+## The tunnel
 
-| | `--mode tunnel` (default) | `--mode local` |
-|---|---|---|
-| What uses the phone | the whole computer | only apps you point at a proxy port |
-| Admin rights | needed | not needed |
-| Changes to the computer | DNS, IPv6 and routes, put back afterwards | none |
-| When the phone disappears | traffic stops; it does not fall back to another connection | those apps have no connection |
+Most apps know nothing about proxies. So sing-box adds a network adapter that exists only in
+software, and the computer sends everything there: that is the tunnel. sing-box takes what
+arrives and hands it to the app on the phone.
+
+- **Why it needs the admin password:** only an admin may add an adapter, and change where the
+  computer sends its traffic and looks up names. The command also switches IPv6 off, because
+  it would go around the phone.
+- **Afterwards:** Ctrl-C puts all of it back. After a crash or a restart, `restore` does.
+- **When the phone disappears,** nothing loads. The computer does not go back to another
+  connection until you press Ctrl-C.
+
+On a computer where you have no admin password there is
+[another way](commands.md#without-an-admin-password), for single apps.
 
 ## What is supported
 
@@ -32,7 +39,7 @@ There are two ways to connect:
 | macOS | Apple silicon and Intel |
 | Linux | x86-64 and ARM64, with or without systemd-resolved |
 | Windows | 10 and 11, x64 and ARM64 |
-| Traffic | TCP and UDP over IPv4, and names resolved through the phone. In whole-computer mode IPv6 is switched off, and `ping` does not work. |
+| Traffic | TCP and UDP over IPv4, and names resolved through the phone. While connected, IPv6 is switched off and `ping` does not work. |
 
 The app is a debug build: there is no signed release yet. The command has no download.
 `tether.sh` and `tether.ps1` build it with Go when they first run. Go then downloads two
@@ -149,7 +156,7 @@ used, 172.20.10.1.
   download and at every start.
 - The iPhone app's tunnel engine is built from its source code. The version is pinned and
   the archive must match a SHA-256 hash in `ios/engine/build.sh`.
-- In whole-computer mode sing-box and this command run with admin rights. `sudo` runs
+- sing-box and this command run with admin rights while connected. `sudo` runs
   whatever is in your copy of this repository, so keep that folder yours. The command
   keeps its own files in a folder that only an admin can change, and refuses any other.
 
