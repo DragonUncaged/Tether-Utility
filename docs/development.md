@@ -155,6 +155,12 @@ checked what the pages looked like. The command's own test page failed right aft
 connecting (error 502), and the cause is not known. Requests took 1.7 to 3.9 seconds
 through the app, and 1.6 to 9.8 seconds over the same hotspot without it.
 
+**A whole computer on a real phone.** On 31 December 2026 one Mac used one Android phone's hotspot
+with `./tether.sh connect`, for at least 25 minutes. The app was an earlier build, from before it
+shared over its own hotspot only. Sites loaded through the tunnel, sometimes slowly: of 9 small pages in a row, 5 took
+0.9 to 3.3 seconds and 4 took longer than 4 seconds. The cause is not known. Whether Ctrl-C put
+the Mac's settings back is not confirmed yet.
+
 **On GitHub.** `.github/workflows/test.yml` runs for every change of a pull request, and all of
 these must pass. The computers are GitHub's own, with a stand-in for the phone:
 
@@ -190,9 +196,11 @@ through the app alone all worked.
 - the app with TalkBack
 - the app on a Wi-Fi that the phone joined without internet, such as a camera's
 - on the real phone: whether it was on mobile data or on Wi-Fi during the test, its
-  Android version, the screen being off, UDP, and whole-computer mode
-- whole-computer mode on somebody's own Mac or Windows computer over Wi-Fi, and on a Linux
-  desktop outside a container
+  Android version, the screen being off, and UDP
+- the app as it is now on any real phone
+- whole-computer mode on somebody's own Windows computer, and on a Linux desktop outside a
+  container. On somebody's own Mac: putting the settings back, and what happens when the phone
+  disappears
 - on macOS and Windows: that nothing goes around the phone when it disappears in
   whole-computer mode
 - on Windows: Windows 10 and 11, ARM64, a real phone, Ctrl-C in `tether.ps1` after piped
