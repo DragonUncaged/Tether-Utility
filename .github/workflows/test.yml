@@ -145,6 +145,8 @@ jobs:
       - name: Unit tests, lint, debug build and unsigned release build
         working-directory: android
         run: ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - name: No path of the building computer in the app
+        run: scripts/check-apk.py android/app/build/outputs/apk/debug/*.apk android/app/build/outputs/apk/release/*.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tether-utility-debug-apk

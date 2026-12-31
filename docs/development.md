@@ -170,7 +170,7 @@ these must pass. The computers are GitHub's own, with a stand-in for the phone:
 | `tunnel-experimental` | macOS, Windows Server 2025 | `--mode tunnel` on the computer itself, on macOS also through `tether.sh` and `sudo`: pages and name lookups through the stand-in, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. On Windows also that a lookup around the phone is blocked |
 | `tunnel-linux` | Ubuntu | `scripts/test-tunnel-linux.sh` |
 | `scripts`, `shellcheck` | Windows, Ubuntu | `tether.ps1` and the shell scripts, without running them |
-| `android` | Ubuntu | unit tests, lint, debug build and unsigned release build |
+| `android` | Ubuntu | unit tests, lint, debug build and unsigned release build, and that neither contains a path of the computer that built it |
 | `ios` | macOS | the package with the real tunnel engine and with a real network like an iPhone's hotspot that comes and goes, and again in the iPhone simulator without it; the app and its extension, built for the simulator and, unsigned, for an iPhone; the app started in the simulator, with pictures of both tabs |
 
 On Windows the stand-in phone asks for names over HTTPS. It runs on the same computer, where

@@ -43,6 +43,7 @@ suite_android() {
     # One run for all of it: Gradle works on independent parts side by side, and
     # two runs in the same folder would only wait for each other.
     ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug assembleRelease
+    ../scripts/check-apk.py app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk
 }
 
 # The iPhone app's package, on this Mac: the real tunnel engine included, the app
