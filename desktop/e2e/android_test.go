@@ -178,6 +178,7 @@ func TestAndroidConnect(t *testing.T) {
 	})
 
 	step("there is no way to share meanwhile", func(t *testing.T) {
+		check := d.watch(t, "10.0.2.2")
 		d.shell("input keyevent KEYCODE_HOME")
 		d.open()
 		d.waitText(10*time.Second, "All apps on this phone")
@@ -186,6 +187,7 @@ func TestAndroidConnect(t *testing.T) {
 				t.Errorf("it offers %q", s)
 			}
 		}
+		check()
 	})
 
 	step("nothing gets out when the other phone disappears", func(t *testing.T) {
@@ -250,6 +252,7 @@ func TestAndroidConnect(t *testing.T) {
 	step("the notification has a button to stop", func(t *testing.T) {
 		d.tap("Connect")
 		d.waitText(20*time.Second, "All apps on this phone")
+		d.watch(t, "10.0.2.2")()
 		d.shell("cmd statusbar expand-notifications")
 		d.waitText(10*time.Second, "Using another phone's internet", "Using another phone’s internet")
 		d.screenshot("connect-notification")
@@ -279,6 +282,7 @@ func TestAndroidConnect(t *testing.T) {
 		if len(open.Requests()) == 0 {
 			t.Error("nothing went through the other phone")
 		}
+		d.watch(t, "10.0.2.2")()
 		d.tap("Disconnect")
 		d.waitText(10*time.Second, idle)
 		d.tap("Clear")
@@ -309,6 +313,7 @@ func TestAndroidConnect(t *testing.T) {
 		d.waitText(20*time.Second, "All apps on this phone")
 		ok(t, "http http://example.com/")
 		fails(t, around)
+		d.watch(t, "10.0.2.2")()
 		d.screenshot("connect-always-on")
 		d.vpnSettings()
 		d.tap("Always-on VPN") // off again, which makes newer versions end the VPN
@@ -324,6 +329,7 @@ func TestAndroidConnect(t *testing.T) {
 		d.open()
 		d.tap("Connect")
 		d.waitText(20*time.Second, "All apps on this phone")
+		d.watch(t, "10.0.2.2")()
 		d.shell("am force-stop com.android.settings; am start -W -a android.settings.VPN_SETTINGS")
 		d.tap("Tether Utility")
 		d.tap("Disconnect")
@@ -334,11 +340,12 @@ func TestAndroidConnect(t *testing.T) {
 	})
 }
 
-// watch starts a list of flows and returns what ends and checks it. A step that fails
-// before that has its list checked too, so no excused connection goes unreported.
+// watch lists the flows since the VPN took over or the last check, and returns what ends
+// and checks the list. A step that fails before that has its list checked too, so no
+// excused connection goes unreported.
 func (d *device) watch(t *testing.T, phone string) (check func() string) {
 	t.Helper()
-	s, flows, done := d.sniff(), "", false
+	s, flows, done := d.sinceVPN(), "", false
 	check = func() string {
 		t.Helper()
 		if !done {

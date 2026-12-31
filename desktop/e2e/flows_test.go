@@ -111,23 +111,28 @@ func (r restart) Write(p []byte) (int, error) {
 // TestExcused counts connections over the steps of a run, not lines.
 func TestExcused(t *testing.T) {
 	out := &lockedBuffer{}
-	d := &device{t: t, exempt: holders(permissionDump, aroundVPN), recorder: &recorder{restart{out}, out}}
+	d := &device{t: t, exempt: holders(permissionDump, aroundVPN), recorder: &recorder{in: restart{out}, out: out}}
 	const app = "wlan0 tcp 192.168.16.231 192.168.16.1:1080 uid=10207 opened=08:54:20.000 port=40000 now=08:54:20.000\n"
 	const first = "wlan0 tcp 192.168.16.231 192.179.26.188:443 uid=10144 opened=08:54:26.123 port=47392 now=08:54:26.123\n"
+	other := strings.Replace(first, "port=47392", "port=47398", 1)
+	out.Write([]byte("READY\n" + strings.Replace(first, "port=47392", "port=47390", 1) + "VPN\n")) // from before the VPN
 	for _, c := range []struct {
-		name, flows string
-		ends        bool // as a step that does not fail
-		total       int
+		name, between, flows string // between is what comes before the step looks
+		ends                 bool   // as a step that does not fail
+		total                int
 	}{
-		{"nothing around the VPN", app, true, 0},
-		{"one connection, listed twice", app + first + first, true, 1},
-		{"the same one in the next step", strings.Replace(first, "now=08:54:26", "now=08:54:29", 1), true, 1},
-		{"its first packet sent again", strings.ReplaceAll(first, "08:54:26", "08:54:27"), true, 1},
-		{"another one to the same address", strings.Replace(first, "port=47392", "port=47394", 1), true, 2},
-		{"one from before the recorder, and a step that ends early",
+		{"nothing around the VPN", "", app, true, 0},
+		{"one connection, listed twice", "", app + first + first, true, 1},
+		{"the same one in the next step", "", strings.Replace(first, "now=08:54:26", "now=08:54:29", 1), true, 1},
+		{"its first packet sent again", "", strings.ReplaceAll(first, "08:54:26", "08:54:27"), true, 1},
+		{"another one to the same address", "", strings.Replace(first, "port=47392", "port=47394", 1), true, 2},
+		{"one from before the recorder, and a step that ends early", "",
 			"wlan0 tcp 192.168.16.231 192.178.158.188:5228 uid=10144 state=1 before=10144 port=47000 now=08:54:31.000\n", false, 3},
+		{"one between two steps", other, app, true, 4},
+		{"one between the start of the VPN and the step", strings.Replace(first, "port=47392", "port=47397", 1) + "VPN\n" + strings.Replace(first, "port=47392", "port=47396", 1), app, true, 5},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			out.Write([]byte(c.between))
 			check := d.watch(t, "192.168.16.1")
 			out.Write([]byte(c.flows))
 			if c.ends {

@@ -8,7 +8,7 @@
 //	androidprobe dns   NAME SERVER          ask over UDP
 //	androidprobe send  NETWORK ADDRESS [INTERFACE]   send one packet, or fail
 //	androidprobe busy  ADDRESS:PORT SECONDS  keep old connections in use and open new ones
-//	androidprobe sniff SECONDS              print each new flow; needs root
+//	androidprobe sniff SECONDS              print each new flow, and VPN when one takes over; needs root
 package main
 
 import (
@@ -287,6 +287,18 @@ func sniff(seconds string) error {
 	}()
 	fmt.Println("READY")
 	go func() {
+		for had := false; ; time.Sleep(20 * time.Millisecond) {
+			has := goesIntoTunnel()
+			if has && !had { // a list of its own, for what goes around it
+				mu.Lock()
+				clear(seen)
+				fmt.Println("VPN")
+				mu.Unlock()
+			}
+			had = has
+		}
+	}()
+	go func() {
 		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
 			mu.Lock()
 			clear(seen)
@@ -304,6 +316,16 @@ func sniff(seconds string) error {
 	}
 	fmt.Println("DONE")
 	return nil
+}
+
+// goesIntoTunnel is true from when Android sends what is new into the app's VPN.
+func goesIntoTunnel() bool {
+	c, err := net.Dial("udp", "192.0.2.1:9") // sends nothing
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	return strings.HasPrefix(c.LocalAddr().String(), "198.18.0.1:")
 }
 
 // missed returns how many packets came too fast to look at since the last call.

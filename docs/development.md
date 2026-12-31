@@ -102,8 +102,12 @@ not exempt, because the test looks for leaks as the shell.
 
 The test prints every connection of these apps that it excuses, with address, user ID and
 package name, and ends with their number, also if that is 0 or a step has failed. Android's own
-checks are among them if the program behind them has the permission. The emulator runs in the
-table above are older than this and did not say what they excused.
+checks are among them if the program behind them has the permission. In the last run there
+were 3 with one phone and 1 with two, all of Play services.
+
+The checks begin when the VPN takes over and leave no gaps between the steps. Before the
+last run they only began when the app showed "Connected", about a second later, so the
+earlier runs say nothing about that second.
 
 **One packet is still unexplained.** On the same day another run failed with one line, just
 after the phone had joined the hotspot again: a TCP packet to 142.251.150.119, port 443,
@@ -120,8 +124,8 @@ from user ID 0. It was seen this once.
 
 So Android's own check may have sent it, and so may Play services. Nobody recorded who did.
 Now the recorder runs from before the VPN until the end of the test and notes who opens each
-connection. Since then the packet has not come back in 5 complete runs of the test with one
-phone and 4 of the test with two. In these runs another program also goes on using
+connection. Since then the packet has not come back in 7 complete runs of the test with one
+phone and 6 of the test with two. In these runs another program also goes on using
 connections from before the VPN and opens new ones all the time; none of its packets went
 around the VPN.
 
@@ -190,7 +194,6 @@ through the app alone all worked.
 - phone to phone on real phones: camera, Wi-Fi, screen off, battery saving, and what phone
   makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
   or Bluetooth, and a second phone that is refused because of the device limit
-- on an emulator: that the test prints and counts the connections it excuses (unit tests only)
 - a release signed with a key of your own, installed over an older one
 - on GitHub: the job `android-emulator`, with the two emulators. It has never run there, so a
   failure does not count yet; see the comment in the workflow.

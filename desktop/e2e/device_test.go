@@ -325,11 +325,13 @@ func (d *device) hasTunnel() bool {
 type recorder struct {
 	in  io.Writer
 	out *lockedBuffer
+	// ended is where the last list ended.
+	ended int
 }
 
 // sniffer lists the flows that leave through the real interfaces from now on.
 type sniffer struct {
-	out   *lockedBuffer
+	*recorder
 	start int
 }
 
@@ -346,7 +348,19 @@ func (d *device) sniff() *sniffer {
 		d.t.Fatal(err)
 	}
 	eventually(d.t, "a new list of packets", 10*time.Second, func() bool { return marks() > before })
-	return &sniffer{d.recorder.out, strings.LastIndex(d.recorder.out.String(), "READY\n")}
+	return &sniffer{d.recorder, strings.LastIndex(d.recorder.out.String(), "READY\n")}
+}
+
+// sinceVPN starts a list that goes back to when the VPN took over, or to the end of
+// the last list if that is later. So nothing is left out while the test reads the
+// screen, or between two steps.
+func (d *device) sinceVPN() *sniffer {
+	d.t.Helper()
+	s := d.sniff()
+	if vpn := strings.LastIndex(s.out.String(), "VPN\n"); vpn >= 0 {
+		s.start = min(s.start, max(vpn, s.ended))
+	}
+	return s
 }
 
 // record starts the program behind sniff. t is the whole test, not one of its steps.
@@ -357,7 +371,7 @@ func (d *device) record(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.recorder = &recorder{in, &lockedBuffer{}}
+	d.recorder = &recorder{in: in, out: &lockedBuffer{}}
 	cmd.Stdout, cmd.Stderr = d.recorder.out, d.recorder.out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -413,5 +427,7 @@ func (d *device) busy(t *testing.T) {
 // stop returns the flows, one per line.
 func (s *sniffer) stop() string {
 	time.Sleep(500 * time.Millisecond)
-	return s.out.String()[s.start:]
+	all := s.out.String()
+	s.ended = strings.LastIndex(all, "\n") + 1 // the next list has the rest of the line
+	return all[s.start:s.ended]
 }

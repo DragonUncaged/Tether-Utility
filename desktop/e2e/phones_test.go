@@ -129,6 +129,7 @@ func TestAndroidPhones(t *testing.T) {
 	})
 
 	step("until it disconnects", func(t *testing.T) {
+		guest.watch(t, address)()
 		guest.tap("Disconnect")
 		eventually(t, "the end of the VPN", 10*time.Second, func() bool { return !guest.hasTunnel() })
 		eventually(t, "its own internet", 60*time.Second, func() bool {
