@@ -1,5 +1,8 @@
 # Troubleshooting
 
+**Android does not install the app.** An older copy may be in the way: debug builds from
+different computers have different keys. Uninstall the old one first.
+
 **The app cannot start a hotspot.** Turn off Wi-Fi and Android's own hotspot. Before
 Android 13, Location must be on. If the phone does not let apps do it, use its own
 hotspot with the second option.
