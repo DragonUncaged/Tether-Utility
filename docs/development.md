@@ -4,12 +4,12 @@ To build the app and the command, see [Build it yourself](build.md).
 
 ## Testing
 
-```sh
-scripts/test.sh                # all checks that change no network settings, side by side
-scripts/test.sh go shell       # only some: go, vet, e2e, shell, readme, android, ios
-scripts/test-tunnel-linux.sh   # whole-computer mode, in disposable Linux containers
-scripts/test-android-emulator.sh   # one phone connected to another, on two emulators
-```
+| | |
+|---|---|
+| `scripts/test.sh` | All checks that change no network settings, side by side. |
+| `scripts/test.sh go shell` | Only some of them: `go`, `vet`, `e2e`, `shell`, `readme`, `android`, `ios`. |
+| `scripts/test-tunnel-linux.sh` | Whole-computer mode, in disposable Linux containers. |
+| `scripts/test-android-emulator.sh` | One phone connected to another, on two emulators. |
 
 The first needs Go and Python 3. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
 are there: without `pwsh`, the tests of the Windows network code and of Ctrl-C in
@@ -30,10 +30,16 @@ On a Mac, this builds the downloads and uses the one for the Mac as the README s
 scripts/package.sh && scripts/check-readme.py --run dist
 ```
 
-You can try the command without a phone. In `desktop/`:
+You can try the command without a phone. In `desktop/`, this plays the phone on `127.0.0.1:1080` until Ctrl-C. With
+`-login` after it, it wants a login:
 
 ```sh
-go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080; -login makes it want a login
+go run ./e2e/testphone
+```
+
+Then connect to it from a second terminal, also in `desktop/`:
+
+```sh
 ./tether.sh connect --mode local --host 127.0.0.1
 ```
 

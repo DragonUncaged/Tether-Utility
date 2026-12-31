@@ -29,13 +29,28 @@ stopped answering or serves too many other devices.
 `connect` finds the phone and asks for a username and password only if the phone wants
 them. If the phone is not where it is on its own hotspot, it looks through the network and asks
 you to compare the address with the one in the app under **Connection details**. You can also
-give them:
+give them. With the address, it does not look for the phone:
 
 ```sh
-./tether.sh connect --host 192.168.43.1              # do not look for the phone
-./tether.sh connect --host 192.168.43.1 --user anna  # asks for the password only
-./tether.sh connect --qr            # paste the app's pairing text
-./tether.sh connect --qr < file     # read it from a file or a pipe
+./tether.sh connect --host 192.168.43.1
+```
+
+With the username too, it asks for the password only:
+
+```sh
+./tether.sh connect --host 192.168.43.1 --user anna
+```
+
+Or paste the app's pairing text when it asks for it:
+
+```sh
+./tether.sh connect --qr
+```
+
+It can also read that text from a file or a pipe:
+
+```sh
+./tether.sh connect --qr < file
 ```
 
 Scripts can set `TETHER_PASSWORD` or `TETHER_QR`. A password on the command line is
