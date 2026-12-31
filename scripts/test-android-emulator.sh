@@ -88,31 +88,52 @@ for port in 5580 5584; do
     done
 done
 
-# Mobile data comes up to a minute after that, and now and then not at all: Android
-# then says that there is no service, although the emulated modem has some.
-mobile_data() { # port; the same check as needMobileData in desktop/e2e
+# Mobile data comes up to a minute after that, and now and then not at all. Android 15
+# does not notice that the settings of the SIM are loaded if it finishes starting
+# meanwhile, and then never picks that SIM for mobile data.
+wait_for() { # port, a pattern, and the command of the phone that prints it once it is ready
     tries=0
-    until "$adb" -s "emulator-$1" shell dumpsys connectivity 2>/dev/null |
-        grep -qE 'NetworkAgentInfo.*(MOBILE|CELLULAR).*CONNECTED'; do
+    until "$adb" -s "emulator-$1" shell "$3" 2>/dev/null | grep -qE "$2"; do
         check_running
         tries=$((tries + 1))
         [ $tries -lt 60 ] || return 1
         sleep 2
     done
 }
+mobile_data() { # port; the same check as needMobileData in desktop/e2e
+    wait_for "$1" 'NetworkAgentInfo.*(MOBILE|CELLULAR).*CONNECTED' 'dumpsys connectivity'
+}
 for port in 5580 5584; do
     mobile_data $port && continue
-    echo "emulator-$port has no mobile data. Turning airplane mode on and off, and restarting its phone service." >&2
-    "$adb" -s "emulator-$port" root >/dev/null
-    "$adb" -s "emulator-$port" wait-for-device
+    echo "emulator-$port has no mobile data. Turning airplane mode on and off, which loads its SIM again." >&2
     # shellcheck disable=SC2016 # for the shell of the emulator
-    "$adb" -s "emulator-$port" shell 'cmd connectivity airplane-mode enable; sleep 5
-        cmd connectivity airplane-mode disable; kill $(pidof com.android.phone)' >&2 || true
+    "$adb" -s "emulator-$port" shell 'cmd connectivity airplane-mode enable
+        for i in $(seq 30); do [ "$(getprop gsm.sim.state)" = NOT_READY ] && break; sleep 1; done
+        cmd connectivity airplane-mode disable' >&2 || true
     mobile_data $port || {
         echo "emulator-$port still has no mobile data, which the tests need." >&2
         exit 1
     }
 done
+
+# Now and then the Wi-Fi gets an address but no route, so nothing can leave through it.
+# Android gives such a network up for good, until it is forgotten and joined again. This
+# comes last, because airplane mode turns the Wi-Fi off too. Only one phone needs it.
+wifi_route() { # turns it on as well, which it is not always after the first start
+    wait_for 5584 '^default via 10\.0\.2\.2 dev wlan0' 'svc wifi enable; ip route show table all'
+}
+wifi_route || {
+    echo "emulator-5584 has a Wi-Fi without a route. Joining it again." >&2
+    # shellcheck disable=SC2016 # for the shell of the emulator
+    "$adb" -s emulator-5584 shell 'for id in $(cmd wifi list-networks | grep -oE "^[0-9]+" | sort -u); do
+            cmd wifi forget-network $id
+        done
+        cmd wifi connect-network AndroidWifi open' >&2 || true
+    wifi_route || {
+        echo "emulator-5584 still has no route through its Wi-Fi, which the tests need." >&2
+        exit 1
+    }
+}
 
 cd desktop
 export TETHER_E2E=android TETHER_ANDROID=emulator-5584 TETHER_ANDROID_SHARER=emulator-5580

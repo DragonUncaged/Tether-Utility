@@ -23,21 +23,22 @@ import (
 var errRunning = errors.New("a connection is still running. Press Ctrl-C in its window first")
 
 func errNeedAdmin(cmd string) error {
-	how := "Run it again with sudo: sudo ./tether.sh " + cmd
+	how := "Run ./tether.sh " + cmd + ", which asks for the admin password"
 	if runtime.GOOS == "windows" {
 		how = "Open PowerShell with \"Run as administrator\" and run it again"
 	}
-	msg := "this changes network settings, so it needs admin rights. " + how
-	if cmd == "connect" {
-		msg += ".\nOr use --mode local, which needs none"
-	}
-	return errors.New(msg)
+	return errors.New("this changes network settings, so it needs admin rights. " + how)
+}
+
+func restoreFlags(forget *string) *flag.FlagSet {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	fs.StringVar(forget, "forget", "", "")
+	return fs
 }
 
 func cmdRestore(args []string) int {
-	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
-	forget := fs.String("forget", "", "")
-	if code := parse(fs, args); code >= 0 {
+	var forget string
+	if code := parse(restoreFlags(&forget), args); code >= 0 {
 		return code
 	}
 	if err := trustDirs(); err != nil {
@@ -57,7 +58,7 @@ func cmdRestore(args []string) int {
 	if !proc.IsAdmin() {
 		return fail(errNeedAdmin("restore"))
 	}
-	return restoreTunnel(*forget, runCommand)
+	return restoreTunnel(forget, runCommand)
 }
 
 // unfinished reads what a whole-computer session has left. If one of the two
@@ -246,16 +247,34 @@ func (s session) report(what string) {
 		return
 	}
 	switch answer := probe.Probe(context.Background(), s.Host, s.Port, 3*time.Second); {
+	case answer.Unreached:
+		// The connection itself may be fine: it is another program, with other rights.
+		say("Not sure: this command cannot reach the phone at %s. If pages load, all is well and only this command is kept away from it. If they do not, the phone does not answer.", phone)
 	case !answer.OK:
 		say("No connection: the phone at %s does not answer. Until it does, %s has no internet.", phone, what)
 	case answer.AuthRequired == s.NoLogin:
 		say("No connection: %s. Press Ctrl-C and connect again.", loginChanged(answer.AuthRequired))
 	case s.Refused:
 		say("No connection: the phone at %s has a new username or password. Press Ctrl-C and connect again.", phone)
+	case s.noRoom():
+		say("No connection: %s Until there is room again, %s has no internet.", deviceLimit, what)
 	default:
 		say("Connected: %s uses the phone at %s, since %s.", what, phone, s.Since.Local().Format("15:04 on 2 Jan"))
 	}
 }
+
+// noRoom tells whether the phone turns this computer away. Without a login it asks the
+// phone. With one it cannot, and relies on what the running connection has noticed.
+func (s session) noRoom() bool {
+	if !s.NoLogin {
+		return s.Full
+	}
+	err := socks5.CheckPlace(context.Background(), s.Host, s.Port, socks5.Auth{}, 3*time.Second)
+	return errors.Is(err, socks5.ErrDeviceLimit)
+}
+
+// deviceLimit is worded as in the phone apps.
+const deviceLimit = "The other phone already serves as many devices as its owner allows."
 
 // loginChanged says that the setting in the app is not what it was when connecting.
 func loginChanged(wanted bool) string {
@@ -277,6 +296,8 @@ func explain(err error) string {
 		return "the phone refused the username or password. Use the ones that the app shows while it is sharing"
 	case errors.Is(err, socks5.ErrLoginWanted), errors.Is(err, socks5.ErrNoLoginWanted):
 		return loginChanged(errors.Is(err, socks5.ErrLoginWanted)) + ". Connect again"
+	case errors.Is(err, socks5.ErrDeviceLimit):
+		return deviceLimit
 	case errors.Is(err, netguard.ErrPending):
 		return "the last session did not end cleanly and its network settings are not restored yet. Run \"restore\" first"
 	case errors.As(err, &ne) && strings.HasPrefix(err.Error(), "socks5: dial proxy"):

@@ -19,25 +19,32 @@ trap 'rm -rf "$work"' EXIT
 export GOOS=linux CGO_ENABLED=0
 go build -o "$work/tether-utility" ./cmd/tether-utility
 go test -c -o "$work/e2e.test" ./e2e
+cp tether.sh "$work/"
 
 run() {
-    # shellcheck disable=SC2016,SC2086 # $1 is for the inner shell; several options in one variable
+    # shellcheck disable=SC2016,SC2086 # $@ is for the inner shell; several options in one variable
     "$tool" run --rm $access -v "$work:/t:ro" \
-        -e TETHER_E2E=tunnel -e TETHER_E2E_CLI=/t/tether-utility \
+        -e TETHER_E2E=tunnel -e TETHER_E2E_CLI=/t/tether-utility -e TETHER_E2E_SCRIPT=/t/tether.sh \
+        -e TETHER_E2E_USER=somebody -e TETHER_E2E_USER_PASS=correct-horse \
         docker.io/library/debian:13-slim sh -ec '
             apt-get update -qq
-            apt-get install -y -qq --no-install-recommends ca-certificates iproute2 nftables procps >/dev/null
-            exec /t/e2e.test -test.v -test.timeout 5m -test.run "$1"' sh "$1"
+            apt-get install -y -qq --no-install-recommends ca-certificates iproute2 nftables procps sudo >/dev/null
+            useradd -m -G sudo "$TETHER_E2E_USER"
+            echo "$TETHER_E2E_USER:$TETHER_E2E_USER_PASS" | chpasswd
+            exec /t/e2e.test -test.v -test.timeout 5m "$@"' sh "$@"
 }
 
-# Three parts side by side, each in a network of its own.
-run 'TestTunnel/no_fallback_when_the_phone' >"$work/phone.log" 2>&1 &
+# Four parts side by side, each in a network of its own.
+run -test.run 'TestTunnel/no_fallback_when_the_phone' >"$work/phone.log" 2>&1 &
 phone=$!
-run 'TestTunnel/no_fallback_when_the_Wi-Fi' >"$work/wifi.log" 2>&1 &
+run -test.run 'TestTunnel/no_fallback_when_the_Wi-Fi' >"$work/wifi.log" 2>&1 &
 wifi=$!
+run -test.run 'TestTunnel/a_normal_user' >"$work/user.log" 2>&1 &
+user=$!
 code=0
-run 'TestTunnel/(everything|a_|an_|restore)' || code=1
+run -test.run TestTunnel -test.skip 'TestTunnel/(no_fallback|a_normal_user)' || code=1
 wait $phone || code=1
 wait $wifi || code=1
-cat "$work/phone.log" "$work/wifi.log"
+wait $user || code=1
+cat "$work/phone.log" "$work/wifi.log" "$work/user.log"
 exit $code

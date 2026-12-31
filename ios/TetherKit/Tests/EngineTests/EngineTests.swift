@@ -130,7 +130,6 @@ struct EngineTests {
             c.finish()
             #expect(try c.read(1).isEmpty)
         }
-        #expect(device.engine.traffic.bytesUp > 0 && device.engine.traffic.bytesDown > 0)
         #expect(!device.failed)
     }
 

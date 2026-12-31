@@ -11,9 +11,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     )
 
     private let queue = DispatchQueue(label: "provider")
+    private let signal = StatusSignal()
     // All below belongs to the queue.
     private var connection: (details: ConnectDetails, link: Link)?
-    private var engine: TunnelEngine?
+    private var engine: TunnelEngine? {
+        didSet { if (engine == nil) != (oldValue == nil) { signal.post() } }
+    }
     private var session: ShareSession?
     /// Which start this is. A stop counts too, so what an earlier start still waits for
     /// comes to nothing.
@@ -33,7 +36,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             attempt += 1
             switch request {
             case let .connect(details): connect(details, attempt, done)
-            case let .share(login): share(login, attempt, done)
+            case let .share(login, limit): share(login, limit, attempt, done)
             case nil: done(TunnelFailure.missingDetails)
             }
         }
@@ -57,13 +60,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             if let session {
                 completionHandler?(try? JSONEncoder().encode(TunnelStatus.sharing(session.status)))
             } else if let connection {
-                let traffic = engine?.traffic ?? .init()
                 let failure = engine == nil ? TunnelFailure.engineFailed : nil
                 // Waits for the phone, so not on the queue.
                 DispatchQueue.global().async {
                     let details = connection.details
                     let problem = failure ?? details.check(over: connection.link.index, timeout: 3)
-                    let status = ConnectionStatus(host: details.host, port: details.port, traffic: traffic, problem: problem)
+                    let status = ConnectionStatus(host: details.host, port: details.port, problem: problem)
                     completionHandler?(try? JSONEncoder().encode(TunnelStatus.connected(status)))
                 }
             } else {
@@ -159,7 +161,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     /// The tunnel carries nothing here: no routes and no DNS, so this iPhone's own
     /// traffic goes its usual way. It is only what keeps the server running.
-    private func share(_ login: Credentials?, _ attempt: Int, _ done: @escaping @Sendable ((any Error)?) -> Void) {
+    private func share(
+        _ login: Credentials?, _ limit: Int?, _ attempt: Int, _ done: @escaping @Sendable ((any Error)?) -> Void
+    ) {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         let ipv4 = NEIPv4Settings(addresses: [TunnelEngine.address], subnetMasks: ["255.255.255.255"])
         ipv4.includedRoutes = []
@@ -168,8 +172,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             queue.async { [self] in
                 guard attempt == self.attempt else { return done(CancellationError()) }
                 if let error { return done(error) }
-                let session = ShareSession(port: usualPorts.lowerBound, login: login)
-                session.start()
+                let session = ShareSession(ports: Array(usualPorts), login: login, limit: limit) { [signal] in signal.post() }
+                do { try session.start() } catch { return done(error) }
                 self.session = session
                 done(nil)
             }

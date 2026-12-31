@@ -52,7 +52,7 @@ func (g *linuxGuard) Snapshot(ifaces []string) (State, error) {
 			return State{}, err
 		}
 		if len(rules) > 0 {
-			return State{}, fmt.Errorf("netguard: another program uses the routing rule numbers %d to %d (%q). Stop it, or use --mode local",
+			return State{}, fmt.Errorf("netguard: another program uses the routing rule numbers %d to %d (%q). Stop it",
 				brand.LinuxRules, brand.LinuxRules+brand.LinuxRuleCount-1, strings.Join(rules[0], " "))
 		}
 	}
@@ -86,7 +86,7 @@ func (g *linuxGuard) Snapshot(ifaces []string) (State, error) {
 				return State{}, err
 			}
 			if unknown != "" {
-				return State{}, fmt.Errorf("netguard: the IPv6 route %q on %s could not be restored afterwards. Remove it, or use --mode local", unknown, name)
+				return State{}, fmt.Errorf("netguard: the IPv6 route %q on %s could not be restored afterwards. Remove it", unknown, name)
 			}
 			l.Routes6 = routes
 		}

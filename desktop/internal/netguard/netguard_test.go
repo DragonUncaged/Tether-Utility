@@ -293,6 +293,28 @@ func TestLinuxRoutes(t *testing.T) {
 	}
 }
 
+// People choose no mode, so what stops connect on Linux may not send them to one.
+func TestNoModeInSight(t *testing.T) {
+	f := newLinux(t, "")
+	stops := map[string]error{}
+	f.rules = append(f.rules, "7270:\tfrom all fwmark 0x2 lookup 100")
+	_, stops["routing rule numbers"] = f.Snapshot([]string{"wlan0"})
+	f.rules = slices.Clone(otherRules)
+	f.routes = []string{"2001:db8:4::/48 nhid 7 via fd00::1 metric 1024 pref medium"}
+	_, stops["could not be restored afterwards"] = f.Snapshot([]string{"wlan0"})
+	for want, err := range stops {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want an error with %q", err, want)
+			continue
+		}
+		for _, word := range []string{"--mode", "--local-port", "tunnel"} {
+			if strings.Contains(err.Error(), word) {
+				t.Errorf("an error mentions %q: %v", word, err)
+			}
+		}
+	}
+}
+
 func TestLinuxResolvConfLink(t *testing.T) {
 	f := newLinux(t, "")
 	target := filepath.Join(f.root, "run-resolv.conf")

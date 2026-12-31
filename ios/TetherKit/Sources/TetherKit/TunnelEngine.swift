@@ -22,13 +22,6 @@ public final class TunnelEngine: @unchecked Sendable {
         }
     }
 
-    public struct Traffic: Equatable, Codable, Sendable {
-        public var bytesUp: Int64 = 0
-        public var bytesDown: Int64 = 0
-
-        public init() {}
-    }
-
     /// The tunnel's addresses. 198.18.0.0/15 is set aside for tests and never on
     /// the internet, and sharing phones refuse it, should a packet for it get there.
     public static let address = "198.18.0.1"
@@ -42,11 +35,8 @@ public final class TunnelEngine: @unchecked Sendable {
     private let ended = DispatchSemaphore(value: 0)
     private let source: any DispatchSourceRead
     private let lock = NSLock()
-    private var counters = Traffic() // guarded by lock
     private var stopping = false // guarded by lock
     private var over = false // guarded by lock
-
-    public var traffic: Traffic { lock.withLock { counters } }
 
     /// `receive` gets the packets for this device, on a queue of its own.
     /// `failed` is called when the engine ends without having been told to.
@@ -87,46 +77,38 @@ public final class TunnelEngine: @unchecked Sendable {
 
     /// Takes packets from this device. Call from one thread at a time.
     public func send(_ packets: [Data]) {
-        var bytes: Int64 = 0
         for packet in packets where !packet.isEmpty {
             // Each packet has its address family in front, as on a utun interface.
             var family = UInt32(packet[packet.startIndex] >> 4 == 6 ? AF_INET6 : AF_INET).bigEndian
-            let sent = packet.withUnsafeBytes { body in
+            packet.withUnsafeBytes { body in
                 withUnsafeMutableBytes(of: &family) { head in
                     write(head, UnsafeMutableRawBufferPointer(mutating: body))
                 }
             }
-            if sent { bytes += Int64(packet.count) }
         }
-        lock.withLock { counters.bytesUp += bytes }
     }
 
-    private func write(_ head: UnsafeMutableRawBufferPointer, _ body: UnsafeMutableRawBufferPointer) -> Bool {
+    private func write(_ head: UnsafeMutableRawBufferPointer, _ body: UnsafeMutableRawBufferPointer) {
         var parts = [
             iovec(iov_base: head.baseAddress, iov_len: head.count),
             iovec(iov_base: body.baseAddress, iov_len: body.count),
         ]
         for _ in 0..<40 {
-            if writev(fd, &parts, 2) >= 0 { return true }
-            guard errno == ENOBUFS || errno == EAGAIN || errno == EINTR else { return false }
+            if writev(fd, &parts, 2) >= 0 { return }
+            guard errno == ENOBUFS || errno == EAGAIN || errno == EINTR else { return }
             usleep(250) // the engine is behind; making the sender wait beats losing packets
         }
-        return false
     }
 
     private func pass(to receive: ([Data]) -> Void) {
         var packets: [Data] = []
-        var bytes: Int64 = 0
         while packets.count < 64 {
             var packet = Data(count: Self.mtu + 4)
             let count = packet.withUnsafeMutableBytes { recv(fd, $0.baseAddress, $0.count, 0) }
             guard count > 4 else { break }
             packets.append(packet[4..<count])
-            bytes += Int64(count - 4)
         }
-        guard !packets.isEmpty else { return }
-        lock.withLock { counters.bytesDown += bytes }
-        receive(packets)
+        if !packets.isEmpty { receive(packets) }
     }
 
     /// Ends the engine and waits for it. Its open connections are cut.

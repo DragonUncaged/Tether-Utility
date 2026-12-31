@@ -54,6 +54,11 @@ build() { # ARCH
     mkdir "$work/$1"
     tar -xJf "$archive" -C "$work/$1" --strip-components 1
     patch -s -f -p1 -d "$work/$1" <"$here/bind-interface.patch"
+    # The app shows these texts under "Licences", so a new version must not change them unnoticed.
+    for text in LICENSE src/core/LICENSE third-part/hev-task-system/LICENSE third-part/lwip/LICENSE third-part/yaml/LICENSE; do
+        python3 -I -c 'import sys; sys.exit(open(sys.argv[1]).read().strip() not in open(sys.argv[2]).read())' \
+            "$work/$1/$text" "$here/../App/licences.txt" || { echo "error: ios/App/licences.txt lacks $text" >&2; exit 1; }
+    done
     flags="-arch $1 -isysroot $sdk $minimum"
     # A clean environment, because Xcode's settings would reach the compiler too.
     env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" REV_ID="$version" \

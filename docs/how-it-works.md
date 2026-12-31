@@ -14,14 +14,21 @@ network see connections made by an app on the phone. The command on the computer
 runs [sing-box](https://sing-box.sagernet.org/), a separate open-source program,
 to bring your computer's traffic to the proxy.
 
-There are two ways to connect:
+## The tunnel
 
-| | `--mode tunnel` (default) | `--mode local` |
-|---|---|---|
-| What uses the phone | the whole computer | only apps you point at a proxy port |
-| Admin rights | needed | not needed |
-| Changes to the computer | DNS, IPv6 and routes, put back afterwards | none |
-| When the phone disappears | traffic stops; it does not fall back to another connection | those apps have no connection |
+Most apps know nothing about proxies. So sing-box adds a network adapter that exists only in
+software, and the computer sends everything there: that is the tunnel. sing-box takes what
+arrives and hands it to the app on the phone.
+
+- **Why it needs the admin password:** only an admin may add an adapter, and change where the
+  computer sends its traffic and looks up names. The command also switches IPv6 off, because
+  it would go around the phone.
+- **Afterwards:** Ctrl-C puts all of it back. After a crash or a restart, `restore` does.
+- **When the phone disappears,** nothing loads. The computer does not go back to another
+  connection until you press Ctrl-C.
+
+On a computer where you have no admin password there is
+[another way](commands.md#without-an-admin-password), for single apps.
 
 ## Phone to phone
 
@@ -31,8 +38,8 @@ only exists inside that phone. An engine in the app,
 apps send into connections to the sharing phone's proxy.
 
 - The app looks for the sharing phone at the gateway of the Wi-Fi, which is where it is on
-  its own hotspot. If both phones are on somebody else's Wi-Fi it is not there. Then open
-  **Connection details** and scan the code on the sharing phone, or type its address.
+  its own hotspot. If it is not found there, open **Connection details** and scan the code on
+  the sharing phone, or type its address.
 - All apps go through it: TCP, UDP and name lookups, which ask 8.8.8.8 and 1.1.1.1
   through the sharing phone. Only the app itself is left out, because its connection to
   the sharing phone cannot go through itself.
@@ -58,14 +65,15 @@ apps send into connections to the sharing phone's proxy.
 
 ## Limits
 
-Under **Advanced** on the start screen you can set how many devices may use the phone at
-the same time, and after how much data sharing stops. Both are off unless you fill them
-in, and the app remembers them.
+Under **Advanced** on the start screen, of the Android app and of the iPhone app, you can set how
+many devices may use the phone at the same time, from 1 to 64. There is no limit unless you fill it
+in, and the app remembers it.
 
-- A device counts until 30 seconds after its last connection. One device too many can
-  reach the app, but none of its connections work.
-- Data counts in both directions, from the start of the session. Your carrier may count
-  a little more, because the phone's own apps and the overhead come on top.
+A device counts until 90 seconds after its last connection. One device too many can reach
+the app, but none of its connections work.
+
+The app does not count data. Android itself does: in its data usage settings, what other devices
+use is listed under this app.
 
 ## What is supported
 
@@ -76,7 +84,7 @@ in, and the app remembers them.
 | macOS | Apple silicon and Intel |
 | Linux | x86-64 and ARM64, with or without systemd-resolved |
 | Windows | 10 and 11, x64 and ARM64 |
-| Traffic | TCP and UDP over IPv4, and names resolved through the phone. In whole-computer mode and on a connected phone IPv6 is switched off, and `ping` does not work. |
+| Traffic | TCP and UDP over IPv4, and names resolved through the phone. While connected, IPv6 is switched off and `ping` does not work. |
 
 The app is a debug build: there is no signed release yet. The command has no download.
 `tether.sh` and `tether.ps1` build it with Go when they first run. Go then downloads two
@@ -94,8 +102,8 @@ iPhone yet. This is what it is made to do.
 You join the phone's hotspot in the Settings app, because no app can read its name and
 password. On a hotspot the phone is the router of the Wi-Fi, and iOS tells the app the
 router's address. So **Connect** finds the phone with nothing to scan or type, on the ports
-1080 to 1089 like the desktop command. If the phone shares over a Wi-Fi it has joined, it is
-not the router. Then scan the QR code, which is under **Connection details** on both phones.
+1080 to 1089 like the desktop command. If that does not work, scan the QR code, which is under
+**Connection details** on both phones.
 A code that has a Wi-Fi name and password, as another program may write it, makes the
 iPhone join by itself. So does the code in Android's own hotspot settings. The iPhone
 leaves a Wi-Fi that it joined this way when you disconnect.
@@ -139,8 +147,8 @@ This is an experiment. Two things stand in the way, and both are Apple's:
 
 The app has it so that it can be tried, and says on the screen that it is an experiment. The proxy
 has the same rules as the Android app: no login unless you turn on **Require a password**
-under **Advanced**, only the public internet, no record of what is visited. It has no
-[limits](#limits) on devices or data.
+under **Advanced**, the same [limit](#limits) on devices if you set one, only the public
+internet, no record of what is visited.
 The password setting and its login are kept in the iPhone's keychain. The proxy listens only on
 the hotspot's own network, never on mobile data or Wi-Fi. iOS starts the hotspot's network
 when the first device joins, so until then the app shows the address iPhones have always
@@ -148,13 +156,19 @@ used, 172.20.10.1.
 
 ## Good to know
 
-- The app shares over the phone's own hotspot, or over the Wi-Fi the phone is on when the
-  hotspot is off. It does not turn the hotspot on or off itself.
-- Many phones cannot be on Wi-Fi and run a hotspot at the same time.
+- The app shares over the phone's own hotspot only, never over a Wi-Fi the phone has joined.
+  It does not turn the hotspot on or off itself.
+- Many phones cannot be on Wi-Fi and run a hotspot at the same time. Others can: they share
+  the internet of that Wi-Fi, if they are online through it. Devices on that Wi-Fi cannot
+  use the app.
 - Android does not tell an app who has joined the hotspot, nor its name and password. The
   app says **Connected** once a computer or another phone uses it, and goes back to the
-  instructions about 30 seconds after the last one disconnects, or after several
+  instructions about 90 seconds after the last one disconnects, or after several
   minutes if it just goes out of range or to sleep.
+- While nothing happens the app does nothing, to save the battery. It wakes up for the
+  devices that use it, and when Android reports a change of its networks. A
+  computer or phone that is connected looks once a minute whether the sharing phone is
+  still there, and every 5 seconds while it is not.
 - The app never shares over a USB cable or Bluetooth.
 - You can leave the app or turn off the screen while sharing. A notification stays,
   with a button to stop.
@@ -163,27 +177,23 @@ used, 172.20.10.1.
 - `connect` first looks for the phone at this computer's gateway, which is where it is on
   a hotspot. If it is not there, `connect` looks through the network and asks you before
   it uses what it finds.
-- Without a password, sharing stops when the phone changes to another network. Start it
-  again if you want to share there too.
+- Sharing stops when the hotspot goes off. Start it again when the hotspot is back on.
 - The first `connect` downloads sing-box, about 26 MB. If the computer has no other
   connection, that goes through the phone.
 
 ## Security
 
-- **By default the app asks for no login.** Whoever is on the same network can use the
-  phone's internet through it:
-  - On a hotspot that is everybody who has the hotspot's password, as with any hotspot.
-    Give it a password: the app cannot see whether Android's own hotspot has one.
-  - On a Wi-Fi the phone has joined, it is everybody on that Wi-Fi, strangers in a café
-    included. The app says so while it shares.
+- **By default the app asks for no login.** Everybody who has the hotspot's password can use
+  the phone's internet through it, as with any hotspot. Give it a password: the app cannot
+  see whether Android's own hotspot has one.
 - **Require a password**, under **Advanced** on the start screen, makes the app ask for a
   username and password. It fills in random ones, and you can type your own. They stay in
   the app's private storage, not encrypted and not in backups, until you change them.
-- SOCKS5 itself is not encrypted. On an open Wi-Fi others may be able to read that
+- SOCKS5 itself is not encrypted. On a hotspot without a password others may be able to read that
   password and any traffic that is not encrypted by itself, as HTTPS is.
 - Any device can answer like the phone. `connect` trusts the gateway without asking,
   because your traffic goes through it anyway, and asks about every other device.
-- The proxy listens only on the network you share over, never on mobile data. It
+- The proxy listens only on the hotspot, never on mobile data or a Wi-Fi the phone has joined. It
   reaches the public internet only. The phone itself, your home network, a company VPN
   and other private addresses are refused.
 - A connecting phone sends the password only over Wi-Fi, a cable or Bluetooth, never over
@@ -198,7 +208,7 @@ used, 172.20.10.1.
   download and at every start.
 - The iPhone app's tunnel engine is built from its source code. The version is pinned and
   the archive must match a SHA-256 hash in `ios/engine/build.sh`.
-- In whole-computer mode sing-box and this command run with admin rights. `sudo` runs
+- sing-box and this command run with admin rights while connected. `sudo` runs
   whatever is in your copy of this repository, so keep that folder yours. The command
   keeps its own files in a folder that only an admin can change, and refuses any other.
 
@@ -218,8 +228,8 @@ into the Android app. AndroidX, Jetpack Compose, CameraX, Kotlin and ZXing are u
 License 2.0. The app shows all these licences under **Licences**, on the
 screen for connecting to another phone.
 
-The iPhone app contains hev-socks5-tunnel and its libraries too, but does not show their
-licences. Whoever passes the built app on has to pass the texts on with it. They are in the
-source archive that `ios/engine/build.sh` downloads.
+The iPhone app contains hev-socks5-tunnel and its libraries too, and shows their licences under
+**Licences** on the **Connect** tab. The texts are in `ios/App/licences.txt`. `ios/engine/build.sh`
+stops if one of them is not the same as in the source it builds.
 
 This repository has no licence file yet.

@@ -68,10 +68,11 @@ struct Field: View {
     let title: LocalizedStringKey
     @Binding var text: String
     var keyboard = UIKeyboardType.default
+    var prompt: LocalizedStringKey = ""
 
     var body: some View {
         LabeledContent(title) {
-            TextField(title, text: $text, prompt: Text(verbatim: ""))
+            TextField(title, text: $text, prompt: Text(prompt))
                 .multilineTextAlignment(.trailing)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -79,5 +80,3 @@ struct Field: View {
         }
     }
 }
-
-func dataUsed(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }

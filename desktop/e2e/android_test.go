@@ -193,7 +193,7 @@ func TestAndroidConnect(t *testing.T) {
 	step("nothing gets out when the other phone disappears", func(t *testing.T) {
 		check := d.watch(t, "10.0.2.2")
 		phone.Close()
-		d.waitText(40*time.Second, "No internet from the other phone")
+		d.waitText(80*time.Second, "No internet from the other phone") // it looks once a minute
 		d.screenshot("connect-blocked")
 		fails(t, "http http://example.com/")
 		fails(t, "dns tether-lost-test.example.com 1.0.0.1")

@@ -115,9 +115,7 @@ final class UdpRelay: @unchecked Sendable {
         let target = Endpoint(address, port)
         contacted[target] = Endpoint(known ?? address, port)
         let sent = target.withSockaddr(mapped: true) { sendto(outside.fd, payload, payload.count, 0, $0, $1) }
-        guard sent == payload.count else { return }
-        lastActive = monotonicTime()
-        server.count { $0.bytesUp += Int64(sent) }
+        if sent == payload.count { lastActive = monotonicTime() }
     }
 
     private func fromInternet() {
@@ -125,9 +123,7 @@ final class UdpRelay: @unchecked Sendable {
             guard clientPort != 0, let known = contacted[from] else { return }
             let packet = [0, 0, 0] + known.socks + data
             let sent = Endpoint(client, clientPort).withSockaddr { sendto(inside.fd, packet, packet.count, 0, $0, $1) }
-            guard sent == packet.count else { return }
-            lastActive = monotonicTime()
-            server.count { $0.bytesDown += Int64(data.count) }
+            if sent == packet.count { lastActive = monotonicTime() }
         }
     }
 

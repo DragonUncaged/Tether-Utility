@@ -23,13 +23,18 @@ public struct Pairing: Equatable, Sendable {
     public var port: Int
     /// Nil when the proxy needs no login.
     public var login: Credentials?
+    /// How many devices the phone serves at the same time, if there is a limit.
+    public var devices: Int?
 
-    public init(name: String? = nil, wifi: Wifi? = nil, host: String, port: Int, login: Credentials? = nil) {
+    static let deviceLimits = 1...64
+
+    public init(name: String? = nil, wifi: Wifi? = nil, host: String, port: Int, login: Credentials? = nil, devices: Int? = nil) {
         self.name = name
         self.wifi = wifi
         self.host = host
         self.port = port
         self.login = login
+        self.devices = devices
     }
 }
 
@@ -149,7 +154,7 @@ extension Pairing {
         }
         if let quota = try top.object("quota") {
             try quota.allow(["devices"])
-            guard (1...64).contains(try quota.int("devices")) else { throw PairingError.invalid("quota") }
+            devices = try quota.int("devices")
         }
         try check()
     }
@@ -164,7 +169,9 @@ extension Pairing {
         }
         out += #","socks":{"h":\#(quote(host)),"p":\#(port)"#
         if let login { out += #","auth":{"user":\#(quote(login.user)),"pass":\#(quote(login.pass))}"# }
-        out += "}}"
+        out += "}"
+        if let devices { out += #","quota":{"devices":\#(devices)}"# }
+        out += "}"
         guard out.utf8.count <= PairingText.maxBytes else { throw PairingError.tooLong }
         return out
     }
@@ -174,6 +181,7 @@ extension Pairing {
         if let name, name.unicodeScalars.count > 64 { throw PairingError.invalid("name") }
         if let wifi { try Self.check(wifi: wifi) }
         try Self.check(host: host, port: port)
+        if let devices, !Self.deviceLimits.contains(devices) { throw PairingError.invalid("quota") }
         guard let login else { return }
         guard (1...255).contains(login.user.utf8.count) else { throw PairingError.invalid("username") }
         guard (1...255).contains(login.pass.utf8.count) else { throw PairingError.invalid("password") }

@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -31,6 +32,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Sends the whole phone through another phone that shares: a VPN whose packets the
@@ -91,7 +94,7 @@ class ConnectService : VpnService() {
         wanted = null
         if (ShareService.state.value !is ShareState.Stopped) return finish(ConnectError.SHARING)
         mutableState.value = ConnectState.Starting
-        links = Links(connectivity).also(Links::open)
+        links = Links(connectivity) { news.trySend(Unit) }.also(Links::open)
         work = scope.launch { connect(target) }
     }
 
@@ -184,62 +187,65 @@ class ConnectService : VpnService() {
         null
     }
 
-    /** Runs the engine and keeps an eye on it and the other phone, until the end. */
+    /**
+     * Runs the engine and keeps an eye on it and the other phone, until the end. Between
+     * two looks at the other phone it waits for [news].
+     */
     private suspend fun watch(target: Target, first: Way, vpn: ParcelFileDescriptor) {
-        val phone = target.name ?: target.host
         var way = first
         var problem: ConnectError? = null
-        var nextCheck = CHECK_INTERVAL
-        var time = 0L
         var engine = runEngine(target, way, vpn)
-        showNotification(R.string.connected)
+        var started = SystemClock.elapsedRealtime()
+        show(target, null)
         while (true) {
-            val before = problem
+            withTimeoutOrNull(pauseAfter(problem)) { news.receive() }
             if (!engine.isRunning) {
-                // The VPN is still there, so its packets wait or get lost. Start again.
+                // The VPN is still there, so its packets wait or get lost. Start again, but
+                // not all the time if it ends at once.
                 problem = ConnectError.ENGINE
+                show(target, problem)
+                delay(started + ENGINE_PAUSE - SystemClock.elapsedRealtime())
                 engine = runEngine(target, way, vpn)
-                nextCheck = time + 1_000
-            } else if (problem == null && links?.all().orEmpty().none { it.network == way.network }) {
+                started = SystemClock.elapsedRealtime()
+                continue
+            }
+            if (problem == null && links?.all().orEmpty().none { it.network == way.network }) {
                 problem = ConnectError.NETWORK_LOST
-                nextCheck = time
-            } else if (time >= nextCheck) {
-                var check = look(target, way)
-                // One lost packet is no reason to alarm anyone.
-                if (problem == null && check.error in SILENCE) check = look(target, way)
-                problem = if (check.error == ConnectError.NO_NETWORK) ConnectError.NETWORK_LOST else check.error
-                val found = check.way
-                if (problem == null && found != null && found != way) {
-                    if (connectivity.bindProcessToNetwork(found.network)) {
-                        setUnderlyingNetworks(arrayOf(found.network))
-                        val moved = found.address != way.address || found.port != way.port
-                        way = found
-                        if (moved) {
-                            val old = engine
-                            withContext(Dispatchers.IO) { old.close() }
-                            engine = runEngine(target, way, vpn)
-                        }
-                    } else {
-                        problem = ConnectError.NETWORK_LOST
+                show(target, problem) // looking for another way takes a moment
+            }
+            var check = look(target, way)
+            // One lost packet is no reason to alarm anyone.
+            if (problem == null && check.error in SILENCE) check = look(target, way)
+            problem = if (check.error == ConnectError.NO_NETWORK) ConnectError.NETWORK_LOST else check.error
+            val found = check.way
+            if (problem == null && found != null && found != way) {
+                if (connectivity.bindProcessToNetwork(found.network)) {
+                    setUnderlyingNetworks(arrayOf(found.network))
+                    val moved = found.address != way.address || found.port != way.port
+                    way = found
+                    if (moved) {
+                        val old = engine
+                        withContext(Dispatchers.IO) { old.close() }
+                        engine = runEngine(target, way, vpn)
+                        started = SystemClock.elapsedRealtime()
                     }
+                } else {
+                    problem = ConnectError.NETWORK_LOST
                 }
-                nextCheck = time + if (problem == null) CHECK_INTERVAL else RETRY_INTERVAL
             }
-            val now = problem
-            mutableState.value = if (now == null) {
-                val (sent, received) = engine.traffic()
-                ConnectState.Connected(phone, sent, received)
-            } else {
-                ConnectState.Blocked(phone, now)
-            }
-            if ((before == null) != (now == null)) showNotification(if (now == null) R.string.connected else R.string.blocked)
-            delay(TICK)
-            time += TICK
+            show(target, problem)
         }
     }
 
+    private fun show(target: Target, problem: ConnectError?) {
+        val phone = target.name ?: target.host
+        mutableState.value = if (problem == null) ConnectState.Connected(phone) else ConnectState.Blocked(phone, problem)
+        val text = if (problem == null) R.string.connected else R.string.blocked
+        if (text != shown) showNotification(text)
+    }
+
     private fun runEngine(target: Target, way: Way, vpn: ParcelFileDescriptor) =
-        EngineRun(engineConfig(way.address, way.port, target.auth, MTU), vpn.fd).also { engine = it }
+        EngineRun(engineConfig(way.address, way.port, target.auth, MTU), vpn.fd) { news.trySend(Unit) }.also { engine = it }
 
     /** Ends the connection, for the user (no error) or because something went wrong. */
     private fun finish(error: ConnectError?) {
@@ -321,11 +327,12 @@ class ConnectService : VpnService() {
 
         /** The engine's own default. Packets end in this phone, so they need not fit the Wi-Fi. */
         private const val MTU = 8500
-        private const val TICK = 1_000L
         private const val LINKS_DELAY = 500L
         private const val CHECK_TIMEOUT = 4_000
-        private const val CHECK_INTERVAL = 10_000L
-        private const val RETRY_INTERVAL = 3_000L
+        private const val ENGINE_PAUSE = 1_000L
+
+        /** An occasion to look at the other phone now: a network, the engine, or the user. */
+        private val news = Channel<Unit>(Channel.CONFLATED)
 
         private val mutableState = MutableStateFlow<ConnectState>(ConnectState.Stopped())
         val state: StateFlow<ConnectState> = mutableState.asStateFlow()
@@ -343,6 +350,11 @@ class ConnectService : VpnService() {
 
         fun stop(context: Context) {
             context.startService(Intent(context, ConnectService::class.java).setAction(ACTION_STOP))
+        }
+
+        /** Looks whether the other phone is still there, for somebody who looks at the screen. */
+        fun look() {
+            if (state.value !is ConnectState.Stopped) news.trySend(Unit)
         }
 
         /** Takes back what was wrong with the other phone, once the user turns to another one. */

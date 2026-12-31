@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"testing"
 
 	"golang.org/x/sys/windows"
 )
@@ -22,3 +23,8 @@ func interrupt(p *os.Process) {
 func killBoth(command, _ *os.Process) { command.Kill() }
 
 func interruptGroup(p *os.Process) { interrupt(p) }
+
+// testScriptAsUser has nobody here: GitHub's Windows asks no admin for permission.
+func testScriptAsUser(t *testing.T, _ *world, _ string, _ func(*testing.T)) {
+	t.Skip("the admin prompt needs a person")
+}

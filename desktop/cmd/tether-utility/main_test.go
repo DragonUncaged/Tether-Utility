@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -179,6 +181,11 @@ func TestResolve(t *testing.T) {
 // capture runs the command and returns the exit code and all it printed.
 func capture(t *testing.T, stdin string, args ...string) (int, string) {
 	t.Helper()
+	return captureFunc(t, stdin, func() int { return run(args) })
+}
+
+func captureFunc(t *testing.T, stdin string, f func() int) (int, string) {
+	t.Helper()
 	dir := t.TempDir()
 	in := filepath.Join(dir, "in")
 	if err := os.WriteFile(in, []byte(stdin), 0o600); err != nil {
@@ -196,7 +203,7 @@ func capture(t *testing.T, stdin string, args ...string) (int, string) {
 	defer out.Close()
 	oldIn, oldOut, oldErr := os.Stdin, os.Stdout, os.Stderr
 	os.Stdin, os.Stdout, os.Stderr = fin, out, out
-	code := run(args)
+	code := f()
 	os.Stdin, os.Stdout, os.Stderr = oldIn, oldOut, oldErr
 	if _, err := out.Seek(0, io.SeekStart); err != nil {
 		t.Fatal(err)
@@ -304,6 +311,101 @@ func TestCommands(t *testing.T) {
 	}
 }
 
+// People choose no mode, so nothing they read may speak of one.
+func TestNoModeInSight(t *testing.T) {
+	texts := map[string]string{"an error": errNeedAdmin("connect").Error(), "the device limit": explain(socks5.ErrDeviceLimit)}
+	_, texts["help"] = capture(t, "", "help")
+	for what, text := range texts {
+		for _, word := range []string{"--mode", "--local-port", "tunnel"} {
+			if strings.Contains(text, word) {
+				t.Errorf("%s mentions %q:\n%s", what, word, text)
+			}
+		}
+	}
+}
+
+func TestNeedsAdmin(t *testing.T) {
+	dir := testdir.New(t)
+	t.Setenv("TETHER_STATE_DIR", dir)
+	t.Setenv("TETHER_CACHE_DIR", testdir.New(t))
+	check := func(want bool, args ...string) {
+		t.Helper()
+		want = want && !proc.IsAdmin()
+		code, out := capture(t, "", append([]string{"needs-admin"}, args...)...)
+		if (code == exitOK) != want || out != "" {
+			t.Errorf("%q: exit %d, want admin rights: %v\n%s", args, code, want, out)
+		}
+	}
+	check(true, "connect")
+	check(true, "connect", "--host", "192.168.43.1", "--user", "a b")
+	check(true, "connect", "--mode", "tunnel")
+	check(false, "connect", "--mode", "local")
+	check(false, "connect", "--mode=local", "--qr")
+	// The command itself explains these, without asking for a password first.
+	check(false, "connect", "--mode", "system")
+	check(false, "connect", "--pasword", "x")
+	check(false, "connect", "-h")
+	check(false, "connect", "extra")
+	check(false)
+	check(false, "status")
+	check(false, "help")
+
+	check(false, "restore")
+	if err := stateStore().Save(netguard.State{Version: 1, Platform: runtime.GOOS}); err != nil {
+		t.Fatal(err)
+	}
+	check(true, "restore")
+	check(true, "restore", "--forget", "Ethernet 2")
+	check(false, "restore", "--forgot")
+	if err := stateStore().Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (session{PID: 1}).write(tunnelSessionPath()); err != nil {
+		t.Fatal(err)
+	}
+	check(true, "restore")
+}
+
+// An admin does not see what local mode has left behind, so that has to be gone
+// before the password is asked for.
+func TestNeedsAdminCleansUpLocalMode(t *testing.T) {
+	if proc.IsAdmin() {
+		t.Skip("an admin is never asked")
+	}
+	cache := testdir.New(t)
+	t.Setenv("TETHER_STATE_DIR", testdir.New(t))
+	t.Setenv("TETHER_CACHE_DIR", cache)
+	s := fakeEngine(t)
+	s.PID, s.LocalPort = 1<<30, 2080 // a command that is gone
+	if err := s.write(filepath.Join(cache, "sessions", "1.json")); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := capture(t, "", "needs-admin", "restore"); code == exitOK || s.engineRunning() || !strings.Contains(out, "port 2080") {
+		t.Errorf("exit %d, engine running: %v\n%s", code, s.engineRunning(), out)
+	}
+}
+
+func TestOwnWindowWaits(t *testing.T) {
+	t.Setenv("TETHER_STATE_DIR", testdir.New(t))
+	t.Setenv("TETHER_CACHE_DIR", testdir.New(t))
+	const wait = "Press Enter to close this window."
+	for name, c := range map[string]struct {
+		args []string
+		code int
+		says string
+	}{
+		"an error in connect": {[]string{"connect", "--mode", "local", "--port", "70000", "--host", "1.2.3.4"}, exitFailed, "70000"},
+		"restore":             {[]string{"restore"}, exitOK, "Nothing to restore."},
+		"a normal end":        {[]string{"connect", "-h"}, exitOK, "connect options"},
+		"nothing":             {nil, exitUsage, "Commands"},
+	} {
+		if code, out := capture(t, "\n", append([]string{"own-window"}, c.args...)...); code != c.code ||
+			!strings.Contains(out, c.says) || !strings.HasSuffix(out, wait) {
+			t.Errorf("%s: exit %d, want %d, %q and then %q:\n%s", name, code, c.code, c.says, wait, out)
+		}
+	}
+}
+
 // Somebody will put the password at the end of the line. Do not repeat it.
 func TestExtraArgumentIsNotEchoed(t *testing.T) {
 	code, out := capture(t, "", "connect", "--host", "192.168.43.1", "hunter2")
@@ -324,6 +426,74 @@ func TestDamagedState(t *testing.T) {
 			if code, out := capture(t, "", cmd); code == exitOK || !strings.Contains(out, "damaged") {
 				t.Errorf("%s with a damaged %s: exit %d: %s", cmd, name, code, out)
 			}
+		}
+	}
+}
+
+const noRoom = "The other phone already serves as many devices as its owner allows."
+
+func TestConnectNeedsRoom(t *testing.T) {
+	for name, c := range map[string]struct {
+		mode string
+		auth socks5.Auth
+	}{
+		"no login": {socks5test.ModeOpen, socks5.Auth{}},
+		"a login":  {socks5test.ModeOK, socks5.Auth{User: socks5test.User, Pass: socks5test.Pass}},
+	} {
+		for _, full := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, full: %v", name, full), func(t *testing.T) {
+				state, cache := testdir.New(t), testdir.New(t)
+				t.Setenv("TETHER_STATE_DIR", state)
+				t.Setenv("TETHER_CACHE_DIR", cache)
+				t.Setenv("TETHER_QR", "")
+				t.Setenv("TETHER_PASSWORD", c.auth.Pass)
+				// A file in place of the engine's folder: connect gets no further than that,
+				// so this test downloads nothing and changes no settings.
+				for _, dir := range []string{state, cache} {
+					if err := os.WriteFile(filepath.Join(dir, "engine"), nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				sharing, err := socks5test.Listen(socks5test.Options{Mode: c.mode, Full: full})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer sharing.Close()
+				at := phone{auth: c.auth}
+				at.host, at.port = sharing.HostPort()
+
+				check := func(what string, code int, out string) {
+					t.Helper()
+					if code != exitFailed || strings.Contains(out, "Error: "+noRoom) != full || strings.Contains(out, "Connected") {
+						t.Errorf("%s: exit %d:\n%s", what, code, out)
+					}
+					if !full && !strings.Contains(out, string(filepath.Separator)+"engine") {
+						t.Errorf("%s: it does not go on to the engine:\n%s", what, out)
+					}
+					for _, dir := range []string{state, cache} {
+						if left, err := os.ReadDir(dir); err != nil || len(left) != 1 {
+							t.Errorf("%s: it left %v, %v", what, left, err)
+						}
+					}
+				}
+				code, out := captureFunc(t, "", func() int {
+					return (&connection{ph: at, mode: engine.ModeTunnel}).run(t.Context())
+				})
+				check("the whole computer", code, out)
+
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				local := ln.Addr().(*net.TCPAddr).Port
+				ln.Close()
+				args := []string{"connect", "--mode", "local", "--local-port", strconv.Itoa(local), "--host", at.host, "--port", strconv.Itoa(at.port)}
+				if c.auth.User != "" {
+					args = append(args, "--user", c.auth.User)
+				}
+				code, out = capture(t, "", args...)
+				check("the command", code, out)
+			})
 		}
 	}
 }
@@ -411,22 +581,174 @@ func TestStatusAsksThePhone(t *testing.T) {
 	}
 	defer open.Close()
 	locked := s
+	fullOpen, err := socks5test.Listen(socks5test.Options{Mode: socks5test.ModeOpen, Full: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fullOpen.Close()
+	s.Host, s.Port = fullOpen.HostPort()
+	write()
+	check("when the phone has no room, without a login", "No connection:", noRoom)
 	s.Host, s.Port = open.HostPort()
+	s.Full = true // the phone itself knows better
 	write()
 	check("without a login", "Connected:", "uses the phone at")
+	s.Full = false
+	write()
+	check("without a login, and never full", "Connected:", "uses the phone at")
 	s.NoLogin = false
 	write()
 	check("when the phone takes no login any more", "No connection:", "no longer takes a login")
 	s = locked
 	s.NoLogin = false
+	s.Full = true
 	write()
+	check("when the phone has no room, with a login", "No connection:", noRoom)
+	s.Full = false
+	write()
+	check("when it has room again", "Connected:", "uses the phone at")
 	phone.Close()
-	check("when the phone has stopped sharing", "No connection:", "does not answer")
+	check("when the phone has stopped sharing", "No connection:", "does not answer", "has no internet")
+	s.Host = "255.255.255.255" // nothing can connect there, and nothing is sent
+	write()
+	check("when the command cannot look", "Not sure:", "If pages load, all is well")
+	if _, out := capture(t, "", "status"); strings.Contains(out, "no internet") {
+		t.Errorf("it claims what it cannot know:\n%s", out)
+	}
+}
+
+// pace sets how often watch looks at the phone, for one test.
+func pace(t *testing.T, healthy, missing time.Duration) {
+	h, m := healthEvery, missingEvery
+	t.Cleanup(func() { healthEvery, missingEvery = h, m })
+	healthEvery, missingEvery = healthy, missing
+}
+
+// Every look wakes the phone up, so there may be only a few while all is well, and none
+// of them may use the phone's internet.
+func TestWatchLeavesAHealthyPhoneAlone(t *testing.T) {
+	if healthEvery < time.Minute || missingEvery > 10*time.Second {
+		t.Errorf("it looks every %v, and every %v while the phone is missing", healthEvery, missingEvery)
+	}
+	pace(t, 500*time.Millisecond, 5*time.Millisecond)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var looks, sites atomic.Int64
+	var missing atomic.Bool
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			looks.Add(1)
+			if !missing.Load() {
+				io.ReadFull(c, make([]byte, 3)) // the greeting of a computer without a login
+				c.Write([]byte{5, 0})
+				var request [10]byte
+				if _, err := io.ReadFull(c, request[:]); err == nil {
+					if request[1] != socks5.CmdUDPAssociate {
+						sites.Add(1)
+					}
+					c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+				}
+			}
+			c.Close()
+		}
+	}()
+	c := &connection{ph: phone{host: "127.0.0.1", port: ln.Addr().(*net.TCPAddr).Port}, mode: engine.ModeLocal}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	record := filepath.Join(t.TempDir(), "s.json")
+	go func() { defer close(done); c.watch(ctx, &engine.Process{}, c.note("", record)) }()
+	defer func() { cancel(); <-done }()
+
+	time.Sleep(1200 * time.Millisecond)
+	if n := looks.Load(); n < 1 || n > 2 {
+		t.Errorf("%d looks at a healthy phone, want 2", n)
+	}
+	missing.Store(true)
+	from, start := looks.Load(), time.Now()
+	for looks.Load() < from+20 {
+		if time.Since(start) > 5*time.Second { // the healthy pace would take 10
+			t.Fatalf("only %d looks at a missing phone", looks.Load()-from)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	missing.Store(false)
+	time.Sleep(300 * time.Millisecond) // it is found again
+	from = looks.Load()
+	time.Sleep(1200 * time.Millisecond)
+	if n := looks.Load() - from; n > 3 {
+		t.Errorf("%d looks after the phone came back, want 2 or 3", n)
+	}
+	if n := sites.Load(); n != 0 {
+		t.Errorf("the phone was asked for %d connections to the internet", n)
+	}
+}
+
+// Another device can take this computer's place while no look fails.
+func TestWatchNoticesTheDeviceLimit(t *testing.T) {
+	pace(t, 20*time.Millisecond, 20*time.Millisecond)
+	for name, c := range map[string]struct {
+		mode string
+		auth socks5.Auth
+	}{
+		"no login": {socks5test.ModeOpen, socks5.Auth{}},
+		"a login":  {socks5test.ModeOK, socks5.Auth{User: socks5test.User, Pass: socks5test.Pass}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("TETHER_STATE_DIR", testdir.New(t))
+			t.Setenv("TETHER_CACHE_DIR", testdir.New(t))
+			sharing, err := socks5test.Start(c.mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sharing.Close()
+			at := phone{auth: c.auth}
+			at.host, at.port = sharing.HostPort()
+			s := fakeEngine(t)
+			s.Host, s.Port, s.NoLogin = at.host, at.port, c.auth == socks5.Auth{}
+			n := &note{tunnelSessionPath(), s}
+			if err := n.ready(); err != nil {
+				t.Fatal(err)
+			}
+			if _, out := capture(t, "", "status"); !strings.Contains(out, "Connected: ") {
+				t.Errorf("before, status says %q", out)
+			}
+
+			_, out := captureFunc(t, "", func() int {
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					(&connection{ph: at, mode: engine.ModeLocal}).watch(ctx, &engine.Process{}, n)
+				}()
+				defer func() { cancel(); <-done }()
+				time.Sleep(10 * healthEvery)
+				sharing.SetFull(true)
+				// The second refusal shows that watch is done with the first.
+				from := len(sharing.Requests())
+				for start := time.Now(); len(sharing.Requests()) < from+2 && time.Since(start) < 5*time.Second; {
+					time.Sleep(time.Millisecond)
+				}
+				return exitOK
+			})
+			if !strings.HasPrefix(out, "No connection: "+noRoom) || strings.Count(out, "\n") != 1 {
+				t.Errorf("it says %q", out)
+			}
+			if _, out := capture(t, "", "status"); !strings.HasPrefix(out, "No connection: "+noRoom) {
+				t.Errorf("status says %q", out)
+			}
+		})
+	}
 }
 
 func TestWatchSaysWhatChanged(t *testing.T) {
-	defer func(d time.Duration) { healthEvery = d }(healthEvery)
-	healthEvery = 20 * time.Millisecond
+	pace(t, 20*time.Millisecond, 20*time.Millisecond)
 	login := socks5.Auth{User: socks5test.User, Pass: socks5test.Pass}
 	for name, c := range map[string]struct {
 		auth          socks5.Auth
@@ -436,6 +758,8 @@ func TestWatchSaysWhatChanged(t *testing.T) {
 		"a login is wanted now": {socks5.Auth{}, socks5test.Options{Mode: socks5test.ModeOpen}, socks5test.Options{}, "the phone now wants a login"},
 		"no login is taken now": {login, socks5test.Options{}, socks5test.Options{Mode: socks5test.ModeOpen}, "the phone no longer takes a login"},
 		"a new password":        {login, socks5test.Options{}, socks5test.Options{User: "new", Pass: "new"}, "different username or password"},
+		"no room, no login":     {socks5.Auth{}, socks5test.Options{Mode: socks5test.ModeOpen}, socks5test.Options{Mode: socks5test.ModeOpen, Full: true}, noRoom},
+		"no room, a login":      {login, socks5test.Options{}, socks5test.Options{Full: true}, noRoom},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sharing, err := socks5test.Listen(c.before)
@@ -479,13 +803,20 @@ func TestWatchSaysWhatChanged(t *testing.T) {
 				}
 			}
 
+			record := filepath.Join(t.TempDir(), "s.json")
+			full := func(want bool) {
+				t.Helper()
+				if s, err := readSession(record); err != nil || s != nil && s.Full != want || s == nil && want {
+					t.Errorf("the record for status is %+v, %v; want full: %v", s, err, want)
+				}
+			}
 			conn := &connection{ph: at, mode: engine.ModeLocal}
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan error, 1)
 			stdout := os.Stdout
 			os.Stdout = w
 			go func() {
-				done <- conn.watch(ctx, &engine.Process{}, conn.note("", filepath.Join(t.TempDir(), "s.json")))
+				done <- conn.watch(ctx, &engine.Process{}, conn.note("", record))
 			}()
 			defer func() {
 				cancel()
@@ -503,6 +834,7 @@ func TestWatchSaysWhatChanged(t *testing.T) {
 			next("The phone has stopped answering")
 			restart(c.after)
 			next(c.want)
+			full(c.want == noRoom)
 			time.Sleep(10 * healthEvery)
 			sharing.Close()
 			time.Sleep(10 * healthEvery)
@@ -511,6 +843,7 @@ func TestWatchSaysWhatChanged(t *testing.T) {
 			sharing.Close()
 			restart(c.before)
 			next("The phone is back.")
+			full(false)
 		})
 	}
 }
@@ -578,7 +911,7 @@ func TestForgetLink(t *testing.T) {
 
 func TestSessionHoldsNoLogin(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a", "session.json")
-	want := session{Mode: "local", Host: "192.168.43.1", Port: 1080, LocalPort: 2080, PID: 1, EnginePID: 2, Engine: "/x", Since: time.Unix(1, 0).UTC(), NoLogin: true, Ready: true, Refused: true}
+	want := session{Mode: "local", Host: "192.168.43.1", Port: 1080, LocalPort: 2080, PID: 1, EnginePID: 2, Engine: "/x", Since: time.Unix(1, 0).UTC(), NoLogin: true, Ready: true, Refused: true, Full: true}
 	if err := want.write(path); err != nil {
 		t.Fatal(err)
 	}
@@ -595,7 +928,7 @@ func TestSessionHoldsNoLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A new field belongs in this list only if everybody may read it.
-	allowed := []string{"mode", "host", "port", "localPort", "pid", "enginePid", "engine", "since", "noLogin", "ready", "refused"}
+	allowed := []string{"mode", "host", "port", "localPort", "pid", "enginePid", "engine", "since", "noLogin", "ready", "refused", "full"}
 	for name := range fields {
 		if !slices.Contains(allowed, name) {
 			t.Errorf("the record has a field %q", name)

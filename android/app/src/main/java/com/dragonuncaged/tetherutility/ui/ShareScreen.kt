@@ -1,7 +1,6 @@
 package com.dragonuncaged.tetherutility.ui
 
 import android.os.Build
-import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -80,7 +79,6 @@ import androidx.compose.ui.unit.sp
 import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.pairing.qrModules
-import com.dragonuncaged.tetherutility.share.Link
 import com.dragonuncaged.tetherutility.share.LimitsForm
 import com.dragonuncaged.tetherutility.share.LoginSetting
 import com.dragonuncaged.tetherutility.share.ShareError
@@ -105,7 +103,7 @@ fun AppTheme(content: @Composable () -> Unit) {
 @Composable
 fun ShareScreen(
     state: ShareState,
-    link: Link?,
+    hotspot: Boolean?,
     login: LoginSetting,
     limits: LimitsForm,
     device: OtherDevice,
@@ -119,7 +117,7 @@ fun ShareScreen(
     onCopy: (String) -> Unit,
     onOtherPhone: () -> Unit,
 ) {
-    val screen = screenFor(state, link)
+    val screen = screenFor(state, hotspot)
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) },
         bottomBar = { if (screen != Screen.Looking) MainAction(screen, login.isUsable && limits.limits() != null, onHotspotSettings, onStart, onStop) },
@@ -146,7 +144,6 @@ fun ShareScreen(
                 }
                 if (state is ShareState.Stopped && screen != Screen.Looking) OtherPhone(onOtherPhone)
                 if (state is ShareState.Sharing) {
-                    if (strangersCanUse(state)) SmallText(stringResource(R.string.strangers_note))
                     // While the instructions are there, they show the login.
                     ConnectionDetails(state.pairing, showLogin = screen is Screen.Connected, onCopy)
                 }
@@ -189,7 +186,7 @@ private fun Headline(screen: Screen) {
     val text = when (screen) {
         Screen.Looking, Screen.Starting -> R.string.starting
         is Screen.TurnOnHotspot -> R.string.turn_on_hotspot
-        is Screen.Ready -> if (screen.link == Link.WIFI) R.string.ready_wifi else R.string.ready_hotspot
+        is Screen.Ready -> R.string.ready_hotspot
         is Screen.Instructions -> R.string.sharing_on
         is Screen.Connected -> R.string.connected
     }
@@ -246,28 +243,18 @@ private fun Advanced(
             LoginField(R.string.password, login.pass, KeyboardType.Password) { onLogin(login.copy(pass = it)) }
             if (!login.isUsable) Text(stringResource(R.string.login_invalid), color = MaterialTheme.colorScheme.error)
         }
-        Limit(R.string.limit_devices, R.string.limit_devices_wrong, limits.devices, limits.devicesAreWrong) {
-            onLimits(limits.copy(devices = it))
-        }
-        Limit(R.string.limit_data, R.string.limit_data_wrong, limits.gigabytes, limits.gigabytesAreWrong) {
-            onLimits(limits.copy(gigabytes = it))
-        }
+        OutlinedTextField(
+            limits.devices,
+            { onLimits(limits.copy(devices = it)) },
+            Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.limit_devices)) },
+            placeholder = { Text(stringResource(R.string.no_limit)) },
+            supportingText = if (limits.devicesAreWrong) ({ Text(stringResource(R.string.limit_devices_wrong)) }) else null,
+            isError = limits.devicesAreWrong,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
     }
-}
-
-@Composable
-private fun Limit(label: Int, problem: Int, value: String, isWrong: Boolean, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value,
-        onChange,
-        Modifier.fillMaxWidth(),
-        label = { Text(stringResource(label)) },
-        placeholder = { Text(stringResource(R.string.no_limit)) },
-        supportingText = if (isWrong) ({ Text(stringResource(problem)) }) else null,
-        isError = isWrong,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-    )
 }
 
 /** The way to the app's other job. */
@@ -301,11 +288,9 @@ private fun LoginField(label: Int, value: String, type: KeyboardType, onChange: 
 private fun ErrorCard(error: ShareError) {
     val message = when (error) {
         ShareError.NETWORK_LOST -> R.string.error_network_lost
-        ShareError.NETWORK_CHANGED -> R.string.error_network_changed
         ShareError.LOGIN -> R.string.login_invalid
         ShareError.PROXY -> R.string.error_proxy
         ShareError.CONNECTED -> R.string.error_connected
-        ShareError.DATA_LIMIT -> R.string.error_data_limit
     }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer)) {
         Text(stringResource(message), Modifier.padding(16.dp))
@@ -317,11 +302,9 @@ private fun ErrorCard(error: ShareError) {
 private fun Instructions(screen: Screen.Instructions, device: OtherDevice, onDevice: (OtherDevice) -> Unit) {
     Section(stringResource(R.string.on_other_device)) {
         DeviceChoice(device, onDevice)
-        Text(stringResource(if (screen.link == Link.WIFI) R.string.join_wifi else R.string.join_hotspot))
+        Text(stringResource(R.string.join_hotspot))
         if (device == OtherDevice.ANDROID) {
             Text(stringResource(R.string.open_app_there, stringResource(R.string.app_name), stringResource(R.string.use_other_phone)))
-            // Only on a hotspot is this phone where the other one looks for it.
-            if (screen.link == Link.WIFI) Text(stringResource(R.string.scan_there))
         } else {
             Text(stringResource(R.string.run_command, stringResource(R.string.app_name)))
             Command(if (device == OtherDevice.WINDOWS) COMMAND_WINDOWS else COMMAND_MAC_LINUX)
@@ -380,16 +363,10 @@ private fun Command(command: String) {
 
 @Composable
 private fun Usage(screen: Screen.Connected) {
-    val context = LocalContext.current
-    fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
-
-    @Composable
-    fun of(value: String, limit: String?) = if (limit == null) value else stringResource(R.string.used_of_limit, value, limit)
+    val limit = screen.limits.devices
+    val devices = if (limit == null) "${screen.devices}" else stringResource(R.string.used_of_limit, screen.devices, limit)
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Detail(R.string.devices, of(screen.devices.toString(), screen.limits.devices?.toString()))
-            Detail(R.string.data_used, of(size(screen.bytes), screen.limits.bytes?.let(::size)))
-        }
+        Column(Modifier.padding(16.dp)) { Detail(R.string.devices, devices) }
     }
 }
 

@@ -18,7 +18,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["s"],
-      "description": "Hotspot name and password. Absent when the phone shares over its own hotspot or current Wi-Fi, because an app cannot read those.",
+      "description": "Hotspot name and password. Absent when the phone shares over its own hotspot, because an app cannot read those.",
       "properties": {
         "s": { "type": "string", "minLength": 1, "maxLength": 32, "description": "Network name (SSID), at most 32 bytes." },
         "p": { "type": "string", "maxLength": 63, "description": "Password. Empty for an open network." },

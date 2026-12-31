@@ -22,6 +22,9 @@ type Result struct {
 	AuthRequired bool          `json:"authRequired"` // wants a login
 	Latency      time.Duration `json:"latency"`
 	Err          string        `json:"error,omitempty"`
+	// Unreached: nothing at that address answered. The phone may be gone, or the system
+	// keeps this program from the local network, as macOS does.
+	Unreached bool `json:"-"`
 }
 
 // Probe dials host:port and offers both "no authentication" and
@@ -37,7 +40,7 @@ func Probe(ctx context.Context, host string, port int, timeout time.Duration) Re
 	d := net.Dialer{Timeout: timeout}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
-		return Result{Err: "dial: " + err.Error()}
+		return Result{Err: "dial: " + err.Error(), Unreached: !refused(err)}
 	}
 	defer conn.Close()
 
