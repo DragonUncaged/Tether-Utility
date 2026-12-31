@@ -26,6 +26,13 @@ func sample() Payload {
 	}
 }
 
+// open is the same without a login.
+func open() Payload {
+	p := sample()
+	p.Socks.Auth = nil
+	return p
+}
+
 func read(t *testing.T, name string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(fixtures, name))
@@ -36,26 +43,31 @@ func read(t *testing.T, name string) string {
 }
 
 func TestEncodeMatchesFixture(t *testing.T) {
-	text, err := Encode(sample())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if *update {
-		if err := os.WriteFile(filepath.Join(fixtures, "from-desktop.json"), []byte(text+"\n"), 0o644); err != nil {
+	for name, p := range map[string]Payload{"from-desktop.json": sample(), "from-desktop-no-login.json": open()} {
+		text, err := Encode(p)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	if want := strings.TrimSpace(read(t, "from-desktop.json")); text != want {
-		t.Fatalf("encoder output changed; run with -update if that is intended\n got %s\nwant %s", text, want)
+		if *update {
+			if err := os.WriteFile(filepath.Join(fixtures, name), []byte(text+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if want := strings.TrimSpace(read(t, name)); text != want {
+			t.Errorf("encoder output changed; run with -update if that is intended\n got %s\nwant %s", text, want)
+		}
 	}
 }
 
 func TestReadsBothCodecs(t *testing.T) {
-	for _, name := range []string{"from-desktop.json", "from-phone.json"} {
+	for name, want := range map[string]Payload{
+		"from-desktop.json": sample(), "from-desktop-no-login.json": open(),
+		"from-phone.json": sample(), "from-phone-no-login.json": open(),
+	} {
 		got, err := Parse(read(t, name))
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
-		} else if !reflect.DeepEqual(got, sample()) {
+		} else if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %+v", name, got)
 		}
 	}
@@ -112,7 +124,7 @@ func TestParseFallbacks(t *testing.T) {
 func TestEncodeRefusesWhatParseWould(t *testing.T) {
 	for name, change := range map[string]func(*Payload){
 		"no socks":   func(p *Payload) { p.Socks = nil },
-		"no auth":    func(p *Payload) { p.Socks.Auth = nil },
+		"half auth":  func(p *Payload) { p.Socks.Auth.User = "" },
 		"port zero":  func(p *Payload) { p.Socks.Port = 0 },
 		"no host":    func(p *Payload) { p.Socks.Host = "" },
 		"empty ssid": func(p *Payload) { p.Wifi.SSID = "" },

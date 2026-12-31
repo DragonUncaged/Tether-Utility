@@ -24,17 +24,22 @@ class PairingPayloadTest {
         socks = PairingPayload.Socks("192.168.43.1", 1080, PairingPayload.Auth("tu-example", "Ex4mple/+\"\\<&>")),
     )
 
+    private val noLogin = sample.copy(socks = sample.socks.copy(auth = null))
+
     @Test
     fun `writes what the fixture holds`() {
-        val file = File(fixtures, "from-phone.json")
-        if (System.getProperty("updateFixtures") == "true") file.writeText(sample.encode() + "\n")
-        assertEquals(file.readText().trim(), sample.encode())
+        for ((name, payload) in mapOf("from-phone.json" to sample, "from-phone-no-login.json" to noLogin)) {
+            val file = File(fixtures, name)
+            if (System.getProperty("updateFixtures") == "true") file.writeText(payload.encode() + "\n")
+            assertEquals(file.readText().trim(), payload.encode())
+        }
     }
 
     @Test
     fun `reads what both sides write`() {
-        for (name in listOf("from-phone.json", "from-desktop.json")) {
-            assertEquals(name, sample, PairingPayload.parse(File(fixtures, name).readText()))
+        for (side in listOf("phone", "desktop")) {
+            assertEquals(side, sample, PairingPayload.parse(File(fixtures, "from-$side.json").readText()))
+            assertEquals(side, noLogin, PairingPayload.parse(File(fixtures, "from-$side-no-login.json").readText()))
         }
     }
 

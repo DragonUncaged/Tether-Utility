@@ -91,7 +91,11 @@ func (f phoneFlags) resolve(in *input) (phone, error) {
 		if p.Kind != qrpayload.KindPair {
 			return phone{}, errors.New("that is not the pairing text from the app. Use --host, --port and --user instead")
 		}
-		return in.finish(phone{p.Socks.Host, p.Socks.Port, socks5.Auth(*p.Socks.Auth)})
+		ph := phone{host: p.Socks.Host, port: p.Socks.Port}
+		if p.Socks.Auth != nil {
+			ph.auth = socks5.Auth(*p.Socks.Auth)
+		}
+		return in.finish(ph)
 	}
 
 	ph := phone{host: f.host, port: f.port, auth: socks5.Auth{User: f.user, Pass: in.getenv(brand.EnvPrefix + "PASSWORD")}}

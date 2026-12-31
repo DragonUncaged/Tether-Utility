@@ -13,9 +13,10 @@
 //	  "quota": { "devices": 5 }
 //	}
 //
+// Without "auth" the proxy needs no login, which is the app's default.
+//
 // Tolerant fallbacks for the join screen: a plain "host:port" string and the
-// "WIFI:T:WPA;S:..;P:..;;" format. Neither carries the proxy password, so the
-// caller has to ask for it.
+// "WIFI:T:WPA;S:..;P:..;;" format. Neither says whether the proxy needs a login.
 package qrpayload
 
 import (
@@ -64,15 +65,15 @@ type Wifi struct {
 	Sec      string `json:"sec,omitempty"` // WPA | WEP | nopass ; default WPA
 }
 
-// Socks is the phone's SOCKS5 endpoint. Auth is always present in the v1 JSON
-// and nil for the fallback formats.
+// Socks is the phone's SOCKS5 endpoint. Auth is nil when the proxy needs no
+// login, and for the fallback formats, which do not tell.
 type Socks struct {
 	Host string `json:"h"`
 	Port int    `json:"p"`
-	Auth *Auth  `json:"auth"`
+	Auth *Auth  `json:"auth,omitempty"`
 }
 
-// Auth is the RFC 1929 username and password, new for every sharing session.
+// Auth is the RFC 1929 username and password.
 type Auth struct {
 	User string `json:"user"`
 	Pass string `json:"pass"`
@@ -121,6 +122,16 @@ func parseStrict(raw []byte) (Payload, error) {
 	if p.Socks == nil {
 		return Payload{}, errors.New("qrpayload: missing socks")
 	}
+	// Only a missing login means "none". A null one is a mistake of the writer.
+	var given struct {
+		Socks struct{ Auth json.RawMessage }
+	}
+	if err := json.Unmarshal(raw, &given); err != nil {
+		return Payload{}, fmt.Errorf("qrpayload: %w", err)
+	}
+	if p.Socks.Auth == nil && given.Socks.Auth != nil {
+		return Payload{}, errors.New("qrpayload: socks auth is null")
+	}
 	if err := validate(p); err != nil {
 		return Payload{}, err
 	}
@@ -136,11 +147,7 @@ func validate(p Payload) error {
 	if p.Socks.Host == "" {
 		return errors.New("qrpayload: missing socks host")
 	}
-	a := p.Socks.Auth
-	if a == nil {
-		return errors.New("qrpayload: missing socks auth")
-	}
-	if len(a.User) < 1 || len(a.User) > 255 || len(a.Pass) < 1 || len(a.Pass) > 255 {
+	if a := p.Socks.Auth; a != nil && (len(a.User) < 1 || len(a.User) > 255 || len(a.Pass) < 1 || len(a.Pass) > 255) {
 		return errors.New("qrpayload: socks username and password must each be 1 to 255 bytes")
 	}
 	if w := p.Wifi; w != nil {
