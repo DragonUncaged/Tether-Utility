@@ -33,7 +33,7 @@ go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080; -login makes
 | `desktop/tether.sh`, `tether.ps1` | find or build the command and start it |
 | `desktop/cmd/tether-utility/` | the command |
 | `desktop/internal/` | `engine` (sing-box), `netguard` (save and restore settings), `socks5`, `qrpayload`, … |
-| `desktop/e2e/` | end-to-end tests with the real engine |
+| `desktop/e2e/` | end-to-end tests: the command with the real engine, and the app on emulators |
 | `docs/` | everything that is not needed to use it |
 | `schemas/`, `testdata/qr/` | the pairing format, and samples that both sides test against |
 
@@ -113,7 +113,7 @@ these must pass. The computers are GitHub's own, with a stand-in for the phone:
 | `tunnel-experimental` | macOS, Windows Server 2025 | `--mode tunnel` on the computer itself: pages and name lookups through the stand-in, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. On Windows also that a lookup around the phone is blocked |
 | `tunnel-linux` | Ubuntu | `scripts/test-tunnel-linux.sh` |
 | `scripts`, `shellcheck` | Windows, Ubuntu | `tether.ps1` and the shell scripts, without running them |
-| `android` | Ubuntu | unit tests, lint and debug build |
+| `android` | Ubuntu | unit tests, lint, debug build and unsigned release build |
 
 On Windows the stand-in phone asks for names over HTTPS. It runs on the same computer, where
 sing-box blocks lookups outside the tunnel for every other program. A real phone is not affected.

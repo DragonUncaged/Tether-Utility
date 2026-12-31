@@ -1,8 +1,9 @@
 # Tether Utility
 
-Use your Android phone's internet on your computer.
+Use your Android phone's internet on your computer, or on another Android phone.
 
-**You need** an Android phone (Android 8 or newer) and a computer with macOS, Windows 10 or 11, or Linux.
+**You need** an Android phone (Android 8 or newer) and a computer with macOS, Windows 10 or 11, or Linux. For a second
+Android phone instead of a computer, see [Connect another Android phone](#connect-another-android-phone).
 
 ## Set up once
 
@@ -164,7 +165,8 @@ The other device then asks for it. Without it, everyone who has your hotspot's p
 
 **Something does not work?** See [Troubleshooting](docs/troubleshooting.md).
 
-**Has it been tested?** Yes, on one real Android phone with a Mac. Nobody has used it on a real Windows computer yet.
+**Has it been tested?** Yes, on one real Android phone with a Mac. Nobody has used it on a real Windows computer
+or between two real phones yet.
 [Everything that was tested](docs/development.md#what-was-tested)
 
 ## More

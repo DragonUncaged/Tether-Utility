@@ -34,7 +34,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 253,
-          "description": "Address of the sharing phone on the network the computer joins."
+          "description": "Address of the sharing phone on the network the other device joins."
         },
         "p": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "auth": {
@@ -53,7 +53,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["devices"],
-      "description": "Reserved for a device limit. The app does not send it.",
+      "description": "How many devices the sharing phone serves at the same time. The phone enforces it; this only tells the other side. Absent when there is no limit, which is the default.",
       "properties": {
         "devices": { "type": "integer", "minimum": 1, "maximum": 64 }
       }
