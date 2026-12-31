@@ -1,3 +1,5 @@
+import Foundation
+
 /// The proxy's username and password (RFC 1929).
 public struct Credentials: Equatable, Codable, Sendable {
     public var user: String
@@ -6,6 +8,13 @@ public struct Credentials: Equatable, Codable, Sendable {
     public init(user: String, pass: String) {
         self.user = user
         self.pass = pass
+    }
+
+    /// What somebody typed, without the spaces around it. Nil if one of the two is missing.
+    public init?(typedUser: String, pass typedPass: String) {
+        user = typedUser.trimmingCharacters(in: .whitespacesAndNewlines)
+        pass = typedPass.trimmingCharacters(in: .whitespacesAndNewlines)
+        if user.isEmpty || pass.isEmpty { return nil }
     }
 
     // People may have to type these, so no 0/O, 1/l/I. 16 characters out of 56 are 92 bits.

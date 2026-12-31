@@ -18,6 +18,8 @@ final class Tunnel {
     private var manager: NETunnelProviderManager?
     /// Between "start" and iOS doing it, when the VPN's own status says nothing yet.
     private var preparing = false
+    /// Whether the user has ended what was started last.
+    private var stopped = false
 
     /// Runs for as long as the app is open.
     func watch() async {
@@ -33,6 +35,7 @@ final class Tunnel {
         guard phase == .off else { return }
         phase = .starting
         preparing = true
+        stopped = false
         defer { preparing = false }
         mode = request.mode
         dismissFailure()
@@ -44,6 +47,7 @@ final class Tunnel {
             try await manager.loadFromPreferences() // or starting fails after the first save
             self.manager = manager
             try Task.checkCancellation()
+            guard !stopped else { throw CancellationError() }
             LastFailure().value = nil
             let options = [TunnelKeys.request: try JSONEncoder().encode(request) as NSData]
             try manager.connection.startVPNTunnel(options: options)
@@ -59,6 +63,7 @@ final class Tunnel {
     }
 
     func stop() {
+        stopped = true
         manager?.connection.stopVPNTunnel()
         update()
     }
@@ -102,8 +107,12 @@ final class Tunnel {
         }
         guard phase == .off else { return }
         status = nil
-        if before == .starting { explainFailure(of: manager) }
-        if before == .on || before == .stopping, mode == .connect { Task { await Hotspot.leave() } }
+        if before == .starting, !stopped {
+            explainFailure(of: manager)
+        } else if before != .off, mode == .connect {
+            Task { await Hotspot.leave() }
+        }
+        stopped = false
     }
 
     private func explainFailure(of manager: NETunnelProviderManager) {

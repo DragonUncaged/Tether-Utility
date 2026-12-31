@@ -18,10 +18,11 @@ public final class ShareSession: @unchecked Sendable {
     private var earlier = ShareStats() // what former servers of this session carried
 
     public convenience init(port: Int, login: Credentials?) {
+        let networks = LocalNetworks { Interface.current().flatMap(\.subnets) }
         self.init(port: port, login: login, hotspot: { Link.hotspot(Interface.current()) }) { login, link in
             SocksServer(
                 credentials: login,
-                targets: .internetOnly { Interface.current().flatMap(\.subnets) },
+                targets: .internetOnly { networks.subnets },
                 peers: { $0 != link.subnet.address && link.subnet.contains($0) }
             )
         }

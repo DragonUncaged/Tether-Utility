@@ -14,6 +14,9 @@ public struct SocksLimits: Sendable {
     public var deviceLinger: TimeInterval = 30
 
     public init() {}
+
+    /// A UDP association takes three, everything else less.
+    var openFiles: Int { connections * 3 + 256 }
 }
 
 public struct ShareStats: Equatable, Codable, Sendable {
@@ -89,6 +92,7 @@ public final class SocksServer: @unchecked Sendable {
     /// Listens on `address`, and with `interface` only for what arrives there.
     /// Port 0 takes a free one. A server can be started once.
     public func start(address: IPAddress, port: UInt16, interface: UInt32? = nil) throws {
+        allowOpenFiles(limits.openFiles)
         let fd = try makeSocket(address.isIPv4 ? AF_INET : AF_INET6, SOCK_STREAM)
         do {
             setOption(fd, SOL_SOCKET, SO_REUSEADDR, 1)

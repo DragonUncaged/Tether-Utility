@@ -8,7 +8,7 @@ struct ConnectView: View {
     @Environment(Nearby.self) private var nearby
     /// Where the last attempt went.
     @State private var target: ConnectDetails?
-    /// From a code of a phone whose hotspot this iPhone still has to join.
+    /// What was scanned or typed, while it is not on this iPhone's Wi-Fi.
     @State private var waiting: ConnectDetails?
     @State private var joining: Task<Void, Never>?
     @State private var problem: String?
@@ -23,18 +23,18 @@ struct ConnectView: View {
         var pass = ""
 
         var address: ConnectDetails? {
-            let host = host.trimmingCharacters(in: .whitespaces)
-            guard IPAddress(host)?.isIPv4 == true, let port = Int(port), (1...65535).contains(port) else { return nil }
+            let host = host.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard case let .address(host, port)? = try? PairingText("\(host):\(port)") else { return nil }
             return ConnectDetails(host: host, port: port)
         }
 
-        var login: Credentials? { user.isEmpty || pass.isEmpty ? nil : Credentials(user: user, pass: pass) }
+        var login: Credentials? { Credentials(typedUser: user, pass: pass) }
     }
 
     private var screen: ConnectScreen {
         ConnectScreen(
             phase: tunnel.phase, mode: tunnel.mode, status: tunnel.status, joining: joining != nil,
-            router: nearby.router, elsewhere: waiting != nil, target: target, failure: tunnel.reason
+            router: nearby.router, waiting: waiting, target: target, failure: tunnel.reason
         )
     }
 
@@ -53,6 +53,8 @@ struct ConnectView: View {
         switch screen {
         case .looking: ""
         case .joinHotspot: String(localized: "Join the other phone's hotspot")
+        case .elsewhere: String(localized: "That phone is not on this Wi-Fi")
+        case .unusableAddress: String(localized: "That address does not work here")
         case .ready: String(localized: "This iPhone is on Wi-Fi")
         case .login: String(localized: "The other phone wants a password")
         case .busy(.joining): String(localized: "Joining the Wi-Fi…")
@@ -75,6 +77,19 @@ struct ConnectView: View {
                 Text("Come back here when it has joined.")
             }
             otherWays
+        case let .elsewhere(host):
+            Section {
+                Text("The address \(host) is not on the Wi-Fi that this iPhone has joined.")
+                Text("If the address is right, open the Settings app on this iPhone, tap Wi-Fi and join that phone's hotspot. This then goes on by itself.")
+                Text("If it is wrong, go back.")
+            }
+            back
+        case let .unusableAddress(host):
+            Section {
+                Text("“\(host)” is not an address in numbers, such as 192.168.43.1, and this app needs one.")
+                Text("The other phone shows its address under Connection details.")
+            }
+            back
         case .ready:
             error
             Section {
@@ -101,7 +116,7 @@ struct ConnectView: View {
 
     @ViewBuilder private var action: some View {
         switch screen {
-        case .looking, .joinHotspot, .sharing, .busy(.disconnecting): EmptyView()
+        case .looking, .joinHotspot, .elsewhere, .unusableAddress, .sharing, .busy(.disconnecting): EmptyView()
         case let .ready(router):
             BigButton(title: "Connect") { connect(to: ConnectDetails(host: router.description)) }
         case let .login(details, _):
@@ -121,6 +136,8 @@ struct ConnectView: View {
     @ViewBuilder private var error: some View {
         if let text = problem ?? tunnel.failure { Problem(text: text) }
     }
+
+    private var back: some View { Section { Button("Back") { waiting = nil } } }
 
     @ViewBuilder private func login(_ refused: Bool) -> some View {
         if refused { error }
@@ -190,7 +207,7 @@ struct ConnectView: View {
         problem = nil
         waiting = nil
         tunnel.dismissFailure()
-        guard wifi != nil || Hotspot.isOnNetwork(of: details.host) else {
+        guard details.hasUsableAddress, wifi != nil || Hotspot.isOnNetwork(of: details.host) else {
             waiting = details // goes on in networkChanged
             return
         }
@@ -219,11 +236,11 @@ struct ConnectView: View {
         }
     }
 
-    /// Joined another Wi-Fi: maybe the one of the phone whose code was scanned.
+    /// Joined another Wi-Fi: maybe the one of the phone that was scanned or typed.
     private func networkChanged() {
-        guard case .at = nearby.router, let details = waiting else { return }
+        guard case .at = nearby.router, let details = waiting, Hotspot.isOnNetwork(of: details.host) else { return }
         waiting = nil
-        if Hotspot.isOnNetwork(of: details.host) { connect(to: details) }
+        connect(to: details)
     }
 
     private func stop() {

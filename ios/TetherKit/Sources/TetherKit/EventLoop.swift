@@ -137,6 +137,14 @@ public struct SocketError: Error, Equatable, CustomStringConvertible {
 /// Seconds that also pass while the device sleeps.
 func monotonicTime() -> TimeInterval { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9 }
 
+/// Lets this process have `count` files and sockets open, or as many as the system permits.
+func allowOpenFiles(_ count: Int) {
+    var limit = rlimit()
+    guard getrlimit(RLIMIT_NOFILE, &limit) == 0, limit.rlim_cur < rlim_t(count) else { return }
+    limit.rlim_cur = min(rlim_t(count), limit.rlim_max)
+    setrlimit(RLIMIT_NOFILE, &limit)
+}
+
 /// A socket that never blocks and never raises SIGPIPE.
 func makeSocket(_ family: Int32, _ type: Int32) throws -> Int32 {
     let fd = socket(family, type, 0)

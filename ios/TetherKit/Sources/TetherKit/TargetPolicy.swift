@@ -1,3 +1,5 @@
+import Foundation
+
 /// Decides which addresses a connected computer may reach through the phone.
 ///
 /// The public internet only. The phone itself, everything on its local networks
@@ -30,4 +32,28 @@ public struct TargetPolicy: Sendable {
     ].map { Subnet($0) }
     private static let nat64 = Subnet("64:ff9b::/96")
     private static let sixToFour = Subnet("2002::/16")
+}
+
+/// The networks this device is part of, for `TargetPolicy.internetOnly`. Remembered for
+/// 2 seconds, as in the Android app.
+final class LocalNetworks: @unchecked Sendable {
+    private let keep: TimeInterval
+    private let list: @Sendable () -> [Subnet]
+    private let lock = NSLock()
+    private var known: (at: TimeInterval, subnets: [Subnet])? // guarded by lock
+
+    init(keep: TimeInterval = 2, list: @escaping @Sendable () -> [Subnet]) {
+        self.keep = keep
+        self.list = list
+    }
+
+    var subnets: [Subnet] {
+        lock.withLock {
+            let now = monotonicTime()
+            if let known, now - known.at < keep { return known.subnets }
+            let subnets = list()
+            known = subnets.isEmpty ? nil : (now, subnets)
+            return subnets
+        }
+    }
 }

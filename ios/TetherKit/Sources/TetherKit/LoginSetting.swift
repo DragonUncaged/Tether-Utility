@@ -36,7 +36,7 @@ public struct LoginSetting: Codable, Equatable, Sendable {
     public var credentials: Credentials? {
         precondition(isUsable)
         // The desktop command drops spaces around what is typed there.
-        return required ? Credentials(user: Self.trimmed(user), pass: Self.trimmed(pass)) : nil
+        return required ? Credentials(typedUser: user, pass: pass) : nil
     }
 
     private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }

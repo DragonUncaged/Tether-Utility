@@ -8,11 +8,11 @@ struct ConnectScreenTests {
 
     private func screen(
         _ phase: TunnelPhase = .off, mode: TunnelMode = .connect, status: TunnelStatus? = nil, joining: Bool = false,
-        router: Router = .none, elsewhere: Bool = false, target: ConnectDetails? = nil, failure: TunnelFailure? = nil
+        router: Router = .none, waiting: ConnectDetails? = nil, target: ConnectDetails? = nil, failure: TunnelFailure? = nil
     ) -> ConnectScreen {
         ConnectScreen(
             phase: phase, mode: mode, status: status, joining: joining, router: router,
-            elsewhere: elsewhere, target: target, failure: failure
+            waiting: waiting, target: target, failure: failure
         )
     }
 
@@ -26,7 +26,30 @@ struct ConnectScreenTests {
         #expect(screen(router: .unknown) == .looking)
         #expect(screen(router: .none) == .joinHotspot)
         #expect(screen(router: .at(router)) == .ready(router))
-        #expect(screen(router: .at(router), elsewhere: true) == .joinHotspot)
+    }
+
+    @Test func saysWhenAnAddressIsNotOnThisWifi() {
+        let waiting = ConnectDetails(host: "192.168.44.1", port: 1080)
+        #expect(screen(router: .at(router), waiting: waiting) == .elsewhere("192.168.44.1"))
+        #expect(screen(router: .none, waiting: waiting) == .joinHotspot) // there is no Wi-Fi to be on
+        #expect(screen(joining: true, router: .at(router), waiting: waiting) == .busy(.joining))
+        #expect(screen(router: .at(router), waiting: nil) == .ready(router), "Back leads here")
+    }
+
+    @Test(arguments: [
+        "phone.local:1080", "192.168.43:1080", "[fe80::1]:1080",
+        #"{"v":1,"t":"tether-utility","socks":{"h":"phone.local","p":1080}}"#,
+        #"{"v":1,"t":"tether-utility","wifi":{"s":"Phone","p":"password"},"socks":{"h":"phone.local","p":1080}}"#,
+    ])
+    func saysWhenItNeedsAnAddressAndGotSomethingElse(_ text: String) throws {
+        let host = switch try PairingText(text) {
+        case let .address(host, _): host
+        case let .pairing(pairing): pairing.host
+        case .wifi: ""
+        }
+        for router in [.none, .at(router)] as [Router] {
+            #expect(screen(router: router, waiting: ConnectDetails(host: host, port: 1080)) == .unusableAddress(host))
+        }
     }
 
     @Test func asksForALoginOnlyWhenThePhoneDoes() {

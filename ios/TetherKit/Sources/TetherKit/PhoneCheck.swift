@@ -47,6 +47,9 @@ public struct ConnectDetails: Codable, Equatable, Sendable {
         isPortUnknown = true
     }
 
+    /// Whether `host` is an address the tunnel can use, and not a name.
+    public var hasUsableAddress: Bool { IPAddress(host)?.isIPv4 == true }
+
     /// Finds the phone's port if need be, and drops a login that it does not want. What
     /// comes back works. Blocks for as long as `check` does, or twice that.
     public func reach(over interface: UInt32, timeout: TimeInterval = 5) -> Result<ConnectDetails, TunnelFailure> {

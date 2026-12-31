@@ -44,6 +44,50 @@ struct TargetPolicyTests {
     }
 }
 
+struct LocalNetworksTests {
+    private final class Networks: @unchecked Sendable {
+        private let lock = NSLock()
+        private var subnets: [Subnet] = []
+        private var count = 0
+        var asked: Int { lock.withLock { count } }
+
+        func become(_ subnets: String...) { lock.withLock { self.subnets = subnets.map { Subnet($0) } } }
+
+        func list() -> [Subnet] {
+            lock.withLock {
+                count += 1
+                return subnets
+            }
+        }
+    }
+
+    private let home = IPAddress("203.0.113.200")!
+    private let internet = IPAddress("1.1.1.1")!
+
+    @Test func areListedOnceForManyQuestions() {
+        let networks = Networks()
+        let known = LocalNetworks(keep: 60) { networks.list() }
+        let policy = TargetPolicy.internetOnly { known.subnets }
+        #expect(policy.allows(home))
+        networks.become("203.0.113.10/24") // finding none at all is not remembered
+        for _ in 1...100 {
+            #expect(!policy.allows(home))
+            #expect(policy.allows(internet))
+        }
+        #expect(networks.asked == 2)
+    }
+
+    @Test func areListedAgainAfterAWhile() {
+        let networks = Networks()
+        let known = LocalNetworks(keep: 0.05) { networks.list() }
+        let policy = TargetPolicy.internetOnly { known.subnets }
+        networks.become("198.51.100.1/24")
+        #expect(policy.allows(home))
+        networks.become("203.0.113.10/24")
+        #expect(eventually { !policy.allows(home) })
+    }
+}
+
 struct InterfaceTests {
     private func interface(_ name: String, _ index: UInt32, _ subnets: String...) -> Interface {
         Interface(name: name, index: index, subnets: subnets.map { Subnet($0) })
@@ -100,6 +144,12 @@ struct CredentialsTests {
         #expect(!match("", ""))
         #expect(!match(a.user, a.pass + a.pass))
         #expect(!match(a.user, String(a.pass.dropLast())))
+    }
+
+    @Test func dropTheSpacesAroundWhatIsTyped() {
+        #expect(Credentials(typedUser: " anna\n", pass: "\tb c ") == Credentials(user: "anna", pass: "b c"))
+        #expect(Credentials(typedUser: " ", pass: "b") == nil)
+        #expect(Credentials(typedUser: "anna", pass: "\n") == nil)
     }
 }
 

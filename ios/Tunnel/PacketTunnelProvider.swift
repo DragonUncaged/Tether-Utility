@@ -15,6 +15,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var connection: (details: ConnectDetails, link: Link)?
     private var engine: TunnelEngine?
     private var session: ShareSession?
+    /// Which start this is. A stop counts too, so what an earlier start still waits for
+    /// comes to nothing.
+    private var attempt = 0
 
     override func startTunnel(
         options: [String: NSObject]?, completionHandler: @escaping @Sendable ((any Error)?) -> Void
@@ -27,9 +30,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             completionHandler(error)
         }
         queue.async { [self] in
+            attempt += 1
             switch request {
-            case let .connect(details): connect(details, done)
-            case let .share(login): share(login, done)
+            case let .connect(details): connect(details, attempt, done)
+            case let .share(login): share(login, attempt, done)
             case nil: done(TunnelFailure.missingDetails)
             }
         }
@@ -37,6 +41,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping @Sendable () -> Void) {
         queue.async { [self] in
+            attempt += 1
             connection = nil
             engine?.stop()
             engine = nil
@@ -69,17 +74,26 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     // MARK: Connecting to a sharing phone
 
-    private func connect(_ wanted: ConnectDetails, _ done: @escaping @Sendable ((any Error)?) -> Void) {
+    private func connect(_ wanted: ConnectDetails, _ attempt: Int, _ done: @escaping @Sendable ((any Error)?) -> Void) {
         guard let phone = IPAddress(wanted.host), let link = Link.toPhone(phone, Interface.current()) else {
             return done(TunnelFailure.notOnPhonesNetwork)
         }
         // Before anything changes, so that a typing mistake does not cost the connection.
-        let details: ConnectDetails
-        switch wanted.reach(over: link.index) {
-        case let .success(found): details = found
-        case let .failure(failure): return done(failure)
+        DispatchQueue.global().async { [self] in
+            let found = wanted.reach(over: link.index)
+            queue.async { [self] in
+                guard attempt == self.attempt else { return done(CancellationError()) }
+                switch found {
+                case let .success(details): bringUp(details, link, attempt, done)
+                case let .failure(failure): done(failure)
+                }
+            }
         }
+    }
 
+    private func bringUp(
+        _ details: ConnectDetails, _ link: Link, _ attempt: Int, _ done: @escaping @Sendable ((any Error)?) -> Void
+    ) {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: details.host)
         settings.mtu = TunnelEngine.mtu as NSNumber
         let ipv4 = NEIPv4Settings(addresses: [TunnelEngine.address], subnetMasks: ["255.255.255.0"])
@@ -94,6 +108,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
         setTunnelNetworkSettings(settings) { [self] error in
             queue.async { [self] in
+                guard attempt == self.attempt else { return done(CancellationError()) }
                 if let error { return done(error) }
                 connection = (details, link)
                 startEngine()
@@ -144,13 +159,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     /// The tunnel carries nothing here: no routes and no DNS, so this iPhone's own
     /// traffic goes its usual way. It is only what keeps the server running.
-    private func share(_ login: Credentials?, _ done: @escaping @Sendable ((any Error)?) -> Void) {
+    private func share(_ login: Credentials?, _ attempt: Int, _ done: @escaping @Sendable ((any Error)?) -> Void) {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         let ipv4 = NEIPv4Settings(addresses: [TunnelEngine.address], subnetMasks: ["255.255.255.255"])
         ipv4.includedRoutes = []
         settings.ipv4Settings = ipv4
         setTunnelNetworkSettings(settings) { [self] error in
             queue.async { [self] in
+                guard attempt == self.attempt else { return done(CancellationError()) }
                 if let error { return done(error) }
                 let session = ShareSession(port: usualPorts.lowerBound, login: login)
                 session.start()

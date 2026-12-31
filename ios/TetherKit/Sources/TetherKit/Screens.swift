@@ -15,6 +15,10 @@ public enum ConnectScreen: Equatable, Sendable {
 
     case looking
     case joinHotspot
+    /// What was scanned or typed is an address on another Wi-Fi.
+    case elsewhere(String)
+    /// What was scanned or typed is not an address that the tunnel can use, but a name.
+    case unusableAddress(String)
     /// On a Wi-Fi. iOS does not tell whether it is a phone's hotspot; connecting does.
     case ready(IPAddress)
     /// The phone wants a login, or not the one it got.
@@ -26,10 +30,10 @@ public enum ConnectScreen: Equatable, Sendable {
     case sharing
 
     /// `target` is what the last attempt went to and `failure` why it did not work.
-    /// `elsewhere` means that the phone whose code was scanned is on another Wi-Fi.
+    /// `waiting` is what was scanned or typed when it could not be connected to.
     public init(
         phase: TunnelPhase, mode: TunnelMode, status: TunnelStatus?, joining: Bool, router: Router,
-        elsewhere: Bool, target: ConnectDetails?, failure: TunnelFailure?
+        waiting: ConnectDetails?, target: ConnectDetails?, failure: TunnelFailure?
     ) {
         guard phase == .off || mode == .connect else { self = .sharing; return }
         switch phase {
@@ -43,8 +47,10 @@ public enum ConnectScreen: Equatable, Sendable {
                 self = .busy(.joining)
             } else if let target, failure == .loginWanted || failure == .loginRefused {
                 self = .login(target, refused: failure == .loginRefused)
-            } else if elsewhere {
-                self = .joinHotspot
+            } else if let waiting, !waiting.hasUsableAddress {
+                self = .unusableAddress(waiting.host)
+            } else if let waiting, case .at = router {
+                self = .elsewhere(waiting.host)
             } else {
                 self = switch router {
                 case .unknown: .looking

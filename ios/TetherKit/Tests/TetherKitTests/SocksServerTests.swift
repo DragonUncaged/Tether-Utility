@@ -344,6 +344,25 @@ struct SocksServerTests {
         }
     }
 
+    #if os(macOS) && compiler(>=6.2)
+    /// In a process of its own, because the limit is for the whole process.
+    @Test func hasRoomForItsConnectionsWhereTheSystemAllowsFewFiles() async {
+        await #expect(processExitsWith: .success) {
+            var limit = rlimit()
+            getrlimit(RLIMIT_NOFILE, &limit)
+            limit.rlim_cur = 256
+            try #require(setrlimit(RLIMIT_NOFILE, &limit) == 0)
+            let s = try Running()
+            let echo = TestServer.echo()
+            let all = try (0..<200).map { _ in try s.connect(to: echo.port) }
+            for c in all {
+                c.send([1, 2, 3])
+                try #require(try c.read(3) == [1, 2, 3])
+            }
+        }
+    }
+    #endif
+
     @Test func turnsAwayDevicesFromOtherNetworks() async throws {
         try await blocking {
             let s = try Running(peers: { _ in false })
