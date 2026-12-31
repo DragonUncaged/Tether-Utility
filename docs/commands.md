@@ -27,10 +27,14 @@ curl -x socks5h://127.0.0.1:2080 https://example.com/
 
 If port 2080 is taken, pick another one with `--local-port`.
 
-## Giving the details another way
+## Giving the details yourself
+
+`connect` finds the phone and asks for a username and password only if the phone wants
+them. You can also give them:
 
 ```sh
-./tether.sh connect --mode local --host 192.168.43.1 --port 1080 --user tu-abcde  # asks for the password only
+./tether.sh connect --mode local --host 192.168.43.1              # do not look for the phone
+./tether.sh connect --mode local --host 192.168.43.1 --user anna  # asks for the password only
 ./tether.sh connect --mode local --qr            # paste the app's pairing text
 ./tether.sh connect --mode local --qr < file     # read it from a file or a pipe
 ```

@@ -29,8 +29,8 @@ script needs docker, podman or Apple's `container` as well.
 You can try the command without a phone. In `desktop/`:
 
 ```sh
-go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080 and prints its login
-./tether.sh connect --mode local --host 127.0.0.1 --user test-user
+go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080; -login makes it want a login
+./tether.sh connect --mode local --host 127.0.0.1
 ```
 
 | Folder | |
@@ -52,13 +52,13 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 
 | What | How | Result |
 |---|---|---|
-| Go code | 88 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 41 unit tests for the proxy, address rules, network choice and QR codes; lint with warnings as errors; debug build | pass |
+| Go code | 89 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
+| Android app | 49 unit tests for the proxy, address rules, network choice, the password setting and QR codes; lint with warnings as errors; debug build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
-| The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, stop, restart with a new password, many quick taps on start and stop | pass |
-| Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; wrong and missing password and private addresses refused | pass |
+| The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, another network with the same address, stop, the password setting on and off and after an app restart, many quick taps on start and stop | pass |
+| Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted | pass |
-| `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
+| `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS** | pass |
 | A real phone | see below | works, with one open point |
 
@@ -68,7 +68,7 @@ downloaded, and 6 of 6 HTTPS requests worked. A separate Chrome window made all 
 connections through the app; nobody checked what the pages looked like. The command's own
 test page failed right after connecting (error 502), and the cause is not known. Requests
 took 1.7 to 3.9 seconds through the app, and 1.6 to 9.8 seconds over the same hotspot
-without it. This was a build from before the last round of fixes.
+without it. This was an earlier build, which always asked for a login.
 
 In the emulator tests a cable took the place of Wi-Fi. Of 1,200 requests in whole-computer
 mode through the app, two hung until they timed out. The cause is not known; 800 requests
@@ -76,6 +76,7 @@ through the app alone all worked.
 
 **Not tested:**
 
+- on the real phone: sharing without a login and `connect` finding the phone by itself
 - on the real phone: whether it was on mobile data or on Wi-Fi during the test, its
   Android version, **Create a hotspot**, the screen being off, UDP, and whole-computer mode
 - whole-computer mode on a real Mac, and on a Linux desktop outside a container
@@ -91,7 +92,8 @@ through the app alone all worked.
 ### Checks to do on real devices
 
 1. Phone on mobile data, Wi-Fi off, its own hotspot on: follow the README with
-   `--mode local` and open a few sites. Does the first test page load now?
+   `--mode local` and open a few sites. Does `connect` find the phone with nothing to
+   type? Does the first test page load now?
 2. The same with **Create a hotspot** and the phone's own hotspot off.
 3. Screen off for 30 minutes during a download: does it continue?
 4. On a Mac, note `networksetup -getdnsservers Wi-Fi` and

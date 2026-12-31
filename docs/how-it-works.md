@@ -4,8 +4,8 @@
  computer                                     phone                     internet
 ┌──────────────────────────┐  Wi-Fi   ┌──────────────────────┐
 │ your apps → sing-box ────┼─────────▶│ Tether Utility app   │──▶ mobile data
-│ (started by tether.sh /  │  SOCKS5, │ (username + password)│    or whatever the
-│  tether.ps1)             │  login   │                      │    phone is using
+│ (started by tether.sh /  │  SOCKS5  │ (SOCKS5 proxy)       │    or whatever the
+│  tether.ps1)             │          │                      │    phone is using
 └──────────────────────────┘          └──────────────────────┘
 ```
 
@@ -50,17 +50,29 @@ The app is a debug build: there is no signed release yet. The command has no dow
   with a button to stop.
 - The QR code and **Copy pairing text** hold everything the screen shows, passwords
   included.
+- `connect` first looks for the phone at this computer's gateway, which is where it is on
+  a hotspot. If it is not there, `connect` looks through the network and asks you before
+  it uses what it finds.
+- Without a password, sharing stops when the phone changes to another network. Start it
+  again if you want to share there too.
 - The first `connect` downloads sing-box, about 26 MB. If the computer has no other
   connection, that goes through the phone.
 
 ## Security
 
-- The proxy always asks for the username and password. They are random, made on the
-  phone, new for each session and not stored there. Anyone who sees the screen or the
-  QR code can use your connection until you stop sharing.
-- **The Wi-Fi password is what protects the link.** SOCKS5 itself is not encrypted, so
-  on a shared or open Wi-Fi others may be able to read the proxy password and any
-  traffic that is not encrypted by itself, as HTTPS is. Prefer a hotspot with a password.
+- **By default the app asks for no login.** Whoever is on the same network can use the
+  phone's internet through it:
+  - On a hotspot that is everybody who has the hotspot's password, as with any hotspot.
+    Give it a password: the app cannot see whether Android's own hotspot has one.
+  - On a Wi-Fi the phone has joined, it is everybody on that Wi-Fi, strangers in a café
+    included. The app says so while it shares.
+- **Require a password**, under **Advanced** on the start screen, makes the app ask for a
+  username and password. It fills in random ones, and you can type your own. They stay in
+  the app's private storage, not encrypted and not in backups, until you change them.
+- SOCKS5 itself is not encrypted. On an open Wi-Fi others may be able to read that
+  password and any traffic that is not encrypted by itself, as HTTPS is.
+- Any device can answer like the phone. `connect` trusts the gateway without asking,
+  because your traffic goes through it anyway, and asks about every other device.
 - The proxy listens only on the network you share over, never on mobile data. It
   reaches the public internet only. The phone itself, your home network, a company VPN
   and other private addresses are refused.

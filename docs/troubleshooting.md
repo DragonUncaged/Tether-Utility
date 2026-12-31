@@ -7,12 +7,17 @@ different computers have different keys. Uninstall the old one first.
 Android 13, Location must be on. If the phone does not let apps do it, use its own
 hotspot with the second option.
 
-**"The phone does not answer."** Is sharing still on? Is the computer on the phone's
-Wi-Fi? Does the address match the screen? If the app shows another port than 1080, add
-`--port`. `./tether.sh probe --host ADDRESS` checks only this and sends no password.
+**"No sharing phone found."** or **"The phone does not answer."** Is sharing still on? Is
+the computer on the phone's Wi-Fi? Some shared Wi-Fi networks keep devices apart; use the
+phone's hotspot there. If a cable or another network is connected too, give the address
+that the app shows with `--host`, and `--port` if it is not 1080. `./tether.sh probe --host ADDRESS` checks only this and sends no password.
 
-**"The phone refused the username or password"**, or `status` says the phone has a new
-password. Sharing was started again since. Take both from the app and connect again.
+**"The phone refused the username or password"**, or `status` says that the login is new,
+wanted or no longer taken. Somebody changed **Require a password** in the app. Connect
+again, with what the app shows while it is sharing.
+
+**"The phone is now on another network"** (in the app). Sharing without a password does not
+move to another network by itself. Look which one the phone is on and start again.
 
 **"The last session did not end cleanly."** The command was killed, or the computer lost
 power, while connected. Run `restore`. After `--mode local` it needs no admin rights.
