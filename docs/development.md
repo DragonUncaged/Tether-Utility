@@ -190,7 +190,7 @@ these must pass. The computers are GitHub's own, with a stand-in for the phone:
 | `desktop` | Ubuntu, macOS, Windows Server 2025 | the Go tests, and `--mode local` with the real sing-box: pages, Ctrl-C, engine crash, hard kill, wrong password, phone gone. Pairing text through a pipe, on Windows with PowerShell 5.1 |
 | `tunnel-experimental` | macOS, Windows Server 2025 | `--mode tunnel` on the computer itself, on macOS also through `tether.sh` and `sudo`: pages and name lookups through the stand-in, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. On Windows also that a lookup around the phone is blocked |
 | `tunnel-linux` | Ubuntu | `scripts/test-tunnel-linux.sh` |
-| `packages`, `use-packages` | macOS, which builds them and tries its own for Apple chips, and for Intel through Rosetta; Ubuntu and Windows, on x64 and ARM64 | `scripts/package.sh`, then the README's commands up to `connect` with `scripts/check-readme.py`: no Go, `status` and `help`, a folder that cannot be written to. On macOS that no file is in quarantine, and on Windows that none has the mark of the web, which is what makes Gatekeeper and SmartScreen ask |
+| `packages`, `use-packages` | macOS, which builds them and tries its own for Apple chips, and for Intel through Rosetta; Ubuntu and Windows, on x64 and ARM64 | `scripts/package.sh`, then the README's commands up to `connect` with `scripts/check-readme.py`: no Go, on Windows no Git either and only the tools of Windows itself, `status` and `help`, a folder that cannot be written to. On macOS that no file is in quarantine, and on Windows that none has the mark of the web, which is what makes Gatekeeper and SmartScreen ask |
 | `scripts`, `shellcheck` | Windows, Ubuntu | `tether.ps1` and the shell scripts, without running them |
 | `android` | Ubuntu | unit tests, lint, debug build and unsigned release build, and that neither contains a path of the computer that built it |
 | `ios` | macOS | the package with the real tunnel engine and with a real network like an iPhone's hotspot that comes and goes, and again in the iPhone simulator without it; the app and its extension, built for the simulator and, unsigned, for an iPhone; the app started in the simulator, with pictures of both tabs |
@@ -235,8 +235,8 @@ through the app alone all worked.
   Both of its tests passed there before them, on the main branch on 31 December 2026. An earlier
   run failed: one emulator had no mobile data, another one no way out through its Wi-Fi. The two
   faults come and go, so a failure does not count yet; see the comment in the workflow.
-- the downloads from the real release page. GitHub's check takes them from the computer itself, and has
-  not run yet
+- the downloads from the real release page. GitHub's check takes them from the
+  computer itself
 - that Gatekeeper and SmartScreen really stay silent on somebody's own computer. A runner has nobody to
   ask and may have them switched off, so the check only looks for the marks that make them ask. The same
   goes for virus scanners, for Smart App Control on Windows 11, and for company rules about unsigned programs

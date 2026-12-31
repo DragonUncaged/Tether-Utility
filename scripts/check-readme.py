@@ -8,7 +8,7 @@
                                         place of the release
 
 On a Mac with an Apple chip, --run also tries the half of the program for Intel, if Rosetta is there.
-It hides Go, runs "status" and "help" instead of "connect", and does so again in a folder that
+It hides Go (and Git on Windows), runs "status" and "help" instead of "connect", and does so again in a folder that
 cannot be written to. It works in a temporary folder and changes no setting.
 """
 import functools
@@ -65,7 +65,35 @@ def check_links():
     print(f"README.md: {len(links)} downloads, all of version {versions.pop()}")
 
 
+def tool(name):
+    """A program that comes with Windows, whatever else is in this PATH."""
+    return os.path.join(os.environ["SYSTEMROOT"], "System32", name)
+
+
+def plain_windows():
+    """What a PowerShell window has on a Windows where nothing was installed: no Go, no Git and
+    none of Git's Unix tools, whose tar cannot open a zip."""
+    windows = os.environ["SYSTEMROOT"]
+    system = os.path.join(windows, "System32")
+    env = dict(os.environ)
+    env["PATH"] = os.pathsep.join([system, windows, os.path.join(system, "Wbem"),
+                                   os.path.join(system, "WindowsPowerShell", "v1.0"), os.path.join(system, "OpenSSH")])
+    env.pop("PSMODULEPATH", None)  # PowerShell 7 puts its own modules there, which 5.1 cannot load
+    for name in ("go", "git"):
+        found = shutil.which(name, path=env["PATH"])
+        if found:
+            sys.exit(f"{found} should not be there")
+    for name in ("curl.exe", "tar.exe"):
+        found = shutil.which(name, path=env["PATH"])
+        if not found or os.path.normcase(found) != os.path.normcase(tool(name)):
+            sys.exit(f"{name} is {found}, not the one of Windows")
+        print(f"{name} is {found}")
+    return env
+
+
 def without_go():
+    if SYSTEM == "Windows":
+        return plain_windows()
     kept = []
     for folder in os.environ["PATH"].split(os.pathsep):
         if shutil.which("go", path=folder):
@@ -83,15 +111,24 @@ def shell(commands, folder, env, prefix=()):
     if SYSTEM == "Windows":
         # PowerShell 5.1 goes on after a program that failed.
         lines = [f"{line}\nif (-not $?) {{ exit 1 }}" for line in commands.strip().splitlines()]
-        call = ["powershell", "-NoProfile", "-Command", "\n".join(lines)]
+        call = [tool("WindowsPowerShell\\v1.0\\powershell.exe"), "-NoProfile", "-Command", "\n".join(lines)]
     else:
         call = [*prefix, "/bin/zsh" if SYSTEM == "Mac" else "bash", "-ec", commands]
     print(commands, flush=True)
-    done = subprocess.run(call, cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    done = subprocess.run(call, cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          encoding="utf-8", errors="replace")
     print(done.stdout, flush=True)
     if done.returncode:
         sys.exit(f"it ended with {done.returncode}")
     return done.stdout
+
+
+def has_mark(path):
+    try:
+        with open(path + ":Zone.Identifier", "rb"):
+            return True
+    except FileNotFoundError:
+        return False
 
 
 def check_download_mark(folder):
@@ -104,8 +141,13 @@ def check_download_mark(folder):
         print("No file is in quarantine. Gatekeeper on this Mac:", flush=True)
         subprocess.run(["spctl", "--status"], check=False)
     if SYSTEM == "Windows":
+        marked = os.path.join(os.path.dirname(folder), "marked")
+        with open(marked, "w", encoding="ascii"), open(marked + ":Zone.Identifier", "w", encoding="ascii") as mark:
+            mark.write("[ZoneTransfer]\nZoneId=3\n")
+        if not has_mark(marked):
+            sys.exit("this check cannot see the mark of the web")
         for name in os.listdir(folder):
-            if os.path.exists(os.path.join(folder, name) + ":Zone.Identifier"):
+            if has_mark(os.path.join(folder, name)):
                 sys.exit(f"{name} has the mark of the web, so SmartScreen would ask")
         print("No file has the mark of the web.")
 
@@ -156,7 +198,7 @@ def run(packages, prefix=()):
         outputs = [shell(once + look, work, env, prefix)]
         check_download_mark(folder)
         if SYSTEM == "Windows":
-            subprocess.run(["icacls", folder, "/deny", "*S-1-1-0:(WD,AD)"], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([tool("icacls.exe"), folder, "/deny", "*S-1-1-0:(WD,AD)"], check=True, stdout=subprocess.DEVNULL)
         else:
             os.chmod(folder, 0o555)
         try:
@@ -172,13 +214,15 @@ def run(packages, prefix=()):
     finally:
         if os.path.isdir(folder):
             if SYSTEM == "Windows":
-                subprocess.run(["icacls", folder, "/remove:d", "*S-1-1-0"], check=False, stdout=subprocess.DEVNULL)
+                subprocess.run([tool("icacls.exe"), folder, "/remove:d", "*S-1-1-0"], check=False, stdout=subprocess.DEVNULL)
             else:
                 os.chmod(folder, stat.S_IRWXU)
         shutil.rmtree(work, ignore_errors=True)
     print(f"The README's commands for {SYSTEM} work, up to connect.")
 
 
+for stream in (sys.stdout, sys.stderr):
+    stream.reconfigure(errors="replace")  # Windows has no room for some letters in a pipe
 if sys.argv[1:] and (len(sys.argv) != 3 or sys.argv[1] != "--run"):
     sys.exit(__doc__)
 check_links()
