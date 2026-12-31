@@ -76,7 +76,8 @@ func newWorld(t *testing.T) *world {
 		ip -n tether-wan -6 addr add 2001:db8:f::1/64 dev wan1 nodad
 		ip -n tether-wan -6 addr add `+siteIP6+`/128 dev lo
 		ip route add default via `+wanDNS+`
-		ip -6 route add default via 2001:db8:f::1 dev wan0 metric 10`)
+		ip -6 route add default via 2001:db8:f::1 dev wan0 metric 10
+		ip -6 route add 2001:db8:77::/48 via 2001:db8:f::1 dev wan0 src 2001:db8:f::2 table 100`)
 	if err := os.WriteFile("/etc/resolv.conf", []byte("nameserver "+wanDNS+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +99,19 @@ func newWorld(t *testing.T) *world {
 	if got := answer("http://[" + siteIP6 + "]/"); got != "wan" {
 		t.Fatalf("before connecting, the site says %q over IPv6", got)
 	}
+	udp := func(t *testing.T, msg string) string { return udpAsk(t, siteIP+":9999", []byte(msg)) }
+	leaks()
+	if got := udp(t, "before"); got != "wan:before" || len(leaks()) == 0 {
+		t.Fatalf("before connecting, the answer over UDP is %q, or the packet was not seen", got)
+	}
 	return &world{
 		host: phoneIP, port: 1080,
+		udp: udp,
+		addRule: func(t *testing.T) func() bool {
+			const rule = "pref 7270 from 192.0.2.0/24 lookup main"
+			sh(t, "ip rule add "+rule)
+			return func() bool { return exec.Command("sh", "-c", "ip rule del "+rule).Run() == nil }
+		},
 		url:      "http://" + siteIP + "/",
 		viaPhone: func() bool { return answer("http://"+siteIP+"/") == "phone" },
 		settings: linuxSettings,
@@ -124,7 +136,7 @@ func newWorld(t *testing.T) *world {
 			if got := udpAsk(t, "9.9.9.9:53", dnsQuery("other.test")); !strings.Contains(got, string(net.ParseIP(siteIP).To4())) {
 				t.Errorf("DNS to 9.9.9.9: %q", got)
 			}
-			if got := udpAsk(t, siteIP+":9999", []byte("hi")); got != "phone:hi" {
+			if got := udp(t, "hi"); got != "phone:hi" {
 				t.Errorf("UDP: %q", got)
 			}
 			if got := answer("http://[" + siteIP6 + "]/"); got == "wan" {

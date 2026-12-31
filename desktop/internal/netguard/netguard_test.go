@@ -1,17 +1,20 @@
 package netguard
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const tunnelDNS = "172.19.0.2"
@@ -68,8 +71,22 @@ func TestStoreReportsDamage(t *testing.T) {
 type fakeLinux struct {
 	*linuxGuard
 	addrs, routes []string
-	rules         []string // numbers of the policy routing rules
+	rules         []string // policy routing rules, as "ip rule show" prints them
+	srcTries      int      // how often a route with a source address is refused
 }
+
+var (
+	otherRules  = []string{"0:\tfrom all lookup local", "7285:\tfrom all fwmark 0x1 lookup 99", "32766:\tfrom all lookup main"}
+	engineRules = []string{ // what sing-box 1.14.12 leaves behind when it is killed
+		"7265:\tfrom all to 172.19.0.0/30 lookup 7265",
+		"7266:\tfrom all lookup 7265 suppress_prefixlength 0",
+		"7267:\tnot from all dport 53 lookup main suppress_prefixlength 0",
+		"7267:\tfrom all iif tether0 [detached] goto 7275",
+		"7268:\tnot from all iif lo lookup 7265",
+		"7268:\tfrom 172.19.0.0/30 iif lo lookup 7265",
+		"7275:\tfrom all nop",
+	}
+)
 
 func newLinux(t *testing.T, resolv string) *fakeLinux {
 	if runtime.GOOS == "windows" {
@@ -77,13 +94,19 @@ func newLinux(t *testing.T, resolv string) *fakeLinux {
 	}
 	root := t.TempDir()
 	f := &fakeLinux{
-		addrs:  []string{"fd00::5/64"},
-		routes: []string{"default via fd00::1 proto static metric 1024 pref medium"},
+		addrs: []string{"fd00::5/64"},
+		routes: []string{
+			"default via fd00::1 proto static metric 1024 pref medium",
+			"2001:db8:1::/48 via fd00::1 table 100 metric 50 pref medium",
+		},
+		rules: slices.Clone(otherRules),
 	}
 	for path, content := range map[string]string{
 		"proc/sys/net/ipv6/conf/wlan0/disable_ipv6": "0\n",
 		"proc/sys/net/ipv6/conf/eth0/disable_ipv6":  "1\n",
 		"proc/sys/kernel/random/boot_id":            "boot-1\n",
+		"sys/class/net/wlan0/ifindex":               "3\n",
+		"sys/class/net/eth0/ifindex":                "2\n",
 		"etc/resolv.conf":                           resolv,
 	} {
 		p := filepath.Join(root, path)
@@ -101,19 +124,30 @@ func newLinux(t *testing.T, resolv string) *fakeLinux {
 func (f *fakeLinux) exec(name string, args ...string) (string, error) {
 	cmd := name + " " + strings.Join(args, " ")
 	switch {
-	case strings.HasPrefix(cmd, "ip -6 -o addr show dev wlan0"):
+	case strings.HasPrefix(cmd, "ip -6 -o addr show dev wlan"):
 		out := "3: wlan0    inet6 2001:db8::9/64 scope global dynamic mngtmpaddr \\       valid_lft 100sec\n"
 		for _, a := range f.addrs {
 			out += "3: wlan0    inet6 " + a + " scope global \\       valid_lft forever preferred_lft forever\n"
 		}
 		return out, nil
-	case strings.HasPrefix(cmd, "ip -6 route show dev wlan0"):
-		return "fe80::/64 proto kernel metric 256 pref medium\ndefault via fe80::1 proto ra metric 1024 expires 1700sec pref medium\n" +
-			strings.Join(f.routes, "\n") + "\n", nil
+	case strings.HasPrefix(cmd, "ip -6 route show ") && strings.Contains(cmd, " dev wlan"):
+		out := "fe80::/64 proto kernel metric 256 pref medium\ndefault via fe80::1 proto ra metric 1024 expires 1700sec pref medium\n" +
+			"default proto ra metric 1024 pref medium\n\tnexthop via fe80::1 weight 1\n\tnexthop via fe80::2 weight 1\n" +
+			"local fd00::5 table local proto kernel metric 0 pref medium\nmulticast ff00::/8 table local proto kernel metric 256 pref medium\n"
+		for _, r := range f.routes {
+			if strings.Contains(cmd, " table all ") || !strings.Contains(r, " table ") {
+				out += r + "\n"
+			}
+		}
+		return out, nil
 	case cmd == "ip -4 rule show" || cmd == "ip -6 rule show":
-		return strings.Join(f.rules, ":\tfrom all lookup 7265\n") + ":\tfrom all lookup main\n", nil
+		return strings.Join(f.rules, "\n") + "\n", nil
 	case strings.Contains(cmd, " rule del pref "):
-		i := slices.Index(f.rules, args[4])
+		i := slices.IndexFunc(f.rules, func(r string) bool {
+			words := strings.Fields(strings.NewReplacer(":\t", " ", "[detached] ", "").Replace(r))
+			// Like the real one, it deletes the first rule that has all it was given.
+			return words[0] == args[4] && strings.HasPrefix(strings.Join(words, " ")+" ", strings.Join(args[4:], " ")+" ")
+		})
 		if i < 0 {
 			return "", errors.New("no such rule")
 		}
@@ -123,7 +157,11 @@ func (f *fakeLinux) exec(name string, args ...string) (string, error) {
 		f.addrs = append(f.addrs, args[3])
 		return "", nil
 	case strings.HasPrefix(cmd, "ip -6 route replace "):
-		f.routes = append(f.routes, strings.TrimSuffix(strings.Join(args[3:], " "), " dev wlan0"))
+		if strings.Contains(cmd, " src ") && f.srcTries > 0 {
+			f.srcTries--
+			return "", errors.New("Error: Invalid source address.")
+		}
+		f.routes = append(f.routes, strings.Join(args[3:len(args)-2], " "))
 		return "", nil
 	}
 	return "", fmt.Errorf("%s: not found", name)
@@ -134,8 +172,8 @@ func (f *fakeLinux) apply(t *testing.T, st State) {
 	if err := f.Apply(st, tunnelDNS); err != nil {
 		t.Fatal(err)
 	}
-	f.addrs, f.routes = nil, nil                                             // what the kernel does when IPv6 goes off
-	f.rules = []string{"0", "7265", "7266", "7266", "7284", "7285", "32766"} // left by a killed engine
+	f.addrs, f.routes = nil, nil // what the kernel does when IPv6 goes off
+	f.rules = slices.Concat(otherRules, engineRules)
 }
 
 func (f *fakeLinux) file(t *testing.T, path string) string {
@@ -165,13 +203,24 @@ func snapshot(t *testing.T, g Guard, ifaces ...string) State {
 	return back
 }
 
+// nameservers returns the DNS servers a resolv.conf really sets.
+func nameservers(resolvConf string) []string {
+	var servers []string
+	for _, line := range strings.Split(resolvConf, "\n") {
+		if f := strings.Fields(line); len(f) > 1 && f[0] == "nameserver" {
+			servers = append(servers, f[1])
+		}
+	}
+	return servers
+}
+
 func TestLinuxRoundTrip(t *testing.T) {
 	const original = "# by hand\nsearch example.test\nnameserver 192.0.2.53\n"
 	f := newLinux(t, original)
 	addrs, routes := slices.Clone(f.addrs), slices.Clone(f.routes)
 	st := snapshot(t, f, "wlan0", "eth0")
 	f.apply(t, st)
-	if got := f.file(t, "etc/resolv.conf"); !strings.Contains(got, "nameserver "+tunnelDNS+"\n") || strings.Contains(got, "192.0.2.53") {
+	if got := f.file(t, "etc/resolv.conf"); !slices.Equal(nameservers(got), []string{tunnelDNS}) {
 		t.Errorf("resolv.conf while connected:\n%s", got)
 	}
 	if got := f.file(t, "proc/sys/net/ipv6/conf/wlan0/disable_ipv6"); got != "1" {
@@ -191,11 +240,56 @@ func TestLinuxRoundTrip(t *testing.T) {
 	if a, b := f.file(t, "proc/sys/net/ipv6/conf/wlan0/disable_ipv6"), f.file(t, "proc/sys/net/ipv6/conf/eth0/disable_ipv6"); a != "0" || b != "1" {
 		t.Errorf("disable_ipv6 = %q and %q, want 0 and the original 1", a, b)
 	}
-	if want := []string{"0", "7285", "32766"}; !slices.Equal(f.rules, want) {
-		t.Errorf("routing rules %v, want %v", f.rules, want)
+	if !slices.Equal(f.rules, otherRules) {
+		t.Errorf("routing rules %q, want %q", f.rules, otherRules)
 	}
-	if !slices.Contains(f.addrs, addrs[0]) || !slices.Contains(f.routes, routes[0]) {
-		t.Errorf("static IPv6 is lost: %v, %v", f.addrs, f.routes)
+	for _, want := range slices.Concat(addrs, routes) {
+		if !slices.Contains(slices.Concat(f.addrs, f.routes), want) {
+			t.Errorf("static IPv6 is lost: %q", want)
+		}
+	}
+}
+
+func TestLinuxKeepsRulesOfOthers(t *testing.T) {
+	f := newLinux(t, "")
+	st := snapshot(t, f, "wlan0")
+	f.apply(t, st)
+	// Added while connected, with numbers the engine uses too.
+	others := append(slices.Clone(otherRules), "7267:\tfrom 192.0.2.0/24 lookup main", "7270:\tfrom all fwmark 0x2 lookup 100")
+	f.rules = slices.Concat(others, engineRules)
+	if err := f.Restore(st); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.rules, others) {
+		t.Errorf("routing rules %q, want %q", f.rules, others)
+	}
+
+	if _, err := f.Snapshot([]string{"wlan0"}); err == nil || !strings.Contains(err.Error(), "7267") {
+		t.Errorf("rule numbers that are taken: %v", err)
+	}
+}
+
+func TestLinuxRoutes(t *testing.T) {
+	f := newLinux(t, "")
+	defer func(d time.Duration) { addressCheck = d }(addressCheck)
+	addressCheck = time.Millisecond
+	src := "2001:db8:3::/48 src fd00::5 metric 1024 mtu 1400 pref medium"
+	f.routes = append(f.routes, src+" linkdown")
+	st := snapshot(t, f, "wlan0")
+	f.apply(t, st)
+	f.srcTries = 3 // the address is still being checked
+	if err := f.Restore(st); err != nil || !slices.Contains(f.routes, src) {
+		t.Errorf("%v, routes %q", err, f.routes)
+	}
+	for _, odd := range []string{
+		"2001:db8:2::/48 table 100 metric 1024 pref medium\n\tnexthop via fd00::1 weight 1\n\tnexthop via fd00::2 weight 1",
+		"2001:db8:4::/48 nhid 7 via fd00::1 metric 1024 pref medium",
+		"2001:db8:5::/48 encap seg6 mode encap segs 1 metric 1024",
+	} {
+		f.routes = []string{odd}
+		if _, err := f.Snapshot([]string{"wlan0"}); err == nil {
+			t.Errorf("accepted a route it cannot restore: %q", odd)
+		}
 	}
 }
 
@@ -245,14 +339,61 @@ func TestLinuxAfterRestart(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	f.rules = slices.Clone(engineRules) // of a connection somebody else has started
 	if err := f.Restore(st); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.file(t, "etc/resolv.conf"); got != newer {
 		t.Errorf("a newer resolv.conf was replaced by the old one: %q", got)
 	}
-	if len(f.addrs) != 0 {
-		t.Errorf("old addresses were added after a restart: %v", f.addrs)
+	if got := f.file(t, "proc/sys/net/ipv6/conf/wlan0/disable_ipv6"); len(f.addrs) != 0 || got != "1" || !slices.Equal(f.rules, engineRules) {
+		t.Errorf("the new start was changed: addresses %q, disable_ipv6 %q, rules %q", f.addrs, got, f.rules)
+	}
+}
+
+func TestLinuxUnknownBoot(t *testing.T) {
+	f := newLinux(t, "nameserver 192.0.2.53\n")
+	st := snapshot(t, f, "wlan0")
+	f.apply(t, st)
+	during := f.file(t, "etc/resolv.conf")
+	st.BootID = ""
+	if err := f.Restore(st); err == nil {
+		t.Error("restored without knowing whether the computer restarted")
+	}
+	if got := f.file(t, "proc/sys/net/ipv6/conf/wlan0/disable_ipv6"); got != "1" || f.file(t, "etc/resolv.conf") != during || !slices.Equal(f.rules, slices.Concat(otherRules, engineRules)) {
+		t.Error("something was changed all the same")
+	}
+	if err := os.Remove(filepath.Join(f.root, "proc/sys/kernel/random/boot_id")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Snapshot([]string{"wlan0"}); err == nil {
+		t.Error("saved settings that could not be restored")
+	}
+}
+
+func TestLinuxOtherAdapterWithTheName(t *testing.T) {
+	f := newLinux(t, "")
+	st := snapshot(t, f, "wlan0")
+	f.apply(t, st)
+	// The adapter got another name, and a second one took the old name.
+	for path, content := range map[string]string{
+		"sys/class/net/wlan0/ifindex": "9\n", "sys/class/net/wlan1/ifindex": "3\n",
+		"proc/sys/net/ipv6/conf/wlan0/disable_ipv6": "1\n", "proc/sys/net/ipv6/conf/wlan1/disable_ipv6": "1\n",
+	} {
+		p := filepath.Join(f.root, path)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Restore(st); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := f.file(t, "proc/sys/net/ipv6/conf/wlan0/disable_ipv6"), f.file(t, "proc/sys/net/ipv6/conf/wlan1/disable_ipv6"); a != "1\n" || b != "0" {
+		t.Errorf("disable_ipv6 is %q on the other adapter and %q on ours", a, b)
+	}
+	st.Links[0].Index = 0
+	if err := f.Restore(st); err == nil {
+		t.Error("restored an adapter it cannot identify")
 	}
 }
 
@@ -276,8 +417,11 @@ func TestLinuxRejectsPathInName(t *testing.T) {
 // ---- macOS: a fake networksetup that keeps state
 
 type fakeMac struct {
-	dns    string
-	ipv6   []string // lines of -getinfo
+	order string // the answer to -listnetworkserviceorder; default macServices
+	dns   string
+	ipv6  []string // lines of -getinfo
+	name  string   // the service these belong to; default "Wi-Fi (home)"
+
 	stuck  bool
 	flushd int
 }
@@ -301,12 +445,13 @@ func (f *fakeMac) run(name string, args ...string) (string, error) {
 		f.flushd++
 		return "", nil
 	}
-	if args[0] != "-listnetworkserviceorder" && args[1] != "Wi-Fi (home)" {
-		return "", fmt.Errorf("unknown service %q", args[1])
+	if args[0] == "-listnetworkserviceorder" {
+		return cmp.Or(f.order, macServices), nil
+	}
+	if args[1] != cmp.Or(f.name, "Wi-Fi (home)") {
+		return "", fmt.Errorf("changed or asked about the wrong service %q", args[1])
 	}
 	switch args[0] {
-	case "-listnetworkserviceorder":
-		return macServices, nil
 	case "-getdnsservers":
 		if f.dns == "" {
 			return "There aren't any DNS Servers set on Wi-Fi (home).\n", nil
@@ -369,16 +514,32 @@ func TestMacRoundTrip(t *testing.T) {
 }
 
 func TestMacRenamedService(t *testing.T) {
-	f := fakeMac{dns: tunnelDNS + "\n", ipv6: []string{"IPv6: Off"}}
-	g := &macGuard{run: f.run}
 	st := newState("darwin")
-	st.Links = []Link{{Name: "en0", Service: "Old name", IPv6: "automatic"}}
-	if err := g.Restore(st); err != nil || f.dns != "" || f.ipv6[0] != "IPv6: Automatic" {
-		t.Errorf("err = %v, settings = %+v", err, f)
-	}
-	st.Links[0].Name = "en9"
-	if g.Restore(st) == nil {
-		t.Error("restoring a service that is gone was reported as done")
+	st.Links = []Link{{Name: "en0", Service: "Wi-Fi", IPv6: "automatic"}}
+	const (
+		renamed = "(1) Home\n(Hardware Port: Wi-Fi, Device: en0)\n"
+		taken   = "(2) Wi-Fi\n(Hardware Port: USB LAN, Device: en7)\n"
+		second  = "(3) Work\n(Hardware Port: Wi-Fi, Device: en0)\n"
+		off     = "(*) Old\n(Hardware Port: Wi-Fi, Device: en0)\n"
+	)
+	for name, c := range map[string]struct {
+		order string
+		ok    bool
+	}{
+		"renamed":                               {renamed + off, true},
+		"another adapter has the old name":      {taken + renamed, true},
+		"two services could be it":              {renamed + second, false},
+		"only the other adapter's service left": {taken, false},
+	} {
+		// The fake refuses any command about a service but "Home".
+		f := fakeMac{order: c.order, name: "Home", dns: tunnelDNS + "\n", ipv6: []string{"IPv6: Off"}}
+		err := (&macGuard{run: f.run}).Restore(st)
+		if c.ok && (err != nil || f.dns != "" || f.ipv6[0] != "IPv6: Automatic") {
+			t.Errorf("%s: err = %v, settings = %+v", name, err, f)
+		}
+		if !c.ok && (err == nil || strings.Contains(err.Error(), "wrong service") || f.dns != tunnelDNS+"\n") {
+			t.Errorf("%s: err = %v, settings = %+v", name, err, f)
+		}
 	}
 }
 
@@ -399,70 +560,134 @@ func TestMacProblems(t *testing.T) {
 	}
 }
 
-// ---- Windows: a fake PowerShell that understands the statements we send
+// ---- Windows: real PowerShell, with stand-ins for the networking cmdlets
 
-type fakeWindows struct {
-	name, dns, ipv6 string
-	stuck, gone     bool
+type fakeAdapter struct {
+	Name, GUID, DNS string
+	Index           int
+	IPv6            bool
 }
 
-var setServers = regexp.MustCompile(`-ServerAddresses @\(([^)]*)\)`)
+type fakeWindows struct {
+	t     *testing.T
+	shell string
+	file  string // the adapters, as JSON
+	stuck bool   // the cmdlets report success and do nothing
+}
 
-func (f *fakeWindows) run(_ string, args ...string) (string, error) {
-	script := args[len(args)-1]
-	if strings.Contains(script, "ConvertTo-Json") {
-		if f.gone {
-			return "[]\r\n", nil
+func newWindows(t *testing.T, adapters []fakeAdapter) *fakeWindows {
+	names := []string{"pwsh"}
+	if runtime.GOOS == "windows" {
+		names = []string{"powershell.exe", "pwsh"}
+	}
+	for _, name := range names {
+		if shell, err := exec.LookPath(name); err == nil {
+			f := &fakeWindows{t: t, shell: shell, file: filepath.Join(t.TempDir(), "adapters.json")}
+			f.set(adapters)
+			return f
 		}
-		b, _ := json.Marshal([]map[string]string{{"name": f.name, "guid": "{G}", "dns": f.dns, "ipv6": f.ipv6}})
-		return string(b) + "\r\n", nil
 	}
+	t.Skip("PowerShell is not installed")
+	return nil
+}
+
+func (f *fakeWindows) set(adapters []fakeAdapter) {
+	b, err := json.Marshal(adapters)
+	if err == nil {
+		err = os.WriteFile(f.file, b, 0o644)
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fakeWindows) get() []fakeAdapter {
+	b, err := os.ReadFile(f.file)
+	var adapters []fakeAdapter
+	if err == nil {
+		err = json.Unmarshal(bytes.TrimPrefix(b, []byte("\ufeff")), &adapters)
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return adapters
+}
+
+// run is the guard's Runner. It loads the stand-ins and then runs the very
+// script that would run on Windows.
+func (f *fakeWindows) run(name string, args ...string) (string, error) {
+	last := len(args) - 1
+	if name != "powershell.exe" || args[last-1] != "-Command" {
+		return "", fmt.Errorf("unexpected command %s %q", name, args)
+	}
+	mock, err := filepath.Abs("testdata/windows-network.ps1")
+	if err != nil {
+		return "", err
+	}
+	args = slices.Clone(args)
+	args[last] = ". ([scriptblock]::Create([IO.File]::ReadAllText(" + psQuote(mock) + "))); " + args[last]
+	cmd := exec.Command(f.shell, args...)
+	cmd.Env = append(os.Environ(), "FAKE_ADAPTERS="+f.file, "FAKE_STUCK=", "NO_COLOR=1")
 	if f.stuck {
-		return "", nil
+		cmd.Env = append(cmd.Env, "FAKE_STUCK=1")
 	}
-	if strings.Contains(script, "source=dhcp") {
-		f.dns = ""
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%w: %s", err, stderr.String())
 	}
-	if m := setServers.FindStringSubmatch(script); m != nil {
-		f.dns = strings.ReplaceAll(m[1], "'", "")
-	}
-	if strings.Contains(script, "Disable-NetAdapterBinding") {
-		f.ipv6 = "False"
-	} else if strings.Contains(script, "Enable-NetAdapterBinding") {
-		f.ipv6 = "True"
-	}
-	return "", nil
+	return string(out), nil
 }
 
 func TestWindowsRoundTrip(t *testing.T) {
-	for _, orig := range []fakeWindows{
-		{name: "Wi-Fi", ipv6: "True"},
-		{name: "Bob's [5G]", dns: "192.0.2.53,192.0.2.54", ipv6: "False"},
-	} {
-		f := orig
-		g := &windowsGuard{run: f.run}
-		st := snapshot(t, g, orig.name)
-		if err := g.Apply(st, tunnelDNS); err != nil {
-			t.Fatal(err)
-		}
-		if f.dns != tunnelDNS || f.ipv6 != "False" {
-			t.Errorf("while connected: %+v", f)
-		}
-		f.name = "renamed"
-		if err := g.Restore(st); err != nil {
-			t.Fatal(err)
-		}
-		if f.dns != orig.dns || f.ipv6 != orig.ipv6 {
-			t.Errorf("after restore: %+v, want %+v", f, orig)
-		}
-		f.stuck = true
-		if g.Apply(st, tunnelDNS) == nil {
-			t.Error("a change that did not happen was reported as done")
-		}
-		f.gone = true
-		if g.Restore(st) == nil {
-			t.Error("restoring a missing adapter was reported as done")
-		}
+	// Without escaping, the second name is a pattern that matches the third.
+	orig := []fakeAdapter{
+		{Name: "Wi-Fi", GUID: "{A}", Index: 5, IPv6: true},
+		{Name: "Bob's [5G]", GUID: "{B}", Index: 9, DNS: "192.0.2.53,192.0.2.54"},
+		{Name: "Bob's 5", GUID: "{C}", Index: 12, DNS: "192.0.2.99", IPv6: true},
+	}
+	for i := range orig[:2] {
+		t.Run(orig[i].Name, func(t *testing.T) {
+			t.Parallel()
+			f := newWindows(t, orig)
+			g := &windowsGuard{run: f.run}
+			st := snapshot(t, g, orig[i].Name)
+			if err := g.Apply(st, tunnelDNS); err != nil {
+				t.Fatal(err)
+			}
+			want := slices.Clone(orig)
+			want[i].DNS, want[i].IPv6 = tunnelDNS, false
+			if got := f.get(); !slices.Equal(got, want) {
+				t.Errorf("while connected: %+v, want %+v", got, want)
+			}
+			// While connected the adapter gets a new name, and another one the old.
+			want[i].Name, want[2].Name = "renamed", orig[i].Name
+			f.set(want)
+			if err := g.Restore(st); err != nil {
+				t.Fatal(err)
+			}
+			want[i].DNS, want[i].IPv6 = orig[i].DNS, orig[i].IPv6
+			if got := f.get(); !slices.Equal(got, want) {
+				t.Errorf("after restore: %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestWindowsProblems(t *testing.T) {
+	t.Parallel()
+	f := newWindows(t, []fakeAdapter{{Name: "Wi-Fi", GUID: "{A}", Index: 5, IPv6: true}})
+	g := &windowsGuard{run: f.run}
+	st := snapshot(t, g, "Wi-Fi")
+	f.stuck = true
+	if g.Apply(st, tunnelDNS) == nil {
+		t.Error("a change that did not happen was reported as done")
+	}
+	f.stuck = false
+	f.set([]fakeAdapter{{Name: "Wi-Fi", GUID: "{B}", Index: 5, IPv6: true}})
+	if g.Restore(st) == nil {
+		t.Error("restoring a missing adapter was reported as done")
 	}
 }
 

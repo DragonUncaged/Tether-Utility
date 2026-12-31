@@ -45,6 +45,16 @@ func userDir() (string, error) {
 	return filepath.Join(d, brand.ID), err
 }
 
+// trustDirs keeps admin rights away from records and programs that others could
+// have put there. The two variables above come from whoever started us.
+func trustDirs() error {
+	if !proc.IsAdmin() {
+		return nil
+	}
+	user, err := userDir()
+	return errors.Join(err, proc.AdminOnly(systemDir()), proc.AdminOnly(user))
+}
+
 func stateStore() *netguard.Store {
 	return &netguard.Store{Path: filepath.Join(systemDir(), "network-restore.json")}
 }
@@ -64,6 +74,8 @@ type session struct {
 	EnginePID int       `json:"enginePid"`
 	Engine    string    `json:"engine"`
 	Since     time.Time `json:"since"`
+	Ready     bool      `json:"ready"`             // the engine has reported that it is up
+	Refused   bool      `json:"refused,omitempty"` // the phone no longer accepts the login
 }
 
 func (s session) write(path string) error {

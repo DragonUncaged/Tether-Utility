@@ -51,11 +51,15 @@ type Process struct {
 // The engine's log names every site the computer visits. Only its warnings and
 // errors are kept, in memory; verbose, when set, receives every line.
 //
-// record is called with the process ID as soon as there is one. Starting takes a
-// while, and if we are killed meanwhile "restore" has to find the engine.
+// record is called with the process ID as soon as there is one. Only once it has
+// returned does the engine get its config: without that it does nothing, so there
+// is never a working engine that "restore" cannot find.
 func Start(ctx context.Context, bin string, config []byte, record func(pid int) error, verbose func(string)) (*Process, error) {
 	p := &Process{cmd: exec.Command(bin, "run", "-c", "stdin"), done: make(chan struct{})}
-	p.cmd.Stdin = bytes.NewReader(config)
+	stdin, err := p.cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
 	proc.Isolate(p.cmd)
 	pr, pw := io.Pipe()
 	p.cmd.Stdout, p.cmd.Stderr = pw, pw
@@ -99,6 +103,10 @@ func Start(ctx context.Context, bin string, config []byte, record func(pid int) 
 		p.Stop()
 		return nil, err
 	}
+	go func() {
+		_, _ = stdin.Write(config) // fails only if the engine is gone, and that is noticed below
+		stdin.Close()
+	}()
 
 	timer := time.NewTimer(startTimeout)
 	defer timer.Stop()

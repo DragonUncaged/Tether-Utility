@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -23,7 +23,9 @@ func TestMain(m *testing.M) {
 	if behaviour == "" {
 		os.Exit(m.Run())
 	}
+	progress("running")
 	cfg, _ := io.ReadAll(os.Stdin)
+	progress("config:" + string(cfg))
 	for _, a := range os.Args {
 		if strings.Contains(a, string(cfg)) {
 			fmt.Println("FATAL the config is in the arguments")
@@ -47,12 +49,21 @@ func TestMain(m *testing.M) {
 		fmt.Println("INFO sing-box started (0.00s)")
 		time.Sleep(time.Minute)
 	case "hangs":
-		time.Sleep(time.Minute)
+		<-sig
 	default:
 		fmt.Println("INFO sing-box started (0.00s)")
 		<-sig
 	}
 	os.Exit(0)
+}
+
+// progress lets a test see how far the fake engine has come.
+func progress(what string) {
+	if path := os.Getenv("FAKE_ENGINE_PROGRESS"); path != "" {
+		if err := os.WriteFile(path, []byte(what), 0o600); err != nil {
+			panic(err)
+		}
+	}
 }
 
 func start(t *testing.T, ctx context.Context, behaviour string) (*Process, error) {
@@ -127,33 +138,56 @@ func TestCancelDuringStart(t *testing.T) {
 	}
 }
 
-// A kill during a slow start must leave a record that "restore" can use.
-func TestRecordComesBeforeStarted(t *testing.T) {
+// A kill during a slow start must leave a record that "restore" can use. So the
+// engine may not get its config, and with it the power to change anything, before
+// the record is written.
+func TestRecordComesBeforeConfig(t *testing.T) {
+	const config = "secret-config"
+	file := filepath.Join(t.TempDir(), "progress")
 	t.Setenv("FAKE_ENGINE", "hangs")
+	t.Setenv("FAKE_ENGINE_PROGRESS", file)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	recorded := 0
-	_, err = Start(ctx, self, nil, func(pid int) error { recorded = pid; cancel(); return nil }, nil)
-	if !errors.Is(err, context.Canceled) || recorded == 0 {
-		t.Errorf("err = %v, recorded process %d", err, recorded)
+	reached := func(what string) {
+		t.Helper()
+		for range 500 {
+			if b, _ := os.ReadFile(file); string(b) == what {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("the engine never came to %q", what)
 	}
-	full := errors.New("disk full")
 	pid := 0
-	_, err = Start(context.Background(), self, nil, func(p int) error { pid = p; return full }, nil)
+	record := func(p int) error {
+		pid = p
+		reached("running")
+		time.Sleep(200 * time.Millisecond) // it would read the config now if it had it
+		if b, _ := os.ReadFile(file); string(b) != "running" {
+			t.Errorf("the engine has its config before the record is written")
+		}
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		reached("config:" + config) // now it is starting, slowly
+		cancel()
+	}()
+	_, err = Start(ctx, self, []byte(config), record, nil)
+	if !errors.Is(err, context.Canceled) || pid == 0 || proc.Alive(pid) {
+		t.Errorf("err = %v, process %d alive: %v", err, pid, proc.Alive(pid))
+	}
+
+	full := errors.New("disk full")
+	_, err = Start(context.Background(), self, []byte(config), func(p int) error { return errors.Join(record(p), full) }, nil)
 	if !errors.Is(err, full) || proc.Alive(pid) {
 		t.Errorf("err = %v, engine alive: %v", err, proc.Alive(pid))
 	}
-}
-
-func engineVersion(t *testing.T, bin string) string {
-	t.Helper()
-	out, err := exec.Command(bin, "version").Output()
-	if err != nil {
-		t.Fatal(err)
+	if b, _ := os.ReadFile(file); string(b) != "running" {
+		t.Error("the engine got its config although there is no record of it")
 	}
-	return string(out)
 }

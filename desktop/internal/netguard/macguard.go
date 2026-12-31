@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -22,11 +23,12 @@ func (g *macGuard) Snapshot(ifaces []string) (State, error) {
 	}
 	services := parseServiceOrder(out)
 	for _, dev := range ifaces {
-		svc, ok := services[dev]
-		if !ok {
+		// The first enabled service of a device is the one in use.
+		i := slices.IndexFunc(services, func(s service) bool { return s.device == dev && s.enabled })
+		if i < 0 {
 			continue // loopback or another tunnel: no settings of its own
 		}
-		l, err := g.read(dev, svc)
+		l, err := g.read(dev, services[i].name)
 		if err != nil {
 			return State{}, err
 		}
@@ -91,22 +93,43 @@ func (g *macGuard) Apply(st State, dns string) error {
 }
 
 func (g *macGuard) Restore(st State) error {
+	out, err := g.run(networksetup, "-listnetworkserviceorder")
+	if err != nil {
+		return err
+	}
+	services := parseServiceOrder(out)
 	var errs []error
 	for _, l := range st.Links {
-		err := g.write(l)
-		if err != nil {
-			// The service may have a new name by now. Its device still has the old one.
-			if out, lerr := g.run(networksetup, "-listnetworkserviceorder"); lerr == nil {
-				if svc := parseServiceOrder(out)[l.Name]; svc != "" && svc != l.Service {
-					l.Service = svc
-					err = g.write(l)
-				}
-			}
+		name, err := currentService(services, l)
+		if err == nil {
+			l.Service = name
+			err = g.write(l)
 		}
 		errs = append(errs, err)
 	}
 	g.flush()
 	return errors.Join(errs...)
+}
+
+// currentService finds what the saved service is called now. The device tells
+// which adapter it is: after a rename another one may have the saved name.
+func currentService(services []service, l Link) (string, error) {
+	var enabled []string
+	for _, s := range services {
+		if s.device != l.Name {
+			continue
+		}
+		if s.name == l.Service {
+			return s.name, nil
+		}
+		if s.enabled {
+			enabled = append(enabled, s.name)
+		}
+	}
+	if len(enabled) != 1 {
+		return "", fmt.Errorf("netguard: cannot tell which network service of %s was %q, so nothing was changed there. Give it that name again in System Settings and run restore again", l.Name, l.Service)
+	}
+	return enabled[0], nil
 }
 
 // write sets one service and reads it back.
@@ -150,25 +173,28 @@ func (g *macGuard) flush() {
 	_, _ = g.run("/usr/bin/killall", "-HUP", "mDNSResponder")
 }
 
-// parseServiceOrder maps devices to services from
-// `networksetup -listnetworkserviceorder`. The first service of a device wins.
-func parseServiceOrder(out string) map[string]string {
-	m := map[string]string{}
-	name := ""
+type service struct {
+	name, device string
+	enabled      bool
+}
+
+// parseServiceOrder reads `networksetup -listnetworkserviceorder`.
+func parseServiceOrder(out string) []service {
+	var all []service
+	var s service
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
 		if i := strings.LastIndex(line, "Device: "); strings.HasPrefix(line, "(Hardware Port:") && i >= 0 {
-			dev := strings.TrimSuffix(line[i+len("Device: "):], ")")
-			if _, dup := m[dev]; dev != "" && name != "" && !dup {
-				m[dev] = name
+			s.device = strings.TrimSuffix(line[i+len("Device: "):], ")")
+			if s.device != "" && s.name != "" {
+				all = append(all, s)
 			}
-			name = ""
+			s = service{}
 		} else if strings.HasPrefix(line, "(") {
-			num, rest, ok := strings.Cut(line, ") ")
-			if ok && num != "(*" { // an asterisk marks a disabled service
-				name = rest
+			if num, name, ok := strings.Cut(line, ") "); ok {
+				s = service{name: name, enabled: num != "(*"} // an asterisk marks a disabled one
 			}
 		}
 	}
-	return m
+	return all
 }

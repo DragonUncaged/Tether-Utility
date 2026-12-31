@@ -6,6 +6,7 @@ package proc
 import (
 	"errors"
 	"os"
+	"path/filepath"
 )
 
 // ErrLocked means another process holds the lock.
@@ -25,6 +26,21 @@ func TryLock(path string) (*Lock, error) {
 		return nil, err
 	}
 	return &Lock{f}, nil
+}
+
+// existing returns the nearest folder at or above dir that exists, as it is
+// written and with links resolved.
+func existing(dir string) (at, real string, err error) {
+	if at, err = filepath.Abs(dir); err != nil {
+		return "", "", err
+	}
+	for {
+		real, err = filepath.EvalSymlinks(at)
+		if !errors.Is(err, os.ErrNotExist) || at == filepath.Dir(at) {
+			return at, real, err
+		}
+		at = filepath.Dir(at)
+	}
 }
 
 // Unlock releases the lock.
