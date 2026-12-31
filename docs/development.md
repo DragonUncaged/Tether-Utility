@@ -11,9 +11,9 @@ To build the app and the command, see [Build it yourself](build.md).
 | `scripts/test-tunnel-linux.sh` | Whole-computer mode, in disposable Linux containers. |
 | `scripts/test-android-emulator.sh` | One phone connected to another, on two emulators. |
 
-The first needs Go and Python 3. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
-are there: without `pwsh`, the tests of the Windows network code and of Ctrl-C in
-`tether.ps1` are skipped. With the Android SDK, `android` also needs Python 3 and the rest of
+The first needs Go and Python 3, and on Linux a C compiler. ShellCheck, the Android SDK and
+PowerShell 7 (`pwsh`) are used if they are there: without `pwsh`, the tests of the Windows
+network code and of Ctrl-C in `tether.ps1` are skipped. With the Android SDK, `android` also needs
 what [the app's build](build.md#without-android-studio) needs, the NDK included. `ios` needs
 a Mac with Xcode or its Command Line Tools and tests the package, not the app. The second
 script needs docker, podman or Apple's `container` as well. The third needs the Android SDK
@@ -106,7 +106,7 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, a normal user typing the admin password in a terminal, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input. As it is in the download, without the source and in a folder with a space in its name, with PowerShell 7 **on Linux**: `status`, `help`, and the message when the program is missing | pass |
 | The downloads | the README's commands, up to `connect`, with the packages from `scripts/package.sh` on this computer in place of the release: on this Mac, and in clean Debian 13 and Ubuntu 24.04 containers on ARM64. Without Go, in a folder with a space in its name, and in one that cannot be written to | pass |
-| Installing Git and Go | the README's commands for Linux, and then the build and `go test ./...`, in the same two containers. For the Mac only that Apple has notarized Go's installer; it was not run. The commands for Windows come from the websites of Git and winget | pass on Linux |
+| Installing Git and Go | the README's commands for Linux, and then the build and `go test ./...`, in the same two containers, before these commands also installed a C compiler and Python. For the Mac only that Apple has notarized Go's installer; it was not run. The commands for Windows come from the websites of Git and winget | pass on Linux |
 | A real phone | see below | works |
 
 **Packets around the VPN.** In the emulator tests of the connecting phone, a recorder lists
