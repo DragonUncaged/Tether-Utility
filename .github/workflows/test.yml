@@ -168,13 +168,18 @@ jobs:
             jq -r '[.devices | to_entries | sort_by(.key)[] | select(.key | test("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last.udid')
           echo "SIMULATOR=$id" >>"$GITHUB_ENV"
           xcrun simctl boot "$id"
-      - name: Build the app and the extension, and test in the simulator
+      - name: Test the package in the simulator
+        if: ${{ !cancelled() }}
+        working-directory: ios/TetherKit
+        run: |
+          xcodebuild test -scheme TetherKit-Package -destination "id=$SIMULATOR" \
+            -derivedDataPath ../build/package -resultBundlePath ../build/tests.xcresult
+      - name: Build the app and the extension for the simulator
         if: ${{ !cancelled() }}
         working-directory: ios
         run: |
-          xcodebuild test -project TetherUtility.xcodeproj -scheme TetherUtility \
-            -destination "id=$SIMULATOR" -derivedDataPath build/simulator \
-            -resultBundlePath build/tests.xcresult CODE_SIGNING_ALLOWED=NO
+          xcodebuild build -project TetherUtility.xcodeproj -scheme TetherUtility \
+            -destination "id=$SIMULATOR" -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO
       - name: Build for a real iPhone, unsigned
         if: ${{ !cancelled() }}
         working-directory: ios
@@ -189,12 +194,19 @@ jobs:
           test -d "$app/PlugIns/TetherTunnel.appex"
           xcrun simctl bootstatus "$SIMULATOR"
           xcrun simctl install "$SIMULATOR" "$app"
-          for tab in connect share; do
-            xcrun simctl launch --terminate-running-process "$SIMULATOR" com.dragonuncaged.tetherutility -tab $tab
-            sleep 8
-            xcrun simctl spawn "$SIMULATOR" launchctl list | grep com.dragonuncaged.tetherutility
-            xcrun simctl io "$SIMULATOR" screenshot "build/$tab.png"
-          done
+          pictures() { # NAME
+            for tab in connect share; do
+              xcrun simctl launch --terminate-running-process "$SIMULATOR" com.dragonuncaged.tetherutility -tab $tab
+              sleep 8
+              xcrun simctl spawn "$SIMULATOR" launchctl list | grep com.dragonuncaged.tetherutility
+              xcrun simctl io "$SIMULATOR" screenshot "build/$tab-$1.png"
+            done
+          }
+          pictures light
+          xcrun simctl ui "$SIMULATOR" appearance dark
+          pictures dark
+          xcrun simctl ui "$SIMULATOR" content_size accessibility-extra-large
+          pictures large-text
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -25,7 +25,8 @@ if let engine = ProcessInfo.processInfo.environment["TETHER_ENGINE"] {
     package.targets.append(.testTarget(
         name: "EngineTests",
         dependencies: ["TetherKit"],
-        swiftSettings: [.unsafeFlags(["-I", "\(Context.packageDirectory)/../engine/include"])],
+        // One argument, not two: SwiftPM copies those that start with "-I" and no others.
+        swiftSettings: [.unsafeFlags(["-I\(Context.packageDirectory)/../engine/include"])],
         linkerSettings: [.unsafeFlags(["-L", engine, "-lhev-socks5-tunnel"])]
     ))
 }
