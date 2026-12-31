@@ -34,14 +34,16 @@ import com.dragonuncaged.tetherutility.pairing.PairingPayload
 
 enum class Screen { SHARE, CONNECT, SCAN, LICENCES }
 
+/** The big button at the bottom: its text, whether it ends something, and what it does. */
+class Action(val text: Int, val ends: Boolean = false, val enabled: Boolean = true, val onClick: () -> Unit)
+
 /** The frame around the two tabs, with the one big button at the bottom. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TabsFrame(
     screen: Screen,
     onScreen: (Screen) -> Unit,
-    /** The big button: its text, whether it ends something, and what it does. */
-    action: Triple<Int, Boolean, () -> Unit>,
+    action: Action,
     content: @Composable () -> Unit,
 ) = Scaffold(
     Modifier.imePadding(),
@@ -59,14 +61,14 @@ fun TabsFrame(
     },
     bottomBar = {
         Surface(tonalElevation = 2.dp) {
-            val (text, ends, onClick) = action
-            val colors = if (ends) {
+            val colors = if (action.ends) {
                 ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)
             } else {
                 ButtonDefaults.buttonColors()
             }
-            Button(onClick, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), colors = colors) {
-                Text(stringResource(text))
+            val button = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)
+            Button(action.onClick, button, action.enabled, colors = colors) {
+                Text(stringResource(action.text))
             }
         }
     },

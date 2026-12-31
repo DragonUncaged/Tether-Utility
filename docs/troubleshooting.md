@@ -7,15 +7,21 @@ different computers have different keys. Uninstall the old one first.
 Android 13, Location must be on. If the phone does not let apps do it, use its own
 hotspot with the second option.
 
-**"The phone does not answer."** Is sharing still on? Is the computer on the phone's
-Wi-Fi? Does the address match the screen? If the app shows another port than 1080, add
-`--port`. `./tether.sh probe --host ADDRESS` checks only this and sends no password.
+**"No sharing phone found."** or **"The phone does not answer."** Is sharing still on? Is
+the computer on the phone's Wi-Fi? Some shared Wi-Fi networks keep devices apart; use the
+phone's hotspot there. If a cable or another network is connected too, give the address
+that the app shows with `--host`, and `--port` if it is not 1080. `./tether.sh probe --host ADDRESS` checks only this and sends no password.
 
-**"The other phone wants a different login."** One side has a username and password and
-the other has none. Scan the code again, or type exactly what the sharing phone shows.
+**"The other phone wants a username and password"** or **"does not ask for" them "any
+more"** (in the app). Somebody changed **Require a password** on the sharing phone. Scan
+its code again, or type what it shows.
 
-**"The phone refused the username or password"**, or `status` says the phone has a new
-password. Sharing was started again since. Take both from the app and connect again.
+**"The phone refused the username or password"**, or `status` says that the login is new,
+wanted or no longer taken. Somebody changed **Require a password** in the app. Connect
+again, with what the app shows while it is sharing.
+
+**"The phone is now on another network"** (in the app). Sharing without a password does not
+move to another network by itself. Look which one the phone is on and start again.
 
 **The connecting phone does not join the Wi-Fi.** Android shows a window with the name
 of the Wi-Fi; choose it there. Before Android 10, or if that fails, join it in Android's
@@ -26,8 +32,8 @@ internet, stay connected. That is normal here.
 not ask, another VPN app is set to "Always-on" in Android's VPN settings. Turn that off.
 
 **A connected phone says "No internet".** The sharing phone is out of reach or has
-stopped sharing. It continues by itself when the phone is back. If sharing was started
-again, there is a new password: tap **Disconnect** and scan the new code.
+stopped sharing. It continues by itself when the phone is back. If the app's own hotspot
+was started again, it has a new name and password: tap **Disconnect** and scan the new code.
 
 **Connected, but every site is refused.** The sharing phone may have a limit on devices.
 Disconnect another one and wait 30 seconds.

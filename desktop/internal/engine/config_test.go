@@ -83,6 +83,18 @@ func TestLocalConfigListensOnLoopbackOnly(t *testing.T) {
 	}
 }
 
+// The engine offers only a login when it has one, which a phone without one refuses.
+func TestNoLogin(t *testing.T) {
+	for _, mode := range []Mode{ModeTunnel, ModeLocal} {
+		o := options(mode, "linux")
+		o.Auth = socks5.Auth{}
+		phone := first(build(t, o), "outbounds")
+		if _, user := phone["username"]; user || phone["password"] != nil {
+			t.Errorf("%s: %v", mode, phone)
+		}
+	}
+}
+
 func TestBuildRejects(t *testing.T) {
 	for name, change := range map[string]func(*Options){
 		"host name":            func(o *Options) { o.Host = "example.com" },

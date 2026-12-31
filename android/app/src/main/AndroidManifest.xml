@@ -72,7 +72,7 @@
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
-            <!-- Android cannot connect by itself, because every session has a new password.
+            <!-- Android cannot connect by itself, because the app does not keep the pairing.
                  But this is what allows "Block connections without VPN". -->
             <meta-data
                 android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"

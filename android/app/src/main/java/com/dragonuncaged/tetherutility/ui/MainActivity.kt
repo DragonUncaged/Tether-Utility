@@ -34,6 +34,7 @@ import com.dragonuncaged.tetherutility.connect.ConnectService
 import com.dragonuncaged.tetherutility.connect.ConnectState
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.share.LimitsForm
+import com.dragonuncaged.tetherutility.share.LoginSetting
 import com.dragonuncaged.tetherutility.share.Method
 import com.dragonuncaged.tetherutility.share.ShareError
 import com.dragonuncaged.tetherutility.share.ShareLimits
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
     /** What to go on with once the user has answered Android's questions. */
     private var pendingMethod = Method.HOTSPOT
     private var pendingPairing: PairingPayload? = null
+    private var login by mutableStateOf(LoginSetting())
 
     private var showScanner: () -> Unit = {}
 
@@ -72,6 +74,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         pendingMethod = Method.entries[savedInstanceState?.getInt(PENDING_METHOD) ?: 0]
         pendingPairing = savedInstanceState?.getString(PENDING_PAIRING)?.let(PairingPayload::parse)
+        login = ShareService.loginStore(this).load()
         enableEdgeToEdge()
         setContent { AppTheme { App() } }
     }
@@ -112,19 +115,19 @@ class MainActivity : ComponentActivity() {
         var gigabytes by rememberSaveable { mutableStateOf(settings.getString(GIGABYTES, null).orEmpty()) }
         val limits = LimitsForm(devices, gigabytes)
         val action = if (state is ShareState.Stopped) {
-            Triple(R.string.start, false) {
-                // Wrong limits show as such in their fields.
-                if (limits.limits() != null) {
-                    settings.edit { putString(DEVICES, devices).putString(GIGABYTES, gigabytes) }
-                    share(method)
-                }
+            Action(R.string.start, enabled = login.isUsable && limits.limits() != null) {
+                settings.edit { putString(DEVICES, devices).putString(GIGABYTES, gigabytes) }
+                share(method)
             }
         } else {
-            Triple(R.string.stop, true) { ShareService.stop(this) }
+            Action(R.string.stop, ends = true) { ShareService.stop(this) }
         }
         TabsFrame(Screen.SHARE, onScreen, action) {
             ShareContent(
                 state, method, { method = it },
+                login,
+                // The service reads the file, so show only what is in there.
+                { if (ShareService.loginStore(this).save(it)) login = it },
                 limits, { devices = it.devices; gigabytes = it.gigabytes },
                 ::copy, ::openSettings,
             )
@@ -141,13 +144,13 @@ class MainActivity : ComponentActivity() {
         var showProblems by rememberSaveable { mutableStateOf(false) }
         var pasteFailed by rememberSaveable { mutableStateOf(false) }
         val action = if (state is ConnectState.Stopped) {
-            Triple(R.string.connect, false) {
+            Action(R.string.connect) {
                 val pairing = form.pairing()
                 showProblems = pairing == null
                 if (pairing != null) connect(pairing)
             }
         } else {
-            Triple(R.string.disconnect, true) { ConnectService.stop(this) }
+            Action(R.string.disconnect, ends = true) { ConnectService.stop(this) }
         }
         val actions = ConnectActions(
             scan = {

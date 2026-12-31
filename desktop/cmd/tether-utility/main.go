@@ -70,9 +70,10 @@ connect options
   --mode tunnel    The whole computer (default). Needs admin rights.
   --mode local     Only apps that you point at a proxy port on this computer.
                    Needs no admin rights and changes no settings.
-  --host ADDRESS   The address shown in the app.
-  --port PORT      The port shown in the app (default 1080).
-  --user NAME      The username shown in the app.
+  --host ADDRESS   The address shown in the app. Without it, connect looks for the
+                   phone.
+  --port PORT      The port shown in the app, if it is not 1080.
+  --user NAME      The username shown in the app, if it requires a password.
   --qr             Read the pairing text from the app instead of the above.
   --local-port N   The port for --mode local (default 2080).
   --verbose        Show the engine's log. It names the sites you visit.
@@ -80,14 +81,14 @@ connect options
 restore option
   --forget NAME    Leave out a network adapter that is gone for good.
 
-You are asked for whatever is missing. The password and the pairing text are
+You are asked for a login only if the phone wants one. The password and the pairing text are
 never accepted as arguments, because other users can see those. For scripts, put
 them in %sPASSWORD or %sQR, or send them on standard input.
 
 Tools for troubleshooting
   scan [--port N]                Look for a sharing phone on this network.
   probe --host ADDRESS [--port]  Check that a phone answers. Sends no password.
-  config [connect options]       Print the engine configuration, password hidden.
+  config --host ADDRESS ...      Print the engine configuration, password hidden.
   qr                             Check a pairing text read from standard input.
 `, brand.Name, brand.EnvPrefix, brand.EnvPrefix)
 }

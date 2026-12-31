@@ -21,8 +21,8 @@ class ProxyCheckTest {
     @After
     fun tearDown() = cleanup.forEach { it() }
 
-    private fun phone(limits: Limits = Limits()): Int {
-        val server = Socks5Server(loopback, Credentials("user", "pass"), { true }, limits = limits)
+    private fun phone(limits: Limits = Limits(), login: Credentials? = Credentials("user", "pass")): Int {
+        val server = Socks5Server(loopback, login, { true }, limits = limits)
         server.start(0)
         cleanup.addFirst(server::stop)
         return server.port
@@ -36,8 +36,8 @@ class ProxyCheckTest {
         return listener.localPort
     }
 
-    private fun check(port: Int, user: String = "user", pass: String = "pass", timeout: Int = 5_000) =
-        checkProxy(Socket(), InetSocketAddress(loopback, port), Auth(user, pass), timeout)
+    private fun check(port: Int, auth: Auth? = Auth("user", "pass"), timeout: Int = 5_000) =
+        checkProxy(Socket(), InetSocketAddress(loopback, port), auth, timeout)
 
     @Test
     fun `is happy with a sharing phone`() {
@@ -47,8 +47,8 @@ class ProxyCheckTest {
 
     @Test
     fun `tells a wrong password from a wrong place`() {
-        assertEquals(ConnectError.WRONG_PASSWORD, check(phone(), pass = "old"))
-        assertEquals(ConnectError.WRONG_PASSWORD, check(phone(), user = "ß".repeat(127)))
+        assertEquals(ConnectError.WRONG_PASSWORD, check(phone(), Auth("user", "old")))
+        assertEquals(ConnectError.WRONG_PASSWORD, check(phone(), Auth("ß".repeat(127), "pass")))
         val closed = ServerSocket(0, 1, loopback).use { it.localPort }
         assertEquals(ConnectError.NO_ANSWER, check(closed))
     }
@@ -69,20 +69,11 @@ class ProxyCheckTest {
     }
 
     @Test
-    fun `connects without a login only if the phone has none`() {
-        val open = stranger {
-            it.getInputStream().read(ByteArray(3))
-            it.getOutputStream().write(byteArrayOf(5, 0))
-            it.getInputStream().read(ByteArray(10))
-            it.getOutputStream().write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 4, 56))
-        }
-        assertEquals(null, checkProxy(Socket(), InetSocketAddress(loopback, open), null, 5_000))
-        assertEquals(ConnectError.OTHER_LOGIN, checkProxy(Socket(), InetSocketAddress(loopback, phone()), null, 5_000))
-        val refuses = stranger {
-            it.getInputStream().read(ByteArray(3))
-            it.getOutputStream().write(byteArrayOf(5, -1))
-        }
-        assertEquals(ConnectError.OTHER_LOGIN, check(refuses))
+    fun `needs a login exactly if the phone does`() {
+        val open = phone(login = null)
+        assertEquals(null, check(open, null))
+        assertEquals(ConnectError.LOGIN_WANTED, check(phone(), null))
+        assertEquals(ConnectError.LOGIN_NOT_WANTED, check(open))
     }
 
     @Test

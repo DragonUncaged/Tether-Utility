@@ -1,6 +1,6 @@
 // Package socks5test is a stand-in for the sharing phone, used by the unit
 // tests and by cmd/testphone in the end-to-end scripts. It follows the same
-// contract as the Android app (username/password required, CONNECT, UDP
+// contract as the Android app (with or without a login, CONNECT, UDP
 // ASSOCIATE) but has none of the app's target restrictions, so tests can reach
 // servers on private addresses. It is never part of what users run.
 package socks5test
@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -25,7 +26,7 @@ const (
 const (
 	ModeOK      = "ok"      // username/password, CONNECT and UDP ASSOCIATE
 	ModeRefuse  = "refuse"  // username/password, then REP=0x02 to every request
-	ModeOpen    = "open"    // like ok, but without any password
+	ModeOpen    = "open"    // like ok, but needs no login, and takes none
 	ModeNoAuth  = "noauth"  // answers 05 FF (no acceptable method)
 	ModeSilent  = "silent"  // reads the greeting and never answers
 	ModeGarbage = "garbage" // answers with an HTTP error line
@@ -166,6 +167,10 @@ func (s *Server) handle(c *net.TCPConn) {
 		c.Write([]byte{5, 0xFF})
 		return
 	case ModeOpen:
+		if !slices.Contains(methods, 0) {
+			c.Write([]byte{5, 0xFF})
+			return
+		}
 		c.Write([]byte{5, 0})
 	default:
 		if !s.login(c, methods) {

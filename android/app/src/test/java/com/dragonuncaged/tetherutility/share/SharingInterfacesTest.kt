@@ -61,6 +61,24 @@ class SharingInterfacesTest {
     }
 
     @Test
+    fun `notices when the network is gone or another one`() {
+        val own = findExisting(listOf(mobile, hotspot))!!
+        for (open in listOf(true, false)) {
+            assertNull(endOf(own, listOf(mobile, hotspot, homeWifi), open))
+            assertEquals(ShareError.NETWORK_LOST, endOf(own, listOf(mobile, homeWifi), open))
+        }
+        // The hotspot goes off, and the phone joins a Wi-Fi where it gets the same address.
+        val joined = hotspot.copy(role = Role.JOINED, network = 101)
+        assertEquals(ShareError.NETWORK_CHANGED, endOf(own, listOf(mobile, joined), open = true))
+        assertNull(endOf(own, listOf(mobile, joined), open = false))
+        // The phone moves from one joined Wi-Fi to another.
+        val first = findExisting(listOf(mobile, homeWifi.copy(network = 102)))!!
+        assertNull(endOf(first, listOf(homeWifi.copy(network = 102)), open = true))
+        assertEquals(ShareError.NETWORK_CHANGED, endOf(first, listOf(homeWifi.copy(network = 103)), open = true))
+        assertNull(endOf(first, listOf(homeWifi.copy(network = 103)), open = false))
+    }
+
+    @Test
     fun `needs a private IPv4 address`() {
         assertNull(findExisting(listOf(net("ap0", Role.UNCLAIMED, "fe80::1/64", "203.0.113.5/24"))))
     }

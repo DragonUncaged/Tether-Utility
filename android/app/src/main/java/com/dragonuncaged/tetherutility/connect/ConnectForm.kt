@@ -14,8 +14,8 @@ data class ConnectForm(
 ) {
     enum class Field { HOST, PORT, USER, PASS }
 
-    /** Some phones share without a login. Then they show no username and no password. */
-    private val hasLogin get() = user.isNotBlank() || pass.isNotEmpty()
+    /** By default phones share without a login. */
+    val hasLogin get() = user.isNotBlank() || pass.isNotEmpty()
 
     private val portNumber get() = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
 

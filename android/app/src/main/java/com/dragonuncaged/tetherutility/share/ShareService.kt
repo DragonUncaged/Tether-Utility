@@ -20,13 +20,13 @@ import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.connect.ConnectService
 import com.dragonuncaged.tetherutility.connect.ConnectState
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
-import com.dragonuncaged.tetherutility.proxy.Credentials
 import com.dragonuncaged.tetherutility.proxy.InternetOnly
 import com.dragonuncaged.tetherutility.proxy.Limits
 import com.dragonuncaged.tetherutility.proxy.Reserved
 import com.dragonuncaged.tetherutility.proxy.Socks5Server
 import com.dragonuncaged.tetherutility.proxy.Subnet
 import com.dragonuncaged.tetherutility.ui.MainActivity
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,8 +69,7 @@ class ShareService : LifecycleService() {
             }
             else -> finish(null)
         }
-        // After a crash the credentials would be different anyway, so do not come
-        // back on our own.
+        // After a crash, leave it to the user to share again.
         return START_NOT_STICKY
     }
 
@@ -126,7 +125,9 @@ class ShareService : LifecycleService() {
         }
         if (point == null) return finish(notFound)
 
-        val credentials = Credentials.generate()
+        val login = loginStore(this).load()
+        if (!login.isUsable) return finish(ShareError.LOGIN)
+        val credentials = login.credentials()
         val proxy = Socks5Server(
             point.subnet.address,
             credentials,
@@ -160,22 +161,24 @@ class ShareService : LifecycleService() {
             socks = PairingPayload.Socks(
                 point.subnet.address.hostAddress.orEmpty(),
                 proxy.port,
-                PairingPayload.Auth(credentials.user, credentials.pass),
+                credentials?.let { PairingPayload.Auth(it.user, it.pass) },
             ),
             quota = limits.devices?.let(PairingPayload::Quota),
         )
         var shownDevices = -1
         while (true) {
             val stats = proxy.stats()
-            mutableState.value = ShareState.Sharing(pairing, limits, stats)
+            mutableState.value = ShareState.Sharing(pairing, point.role == Role.JOINED, limits, stats)
             if (stats.devices != shownDevices) {
                 shownDevices = stats.devices
                 showNotification(resources.getQuantityString(R.plurals.notification_devices, shownDevices, shownDevices))
             }
             delay(1000)
             val now = withContext(Dispatchers.IO) { currentInterfaces(connectivity) }
-            if (now.none { it.name == point.interfaceName && point.subnet in it.subnets }) {
-                return finish(if (wifi != null) ShareError.HOTSPOT_STOPPED else ShareError.NETWORK_LOST)
+            when (val end = endOf(point, now, open = credentials == null)) {
+                null -> {}
+                ShareError.NETWORK_LOST -> return finish(if (wifi != null) ShareError.HOTSPOT_STOPPED else end)
+                else -> return finish(end)
             }
             if (proxy.isUsedUp) return finish(ShareError.DATA_LIMIT)
             if (!proxy.isRunning) return finish(ShareError.PROXY)
@@ -267,6 +270,8 @@ class ShareService : LifecycleService() {
 
         private val mutableState = MutableStateFlow<ShareState>(ShareState.Stopped())
         val state: StateFlow<ShareState> = mutableState.asStateFlow()
+
+        fun loginStore(context: Context) = LoginStore(File(context.noBackupFilesDir, "login.json"))
 
         fun start(context: Context, method: Method, limits: ShareLimits) = ContextCompat.startForegroundService(
             context,

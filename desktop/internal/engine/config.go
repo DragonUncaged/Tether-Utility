@@ -36,7 +36,7 @@ const (
 type Options struct {
 	Host      string      // the phone's address, an IP literal
 	Port      int         // the phone's SOCKS5 port
-	Auth      socks5.Auth // the session's username and password
+	Auth      socks5.Auth // empty when the phone wants no login
 	Mode      Mode
 	Platform  string // GOOS value; only "windows" and "darwin" differ from the default
 	LocalPort int    // listening port, required for ModeLocal
@@ -48,7 +48,7 @@ type Options struct {
 
 type object = map[string]any
 
-// Build renders the sing-box config. The result contains the proxy password:
+// Build renders the sing-box config. The result may contain the proxy password:
 // pass it to the engine on stdin and do not write it to disk or to a log.
 func Build(o Options) ([]byte, error) {
 	host, err := netip.ParseAddr(o.Host)
@@ -66,7 +66,9 @@ func Build(o Options) ([]byte, error) {
 	phone := object{
 		"type": "socks", "tag": "phone", "version": "5",
 		"server": host.String(), "server_port": o.Port,
-		"username": o.Auth.User, "password": o.Auth.Pass,
+	}
+	if o.Auth != (socks5.Auth{}) {
+		phone["username"], phone["password"] = o.Auth.User, o.Auth.Pass
 	}
 	cfg := object{"log": object{"level": "info", "timestamp": false}}
 

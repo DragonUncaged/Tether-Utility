@@ -3,7 +3,7 @@ package com.dragonuncaged.tetherutility.proxy
 import java.security.MessageDigest
 import java.security.SecureRandom
 
-/** The proxy's username and password (RFC 1929), made anew for every sharing session. */
+/** The proxy's username and password (RFC 1929). */
 class Credentials(val user: String, val pass: String) {
 
     /** Takes the same time wherever the first difference is. */

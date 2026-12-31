@@ -238,7 +238,7 @@ func cmdStatus(args []string) int {
 }
 
 // report says how a running connection is doing. The engine runs on when the phone
-// is gone, so ask the phone. That needs no password.
+// is gone, so ask the phone. That sends no password.
 func (s session) report(what string) {
 	phone := net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
 	if !s.Ready {
@@ -246,13 +246,27 @@ func (s session) report(what string) {
 		return
 	}
 	switch answer := probe.Probe(context.Background(), s.Host, s.Port, 3*time.Second); {
-	case !answer.OK || !answer.AuthRequired:
+	case !answer.OK:
 		say("No connection: the phone at %s does not answer. Until it does, %s has no internet.", phone, what)
+	case answer.AuthRequired == s.NoLogin:
+		say("No connection: %s. Press Ctrl-C and connect again.", loginChanged(answer.AuthRequired))
 	case s.Refused:
-		say("No connection: the phone at %s has a new password, because sharing was restarted. Press Ctrl-C and connect again.", phone)
+		say("No connection: the phone at %s has a new username or password. Press Ctrl-C and connect again.", phone)
 	default:
 		say("Connected: %s uses the phone at %s, since %s.", what, phone, s.Since.Local().Format("15:04 on 2 Jan"))
 	}
+}
+
+// loginChanged says that the setting in the app is not what it was when connecting.
+func loginChanged(wanted bool) string {
+	if wanted {
+		return "the phone now wants a login"
+	}
+	return "the phone no longer takes a login"
+}
+
+func errNoAnswer(detail string) error {
+	return fmt.Errorf("the phone does not answer. Check that sharing is on, that this computer is on the phone's Wi-Fi, and that the address and port match the app (%s)", detail)
 }
 
 // explain adds what to do about the errors people are likely to meet.
@@ -260,13 +274,13 @@ func explain(err error) string {
 	var ne net.Error
 	switch {
 	case errors.Is(err, socks5.ErrAuthRejected):
-		return "the phone refused the username or password. They change every time sharing starts, so copy them from the app again"
-	case errors.Is(err, socks5.ErrNoAuthOffered):
-		return "something answered at that address, but it is not the sharing app: it does not ask for a password"
+		return "the phone refused the username or password. Use the ones that the app shows while it is sharing"
+	case errors.Is(err, socks5.ErrLoginWanted), errors.Is(err, socks5.ErrNoLoginWanted):
+		return loginChanged(errors.Is(err, socks5.ErrLoginWanted)) + ". Connect again"
 	case errors.Is(err, netguard.ErrPending):
 		return "the last session did not end cleanly and its network settings are not restored yet. Run \"restore\" first"
 	case errors.As(err, &ne) && strings.HasPrefix(err.Error(), "socks5: dial proxy"):
-		return "the phone does not answer. Check that sharing is on, that this computer is on the phone's Wi-Fi, and that the address and port match the app (" + err.Error() + ")"
+		return errNoAnswer(err.Error()).Error()
 	}
 	return err.Error()
 }

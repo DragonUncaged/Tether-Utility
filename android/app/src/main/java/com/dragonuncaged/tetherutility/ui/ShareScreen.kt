@@ -3,6 +3,7 @@ package com.dragonuncaged.tetherutility.ui
 import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,16 +13,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -30,13 +39,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.qrModules
 import com.dragonuncaged.tetherutility.share.LimitsForm
+import com.dragonuncaged.tetherutility.share.LoginSetting
 import com.dragonuncaged.tetherutility.share.Method
 import com.dragonuncaged.tetherutility.share.ShareError
 import com.dragonuncaged.tetherutility.share.ShareState
@@ -47,26 +59,23 @@ fun ShareContent(
     state: ShareState,
     method: Method,
     onMethod: (Method) -> Unit,
+    login: LoginSetting,
+    onLogin: (LoginSetting) -> Unit,
     limits: LimitsForm,
     onLimits: (LimitsForm) -> Unit,
     onCopy: (String) -> Unit,
     onSettings: (ShareError) -> Unit,
 ) = when (state) {
-    is ShareState.Stopped -> Stopped(state, method, onMethod, limits, onLimits, onSettings)
+    is ShareState.Stopped -> {
+        state.error?.let { ErrorCard(it, onSettings) }
+        Stopped(method, onMethod) { Advanced(login, onLogin, limits, onLimits) }
+    }
     is ShareState.Starting -> Starting(state)
     is ShareState.Sharing -> Sharing(state, onCopy)
 }
 
 @Composable
-private fun Stopped(
-    state: ShareState.Stopped,
-    method: Method,
-    onMethod: (Method) -> Unit,
-    limits: LimitsForm,
-    onLimits: (LimitsForm) -> Unit,
-    onSettings: (ShareError) -> Unit,
-) {
-    state.error?.let { ErrorCard(it, onSettings) }
+private fun Stopped(method: Method, onMethod: (Method) -> Unit, advanced: @Composable () -> Unit) {
     Text(stringResource(R.string.intro))
     Section(stringResource(R.string.method_title)) {
         Column(Modifier.selectableGroup(), Arrangement.spacedBy(8.dp)) {
@@ -78,14 +87,7 @@ private fun Stopped(
             }
         }
     }
-    Section(stringResource(R.string.limits_title)) {
-        Limit(R.string.limit_devices, R.string.limit_devices_wrong, limits.devices, limits.devicesAreWrong) {
-            onLimits(limits.copy(devices = it))
-        }
-        Limit(R.string.limit_data, R.string.limit_data_wrong, limits.gigabytes, limits.gigabytesAreWrong) {
-            onLimits(limits.copy(gigabytes = it))
-        }
-    }
+    advanced()
     Note(stringResource(R.string.carrier_note))
 }
 
@@ -120,6 +122,65 @@ private fun Choice(selected: Boolean, title: Int, detail: Int, onSelect: () -> U
 }
 
 @Composable
+private fun Advanced(
+    login: LoginSetting,
+    onLogin: (LoginSetting) -> Unit,
+    limits: LimitsForm,
+    onLimits: (LimitsForm) -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf(login.required || limits != LimitsForm()) }
+    Card(Modifier.fillMaxWidth()) {
+        val label = stringResource(if (open) R.string.collapse else R.string.expand)
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = label) { open = !open }.padding(16.dp),
+            Arrangement.SpaceBetween,
+        ) {
+            Text(stringResource(R.string.advanced), style = MaterialTheme.typography.titleMedium)
+            Text(if (open) "−" else "+", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium)
+        }
+        // What is wrong in here keeps the start button off, so do not hide it.
+        if (!open && login.isUsable && limits.limits() != null) return@Card
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().toggleable(login.required, role = Role.Switch) { onLogin(login.require(it)) },
+                Arrangement.spacedBy(12.dp),
+                Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.require_password))
+                    Note(stringResource(R.string.require_password_detail))
+                }
+                Switch(login.required, onCheckedChange = null)
+            }
+            if (login.required) {
+                LoginField(R.string.username, login.user, KeyboardType.Text) { onLogin(login.copy(user = it)) }
+                LoginField(R.string.password, login.pass, KeyboardType.Password) { onLogin(login.copy(pass = it)) }
+                if (!login.isUsable) Text(stringResource(R.string.login_invalid), color = MaterialTheme.colorScheme.error)
+            }
+            Limit(R.string.limit_devices, R.string.limit_devices_wrong, limits.devices, limits.devicesAreWrong) {
+                onLimits(limits.copy(devices = it))
+            }
+            Limit(R.string.limit_data, R.string.limit_data_wrong, limits.gigabytes, limits.gigabytesAreWrong) {
+                onLimits(limits.copy(gigabytes = it))
+            }
+        }
+    }
+}
+
+/** Shows what is typed, as the sharing screen does: somebody has to copy it. */
+@Composable
+private fun LoginField(label: Int, value: String, type: KeyboardType, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value,
+        onChange,
+        Modifier.fillMaxWidth(),
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type),
+    )
+}
+
+@Composable
 private fun ErrorCard(error: ShareError, onSettings: (ShareError) -> Unit) {
     val message = when (error) {
         ShareError.CONNECTED -> R.string.error_connected
@@ -130,13 +191,15 @@ private fun ErrorCard(error: ShareError, onSettings: (ShareError) -> Unit) {
         ShareError.HOTSPOT_STOPPED -> R.string.error_hotspot_stopped
         ShareError.NO_NETWORK -> R.string.error_no_network
         ShareError.NETWORK_LOST -> R.string.error_network_lost
+        ShareError.NETWORK_CHANGED -> R.string.error_network_changed
+        ShareError.LOGIN -> R.string.login_invalid
         ShareError.PROXY -> R.string.error_proxy
         ShareError.DATA_LIMIT -> R.string.error_data_limit
     }
     val settings = when (error) {
         ShareError.PERMISSION -> R.string.open_app_settings
         ShareError.LOCATION_OFF -> R.string.open_location_settings
-        ShareError.CONNECTED, ShareError.PROXY, ShareError.DATA_LIMIT -> null
+        ShareError.CONNECTED, ShareError.PROXY, ShareError.LOGIN, ShareError.DATA_LIMIT -> null
         else -> R.string.open_wifi_settings
     }
     Problem(stringResource(message)) {
@@ -164,6 +227,8 @@ private fun Sharing(state: ShareState.Sharing, onCopy: (String) -> Unit) {
         Detail(R.string.data_used, of(size(state.stats.bytesUp + state.stats.bytesDown), state.limits.bytes?.let(::size)))
         Note(stringResource(R.string.data_detail, size(state.stats.bytesUp), size(state.stats.bytesDown)))
     }
+    val auth = pairing.socks.auth
+    if (state.joined && auth == null) Text(stringResource(R.string.joined_note), Modifier.fillMaxWidth())
     val wifi = pairing.wifi
     if (wifi != null) {
         Section(stringResource(R.string.step_wifi)) {
@@ -180,14 +245,14 @@ private fun Sharing(state: ShareState.Sharing, onCopy: (String) -> Unit) {
         Note(stringResource(R.string.step_connect_detail))
         Detail(R.string.address, pairing.socks.host)
         Detail(R.string.port, pairing.socks.port.toString())
-        pairing.socks.auth?.let {
-            Detail(R.string.username, it.user)
-            Detail(R.string.password, it.pass)
+        if (auth != null) {
+            Detail(R.string.username, auth.user)
+            Detail(R.string.password, auth.pass)
         }
         OutlinedButton({ onCopy(text) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.copy_pairing)) }
     }
     QrCode(text)
-    Note(stringResource(R.string.qr_note))
+    Note(stringResource(if (wifi != null || auth != null) R.string.qr_note else R.string.qr_note_no_password))
 }
 
 /** Black on white in the dark theme too, because many scanners need that. */

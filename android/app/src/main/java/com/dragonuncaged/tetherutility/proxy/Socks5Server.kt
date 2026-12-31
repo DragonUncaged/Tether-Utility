@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Limits of one [Socks5Server]. Times are in milliseconds. */
 data class Limits(
     val connections: Int = 512,
-    /** Connections that have not logged in yet, so strangers cannot use up [connections]. */
+    /** Connections that have not finished the greeting and login, so that these cannot use up [connections]. */
     val handshakes: Int = 128,
     val handshakeTimeout: Int = 10_000,
     val connectTimeout: Int = 10_000,
@@ -43,15 +43,15 @@ data class ProxyStats(
 )
 
 /**
- * A SOCKS5 server (RFC 1928) that always asks for a username and password
- * (RFC 1929). It supports CONNECT and UDP ASSOCIATE.
+ * A SOCKS5 server (RFC 1928) with CONNECT and UDP ASSOCIATE. It asks for a username
+ * and password (RFC 1929) if it has [credentials], and for nothing if they are null.
  *
  * It listens on [address] only, never on all interfaces. What clients ask for is
  * neither logged nor kept.
  */
 class Socks5Server(
     private val address: InetAddress,
-    private val credentials: Credentials,
+    private val credentials: Credentials?,
     private val targets: TargetPolicy,
     /** Which devices may connect at all. */
     private val peers: (InetAddress) -> Boolean = { true },
@@ -188,11 +188,13 @@ class Socks5Server(
     private fun login(input: DeadlineReader, output: OutputStream): Boolean {
         if (input.byte() != VERSION) return false
         val methods = input.bytes(input.byte())
-        if (methods.none { it.toInt() == AUTH_PASSWORD }) {
+        val method = if (credentials == null) AUTH_NONE else AUTH_PASSWORD
+        if (methods.none { it.toInt() == method }) {
             output.write(byteArrayOf(VERSION.toByte(), AUTH_NOT_ACCEPTABLE.toByte()))
             return false
         }
-        output.write(byteArrayOf(VERSION.toByte(), AUTH_PASSWORD.toByte()))
+        output.write(byteArrayOf(VERSION.toByte(), method.toByte()))
+        if (credentials == null) return true
         if (input.byte() != AUTH_VERSION) return false
         val user = input.bytes(input.byte())
         val pass = input.bytes(input.byte())
@@ -383,6 +385,7 @@ private class DeadlineReader(private val socket: Socket, timeout: Int, private v
 
 internal const val VERSION = 5
 internal const val AUTH_VERSION = 1
+internal const val AUTH_NONE = 0
 internal const val AUTH_PASSWORD = 2
 internal const val AUTH_NOT_ACCEPTABLE = 0xFF
 internal const val CMD_CONNECT = 1

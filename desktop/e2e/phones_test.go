@@ -31,10 +31,43 @@ func TestAndroidPhones(t *testing.T) {
 	}
 
 	var address string
+	// scan reads the code with the camera. Nothing is typed, with a login or without.
+	scan := func(t *testing.T, login bool) {
+		guest.hang(sharer.qrCode())
+		address = sharer.detail("Address")
+		user := sharer.detail("Username")
+		guest.tap("Scan QR code")
+		if guest.waitText(10*time.Second, "While using the app", "Point the camera") != "Point the camera" {
+			guest.tap("While using the app")
+			guest.waitText(10*time.Second, "Point the camera")
+		}
+		guest.walkToPicture()
+		wifi := sharer.wifiName()
+		guest.waitText(40*time.Second, wifi)
+		guest.waitText(5*time.Second, "This phone joins that Wi-Fi")
+		shown := guest.texts()
+		if address == "" || !slices.Contains(shown, address) {
+			t.Errorf("one phone shows %s, the other %q", address, shown)
+		}
+		if (user != "") != login || login != slices.Contains(shown, "Username") || login && !slices.Contains(shown, user) {
+			t.Errorf("login %v, but one phone shows the username %q, the other %q", login, user, shown)
+		}
+	}
+	onAir := func(t *testing.T) {
+		wifi := sharer.wifiName()
+		eventually(t, wifi, time.Minute, func() bool {
+			guest.shell("cmd wifi start-scan; sleep 3")
+			return strings.Contains(guest.shell("cmd wifi list-scan-results"), wifi)
+		})
+	}
+
 	step("one phone shares, with limits", func(t *testing.T) {
 		sharer.shell("pm grant " + appID + " android.permission.NEARBY_WIFI_DEVICES")
 		sharer.open()
+		sharer.screenshot("share-start")
+		sharer.tap("Advanced")
 		sharer.fill("1", "0.01")
+		sharer.screenshot("share-advanced")
 		sharer.tap("Start sharing")
 		if sharer.waitText(50*time.Second, "Sharing is on", "Android could not start the hotspot") != "Sharing is on" {
 			// A new emulator cannot at first. What the app says then has to help.
@@ -49,27 +82,11 @@ func TestAndroidPhones(t *testing.T) {
 	step("the other one scans its code", func(t *testing.T) {
 		guest.open()
 		guest.tab("Connect")
-		guest.hang(sharer.qrCode())
-		guest.tap("Scan QR code")
-		guest.waitText(10*time.Second, "While using the app")
-		guest.tap("While using the app")
-		guest.waitText(10*time.Second, "Point the camera")
-		guest.walkToPicture()
-		guest.waitText(40*time.Second, "This phone joins that Wi-Fi")
+		scan(t, false)
 		guest.screenshot("connect-scanned")
-		address = sharer.detail("Address")
-		if user := sharer.detail("Username"); address == "" || !slices.Contains(guest.texts(), address) || !slices.Contains(guest.texts(), user) {
-			t.Errorf("one phone shows %s and %s, the other %q", address, user, guest.texts())
-		}
 	})
 
-	step("the hotspot is on the air", func(t *testing.T) {
-		wifi := sharer.wifiName()
-		eventually(t, wifi, time.Minute, func() bool {
-			guest.shell("cmd wifi start-scan; sleep 3")
-			return strings.Contains(guest.shell("cmd wifi list-scan-results"), wifi)
-		})
-	})
+	step("the hotspot is on the air", onAir)
 
 	step("without its Wi-Fi there is a way by hand", func(t *testing.T) {
 		guest.tap("Connect")
@@ -138,6 +155,29 @@ func TestAndroidPhones(t *testing.T) {
 		eventually(t, "its own internet", 60*time.Second, func() bool {
 			return strings.HasPrefix(guest.user("http http://example.com/"), "OK")
 		})
+	})
+
+	step("the same with a password", func(t *testing.T) {
+		sharer.shell("am force-stop " + appID)
+		sharer.open()
+		sharer.tap("Require a password") // "Advanced" is open, because there are limits
+		sharer.waitText(5*time.Second, "Username")
+		sharer.screenshot("share-password")
+		sharer.tap("Start sharing")
+		sharer.waitText(50*time.Second, "Sharing is on")
+		scan(t, true)
+		guest.screenshot("connect-scanned-login")
+		onAir(t)
+		guest.tap("Connect")
+		guest.waitJoinDialog()
+		guest.tap("Connect")
+		guest.waitText(40*time.Second, "All apps on this phone")
+		s := guest.sniff()
+		guest.works(t, "http https://example.com/")
+		guest.works(t, "dns tether-login-test.example.com 1.0.0.1")
+		checkFlows(t, s.stop(), address)
+		guest.tap("Disconnect")
+		sharer.tap("Stop sharing")
 	})
 }
 

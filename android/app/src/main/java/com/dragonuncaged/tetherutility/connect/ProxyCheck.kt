@@ -3,6 +3,7 @@ package com.dragonuncaged.tetherutility.connect
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.proxy.ATYP_IPV4
 import com.dragonuncaged.tetherutility.proxy.ATYP_IPV6
+import com.dragonuncaged.tetherutility.proxy.AUTH_NONE
 import com.dragonuncaged.tetherutility.proxy.AUTH_NOT_ACCEPTABLE
 import com.dragonuncaged.tetherutility.proxy.AUTH_PASSWORD
 import com.dragonuncaged.tetherutility.proxy.AUTH_VERSION
@@ -15,8 +16,6 @@ import java.io.EOFException
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
-
-private const val AUTH_NONE = 0
 
 /**
  * Whether a sharing phone is at [address] and lets us in: null, or what is wrong.
@@ -45,7 +44,7 @@ private fun talk(socket: Socket, auth: PairingPayload.Auth?): ConnectError? {
     if (input.readUnsignedByte() != VERSION) return ConnectError.NOT_A_PHONE
     when (input.readUnsignedByte()) {
         method -> {}
-        AUTH_NOT_ACCEPTABLE -> return ConnectError.OTHER_LOGIN
+        AUTH_NOT_ACCEPTABLE -> return if (auth == null) ConnectError.LOGIN_WANTED else ConnectError.LOGIN_NOT_WANTED
         else -> return ConnectError.NOT_A_PHONE
     }
 

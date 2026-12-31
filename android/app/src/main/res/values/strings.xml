@@ -13,7 +13,12 @@
     <string name="stop">Stop sharing</string>
     <string name="starting">Starting…</string>
     <string name="starting_hotspot">Starting the hotspot. This can take half a minute.</string>
-    <string name="limits_title">Limits, if you want any</string>
+    <string name="advanced">Advanced</string>
+    <string name="expand">Show</string>
+    <string name="collapse">Hide</string>
+    <string name="require_password">Require a password</string>
+    <string name="require_password_detail">The other device then has to log in. You can change the username and password.</string>
+    <string name="login_invalid">Enter a username and a password of at most 63 characters each. Some letters and emoji count as more than one.</string>
     <string name="limit_devices">Devices at the same time</string>
     <string name="limit_devices_wrong">Enter a number from 1 to 64, or leave it empty.</string>
     <string name="limit_data">Stop sharing after this many GB</string>
@@ -27,7 +32,8 @@
     <string name="step_wifi_existing">1. Put the other device on the same network</string>
     <string name="step_wifi_existing_detail">Join this phone\'s hotspot, or the Wi-Fi this phone is on.</string>
     <string name="step_connect">2. Connect the other device</string>
-    <string name="step_connect_detail">Computer: enter this in the desktop command. Android phone: open this app there, choose “Connect” and scan the code below. It joins the Wi-Fi too.</string>
+    <string name="step_connect_detail">Computer: run the desktop command. It finds this phone by itself. If it asks, compare the address. Android phone: open this app there, choose “Connect” and scan the code below.</string>
+    <string name="joined_note">Anyone on this Wi-Fi can use the phone\'s internet through the app. “Require a password” under Advanced prevents that.</string>
     <string name="wifi_name">Wi-Fi name</string>
     <string name="wifi_password">Wi-Fi password</string>
     <string name="wifi_open">None. The network is open.</string>
@@ -37,6 +43,7 @@
     <string name="password">Password</string>
     <string name="qr_description">QR code with the connection details</string>
     <string name="qr_note">The code holds all of the above, passwords included. Show it only to people you share with.</string>
+    <string name="qr_note_no_password">The code holds the address and port.</string>
     <string name="copy_pairing">Copy pairing text</string>
     <string name="copied">Pairing text copied</string>
     <string name="devices">Devices</string>
@@ -52,6 +59,7 @@
     <string name="error_hotspot_stopped">Android turned the hotspot off, so sharing has stopped.</string>
     <string name="error_no_network">There is no hotspot or Wi-Fi to share over. Turn on the phone\'s hotspot or connect to Wi-Fi, then try again.</string>
     <string name="error_network_lost">The network you were sharing over is gone, so sharing has stopped.</string>
+    <string name="error_network_changed">The phone is now on another network, so sharing without a password has stopped. Start it again if you want to share here too.</string>
     <string name="error_proxy">The app could not open a port to share through. Try again.</string>
     <string name="open_app_settings">App permissions</string>
     <string name="open_location_settings">Location settings</string>
@@ -74,7 +82,6 @@
     <string name="will_join">This phone joins that Wi-Fi when you tap “Connect”. Android asks you to confirm.</string>
     <string name="wrong_address">Enter an address such as 192.168.43.1.</string>
     <string name="wrong_port">Enter a number from 1 to 65535.</string>
-    <string name="login_note">If the other phone shows no username and password, leave both empty.</string>
     <string name="missing">Enter it as the other phone shows it.</string>
     <string name="clear">Clear</string>
     <string name="connect">Connect</string>
@@ -102,8 +109,10 @@
     <string name="error_join_by_hand">This phone did not join the Wi-Fi by itself. Join it in the Wi-Fi settings, come back and tap “Connect”. If Android says that it has no internet, stay connected.</string>
     <string name="error_no_answer">The other phone does not answer. Check that it is sharing, that this phone is on its Wi-Fi, and the address and port.</string>
     <string name="error_not_a_phone">Something answers at this address, but it is not a phone that shares with this app. Check the address and port.</string>
-    <string name="error_wrong_password">The other phone refused the username or password. They are new every time it starts sharing.</string>
-    <string name="error_other_login">The other phone wants a different login. Scan its code again, or enter exactly what it shows. If it shows no username and password, leave both empty.</string>
+    <string name="error_wrong_password">The other phone refused the username or password. Enter them as it shows them, or scan its code.</string>
+    <string name="error_login_wanted">The other phone wants a username and password. Enter what it shows, or scan its code.</string>
+    <string name="error_login_not_wanted">The other phone does not ask for a username and password any more. If that is right, remove them and connect again.</string>
+    <string name="remove_login">Remove them</string>
     <string name="error_device_limit">The other phone already serves as many devices as its owner allows.</string>
     <string name="error_wifi_lost">This phone is no longer on the other phone\'s Wi-Fi.</string>
     <string name="error_engine">The part that carries the traffic stopped. It is starting again.</string>

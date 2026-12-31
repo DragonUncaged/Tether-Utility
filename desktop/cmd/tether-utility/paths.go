@@ -74,6 +74,7 @@ type session struct {
 	EnginePID int       `json:"enginePid"`
 	Engine    string    `json:"engine"`
 	Since     time.Time `json:"since"`
+	NoLogin   bool      `json:"noLogin,omitempty"` // connected without a login
 	Ready     bool      `json:"ready"`             // the engine has reported that it is up
 	Refused   bool      `json:"refused,omitempty"` // the phone no longer accepts the login
 }

@@ -30,6 +30,7 @@ import (
 // packet went. wan0 is the normal connection, with IPv4, IPv6 and DNS.
 const (
 	phoneIP = "10.99.0.1"
+	openIP  = "10.99.0.3" // the same phone, without a login
 	siteIP  = "203.0.113.80"
 	siteIP6 = "2001:db8:80::80"
 	wanDNS  = "198.51.100.1"
@@ -72,6 +73,7 @@ func newWorld(t *testing.T) *world {
 			ip -n tether-${n%:*} addr add 8.8.8.8/32 dev lo
 		done
 		ip -n tether-phone addr add `+phoneIP+`/24 dev ph1
+		ip -n tether-phone addr add `+openIP+`/24 dev ph1
 		ip -n tether-wan addr add `+wanDNS+`/24 dev wan1
 		ip -n tether-wan -6 addr add 2001:db8:f::1/64 dev wan1 nodad
 		ip -n tether-wan -6 addr add `+siteIP6+`/128 dev lo
@@ -111,6 +113,10 @@ func newWorld(t *testing.T) *world {
 			const rule = "pref 7270 from 192.0.2.0/24 lookup main"
 			sh(t, "ip rule add "+rule)
 			return func() bool { return exec.Command("sh", "-c", "ip rule del "+rule).Run() == nil }
+		},
+		hotspot: func(t *testing.T) func() {
+			sh(t, "ip route replace default via "+openIP)
+			return func() { sh(t, "ip route replace default via "+wanDNS) }
 		},
 		url:      "http://" + siteIP + "/",
 		viaPhone: func() bool { return answer("http://"+siteIP+"/") == "phone" },
@@ -323,6 +329,8 @@ func playRole(role string) {
 		}()
 	} else {
 		_, err := socks5test.Listen(socks5test.Options{Addr: phoneIP + ":1080"})
+		must(err)
+		_, err = socks5test.Listen(socks5test.Options{Addr: openIP + ":1080", Mode: socks5test.ModeOpen})
 		must(err)
 	}
 	fmt.Println("ready")

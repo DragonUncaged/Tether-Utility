@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -70,7 +71,10 @@ func TestAndroidConnect(t *testing.T) {
 	}
 
 	step("a refused VPN permission is reported", func(t *testing.T) {
-		login("wrong")
+		d.fill("10.0.2.2", fmt.Sprint(port))
+		if slices.Contains(d.texts(), "Username") {
+			t.Error("it asks for a login before the other phone wants one")
+		}
 		d.tap("Connect")
 		d.waitText(10*time.Second, "Connection request")
 		d.screenshot("connect-permission")
@@ -78,10 +82,17 @@ func TestAndroidConnect(t *testing.T) {
 		d.waitText(10*time.Second, "Android did not allow the VPN")
 	})
 
-	step("a wrong password is refused", func(t *testing.T) {
+	step("a login is asked for once the phone wants one", func(t *testing.T) {
 		d.tap("Connect")
 		d.waitText(10*time.Second, "Connection request")
 		d.tap("OK")
+		d.waitText(20*time.Second, "The other phone wants a username and password")
+		d.screenshot("connect-login-wanted")
+	})
+
+	step("a wrong password is refused", func(t *testing.T) {
+		login("wrong")
+		d.tap("Connect")
 		d.waitText(20*time.Second, "refused the username or password")
 		d.screenshot("connect-wrong-password")
 		if d.hasTunnel() {
@@ -197,7 +208,10 @@ func TestAndroidConnect(t *testing.T) {
 		defer open.Close()
 		_, port := open.HostPort()
 		d.open()
-		d.fill("10.0.2.2", fmt.Sprint(port), "", "")
+		d.fill("10.0.2.2", fmt.Sprint(port))
+		d.tap("Connect")
+		d.waitText(20*time.Second, "does not ask for a username and password any more")
+		d.tap("Remove them")
 		d.tap("Connect")
 		d.waitText(20*time.Second, "All apps on this phone")
 		ok(t, "http https://example.com/")
@@ -207,7 +221,6 @@ func TestAndroidConnect(t *testing.T) {
 		}
 		d.tap("Disconnect")
 		d.waitText(10*time.Second, "Scan QR code")
-		login(trickyPass)
 	})
 
 	// Without this setting, Android lets programs tie a connection to a network
@@ -228,6 +241,9 @@ func TestAndroidConnect(t *testing.T) {
 		fails(t, around)
 		d.open()
 		d.tab("Connect")
+		d.fill("10.0.2.2", fmt.Sprint(port))
+		d.tap("Connect")
+		d.waitText(20*time.Second, "The other phone wants a username and password")
 		login(trickyPass)
 		d.tap("Connect")
 		d.waitText(20*time.Second, "All apps on this phone")
