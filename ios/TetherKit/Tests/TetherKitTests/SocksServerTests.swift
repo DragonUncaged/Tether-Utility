@@ -144,8 +144,12 @@ struct SocksServerTests {
         }
         // The same conversation gives the same steps, byte by byte or in one go.
         let name = "example.org"
-        let all: [UInt8] = [5, 2, 0, 2, 1, 4] + "user".utf8 + [4] + "pass".utf8
-            + [5, 1, 0, 3, UInt8(name.count)] + name.utf8 + [1, 187] + "rest".utf8
+        // In pieces, because one long sum takes the compiler too long.
+        let parts: [[UInt8]] = [
+            [5, 2, 0, 2], [1, 4], Array("user".utf8), [4], Array("pass".utf8),
+            [5, 1, 0, 3, UInt8(name.count)], Array(name.utf8), [1, 187], Array("rest".utf8),
+        ]
+        let all = Array(parts.joined())
         func steps(_ pieces: [ArraySlice<UInt8>]) -> ([Handshake.Step], [UInt8]) {
             var handshake = Handshake(credentials: login)
             var steps: [Handshake.Step] = []

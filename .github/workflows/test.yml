@@ -160,24 +160,29 @@ jobs:
       - run: xcodebuild -version -sdk iphoneos
       - name: Test the package with the real engine on macOS
         run: scripts/test.sh ios
+      # The steps below run after a failure too, to show everything that is wrong at once.
       - name: Pick a simulator
+        if: ${{ !cancelled() }}
         run: |
           id=$(xcrun simctl list devices available --json |
             jq -r '[.devices | to_entries | sort_by(.key)[] | select(.key | test("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last.udid')
           echo "SIMULATOR=$id" >>"$GITHUB_ENV"
           xcrun simctl boot "$id"
       - name: Build the app and the extension, and test in the simulator
+        if: ${{ !cancelled() }}
         working-directory: ios
         run: |
           xcodebuild test -project TetherUtility.xcodeproj -scheme TetherUtility \
             -destination "id=$SIMULATOR" -derivedDataPath build/simulator \
             -resultBundlePath build/tests.xcresult CODE_SIGNING_ALLOWED=NO
       - name: Build for a real iPhone, unsigned
+        if: ${{ !cancelled() }}
         working-directory: ios
         run: |
           xcodebuild build -project TetherUtility.xcodeproj -scheme TetherUtility -configuration Release \
             -destination generic/platform=iOS -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO
       - name: Start the app and take pictures of both screens
+        if: ${{ !cancelled() }}
         working-directory: ios
         run: |
           app=build/simulator/Build/Products/Debug-iphonesimulator/TetherUtility.app
