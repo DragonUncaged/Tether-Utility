@@ -1,5 +1,6 @@
 import CoreImage
 import Foundation
+import PairingImage
 import Testing
 @testable import TetherKit
 

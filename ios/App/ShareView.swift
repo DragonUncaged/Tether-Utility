@@ -1,3 +1,4 @@
+import PairingImage
 import SwiftUI
 import TetherKit
 import UniformTypeIdentifiers

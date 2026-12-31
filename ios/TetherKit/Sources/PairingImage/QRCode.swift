@@ -1,5 +1,6 @@
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import TetherKit
 
 extension Pairing {
     /// The QR code for `encoded()`, one pixel per module and without a margin.

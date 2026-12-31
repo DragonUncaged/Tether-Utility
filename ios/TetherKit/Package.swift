@@ -8,10 +8,15 @@ import PackageDescription
 let package = Package(
     name: "TetherKit",
     platforms: [.iOS(.v17), .macOS(.v14)],
-    products: [.library(name: "TetherKit", targets: ["TetherKit"])],
+    products: [
+        .library(name: "TetherKit", targets: ["TetherKit"]),
+        // Apart, so that the extension with its little memory does not load CoreImage.
+        .library(name: "PairingImage", targets: ["PairingImage"]),
+    ],
     targets: [
         .target(name: "TetherKit"),
-        .testTarget(name: "TetherKitTests", dependencies: ["TetherKit"]),
+        .target(name: "PairingImage", dependencies: ["TetherKit"]),
+        .testTarget(name: "TetherKitTests", dependencies: ["TetherKit", "PairingImage"]),
     ]
 )
 

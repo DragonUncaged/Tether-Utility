@@ -50,7 +50,7 @@ suite_ios() {
     built=$PWD/ios/build/tests
     ios/engine/build.sh "$built/engine" macosx "$(uname -m)" & engine=$!
     (cd desktop && go build -o "$built/testphone" ./e2e/testphone)
-    wait $engine
+    wait "$engine"
     export TETHER_ENGINE="$built/engine" TETHER_TESTPHONE="$built/testphone"
     # Without Xcode, Swift does not find its own testing plugin.
     plugins=$(xcode-select -p)/usr/lib/swift/host/plugins/testing

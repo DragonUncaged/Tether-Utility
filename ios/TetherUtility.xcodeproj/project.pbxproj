@@ -10,6 +10,7 @@
 		A10000000000000000000001 /* TetherKit in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000001 /* TetherKit */; };
 		A10000000000000000000002 /* TetherKit in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000002 /* TetherKit */; };
 		A10000000000000000000003 /* TetherTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* TetherTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000004 /* PairingImage in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000004 /* PairingImage */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -66,6 +67,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000001 /* TetherKit in Frameworks */,
+				A10000000000000000000004 /* PairingImage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -135,6 +137,7 @@
 			name = TetherUtility;
 			packageProductDependencies = (
 				A60000000000000000000001 /* TetherKit */,
+				A60000000000000000000004 /* PairingImage */,
 			);
 			productName = TetherUtility;
 			productReference = A20000000000000000000001 /* TetherUtility.app */;
@@ -394,6 +397,10 @@
 		A60000000000000000000002 /* TetherKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TetherKit;
+		};
+		A60000000000000000000004 /* PairingImage */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PairingImage;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

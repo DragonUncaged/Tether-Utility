@@ -100,6 +100,39 @@ and "Proxy DNS when using SOCKS v5".
 
 [More troubleshooting](docs/troubleshooting.md)
 
+## Build it yourself
+
+**iPhone app.** It connects an iPhone to a sharing Android phone. It has not been built in Xcode or
+tried on an iPhone yet. You need a Mac, an iPhone with iOS 17 or newer and a cable, and a paid
+[Apple Developer Program](https://developer.apple.com/programs/) membership. A free Apple account is
+not enough.
+
+1. Install [Xcode](https://apps.apple.com/app/xcode/id497799835) 16 or newer. Open it once and let it
+   install iOS support. Sign in under Xcode → Settings → Accounts.
+2. Download the code and open the project:
+
+   ```sh
+   git clone https://github.com/DragonUncaged/Tether-Utility.git
+   open Tether-Utility/ios/TetherUtility.xcodeproj
+   ```
+
+3. In Xcode's left column, open **Config → Signing**. Write your team ID after `DEVELOPMENT_TEAM =`.
+   It is on [developer.apple.com](https://developer.apple.com/account) under Membership details.
+4. In the same file, change `com.dragonuncaged.tetherutility` to a name of your own, such as
+   `com.yourname.tether`.
+5. Plug in the iPhone, unlock it and tap **Trust**. Turn on Settings → Privacy & Security →
+   **Developer Mode**. The iPhone restarts.
+6. At the top of the Xcode window choose the **TetherUtility** scheme and your iPhone. Press **Run** (▶).
+   The first build downloads and builds the tunnel engine by itself.
+7. If the iPhone says "Untrusted Developer", open Settings → General → **VPN & Device Management**,
+   tap your name, and tap **Trust**. Press **Run** again.
+
+To use it, start sharing on the Android phone. On the iPhone tap **Scan QR code**, then **Join**, and
+**Allow** for the VPN. All of the iPhone's traffic now goes through the phone. Tap **Disconnect** to stop.
+
+The **Share** tab, for sharing the iPhone's own connection, is
+[an experiment](docs/how-it-works.md#sharing-from-an-iphone).
+
 ## More
 
 - [All commands](docs/commands.md)

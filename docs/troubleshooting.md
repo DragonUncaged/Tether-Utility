@@ -26,6 +26,30 @@ look through it before you share it.
 
 **A company VPN or another tunnel is running.** Turn it off, or use `--mode local`.
 
+## On an iPhone
+
+**"This iPhone could not join the sharing phone's Wi-Fi."** Join it in the Settings app,
+leave the two Wi-Fi fields in the app empty, and connect.
+
+**"The sharing phone refused the username or password."** Scan the code again. It is a new
+one every time the phone starts sharing.
+
+**The iPhone is offline while connected.** That is on purpose when the sharing phone does
+not answer. Bring it back, or tap **Disconnect**. If the app is gone, turn the VPN off in
+iOS's settings.
+
+**The iPhone stays offline after an update of the app.** iOS has a fault with VPNs that are
+on during an update. Restart the iPhone, and disconnect before the next update.
+
+**Xcode cannot sign the app.** "Personal team" in the message means a free account, which
+Apple does not let use VPN and hotspot features. If the name is taken, choose another
+`APP_BUNDLE_ID` in `ios/Config/Signing.xcconfig`.
+
+**Sharing from the iPhone stays at "Waiting for the first device".** Open Personal Hotspot
+in the Settings app, stay on that screen, and join from the other device. If it is joined
+and nothing changes, your iOS version does not allow it. This part is
+[an experiment](how-it-works.md#sharing-from-an-iphone).
+
 ## Restoring the network by hand
 
 You need this only if `restore` itself fails. The original settings are in
