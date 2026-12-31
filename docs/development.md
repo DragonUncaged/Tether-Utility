@@ -93,7 +93,7 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | Release build | shrunk, signed with a debug key: both tests above on Android 15, with an earlier version. With this one they were cut short by a bad internet connection | pass, then incomplete |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, a normal user typing the admin password in a terminal, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
-| `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
+| `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input. As it is in the download, without the source and in a folder with a space in its name, with PowerShell 7 **on Linux**: `status`, `help`, and the message when the program is missing | pass |
 | The downloads | the README's commands, up to `connect`, with the packages from `scripts/package.sh` on this computer in place of the release: on this Mac, and in clean Debian 13 and Ubuntu 24.04 containers on ARM64. Without Go, in a folder with a space in its name, and in one that cannot be written to | pass |
 | Installing Git and Go | the README's commands for Linux, and then the build and `go test ./...`, in the same two containers. For the Mac only that Apple has notarized Go's installer; it was not run. The commands for Windows come from the websites of Git and winget | pass on Linux |
 | A real phone | see below | works |
@@ -112,7 +112,7 @@ not exempt, because the test looks for leaks as the shell.
 The test prints every connection of these apps that it excuses, with address, user ID and
 package name, and ends with their number, also if that is 0 or a step has failed. Android's own
 checks are among them if the program behind them has the permission. In the last run there
-were 2 with one phone and 1 with two, all of Play services.
+were 3 with one phone and 1 with two.
 
 The checks begin when the VPN takes over and leave no gaps between the steps. Before the
 last two runs they only began when the app showed "Connected", about a second later, so the
