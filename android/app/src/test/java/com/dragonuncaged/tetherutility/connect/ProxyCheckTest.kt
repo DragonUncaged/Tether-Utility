@@ -55,7 +55,7 @@ class ProxyCheckTest {
 
     @Test
     fun `does not hand the password to other servers`() {
-        for (answer in listOf("HTTP/1.1 400 Bad Request\r\n\r\n".toByteArray(), byteArrayOf(5, 0), byteArrayOf(5, -1), byteArrayOf())) {
+        for (answer in listOf("HTTP/1.1 400 Bad Request\r\n\r\n".toByteArray(), byteArrayOf(5, 0), byteArrayOf())) {
             var heard = 0
             val port = stranger {
                 it.getInputStream().read(ByteArray(3))
@@ -66,6 +66,23 @@ class ProxyCheckTest {
             assertEquals(ConnectError.NOT_A_PHONE, check(port))
             assertEquals(0, heard)
         }
+    }
+
+    @Test
+    fun `connects without a login only if the phone has none`() {
+        val open = stranger {
+            it.getInputStream().read(ByteArray(3))
+            it.getOutputStream().write(byteArrayOf(5, 0))
+            it.getInputStream().read(ByteArray(10))
+            it.getOutputStream().write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 4, 56))
+        }
+        assertEquals(null, checkProxy(Socket(), InetSocketAddress(loopback, open), null, 5_000))
+        assertEquals(ConnectError.OTHER_LOGIN, checkProxy(Socket(), InetSocketAddress(loopback, phone()), null, 5_000))
+        val refuses = stranger {
+            it.getInputStream().read(ByteArray(3))
+            it.getOutputStream().write(byteArrayOf(5, -1))
+        }
+        assertEquals(ConnectError.OTHER_LOGIN, check(refuses))
     }
 
     @Test

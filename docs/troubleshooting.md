@@ -11,6 +11,9 @@ hotspot with the second option.
 Wi-Fi? Does the address match the screen? If the app shows another port than 1080, add
 `--port`. `./tether.sh probe --host ADDRESS` checks only this and sends no password.
 
+**"The other phone wants a different login."** One side has a username and password and
+the other has none. Scan the code again, or type exactly what the sharing phone shows.
+
 **"The phone refused the username or password"**, or `status` says the phone has a new
 password. Sharing was started again since. Take both from the app and connect again.
 

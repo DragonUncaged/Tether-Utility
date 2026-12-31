@@ -189,6 +189,27 @@ func TestAndroidConnect(t *testing.T) {
 		d.shell("cmd statusbar collapse")
 	})
 
+	step("a phone without a login works too", func(t *testing.T) {
+		open, err := socks5test.Start(socks5test.ModeOpen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer open.Close()
+		_, port := open.HostPort()
+		d.open()
+		d.fill("10.0.2.2", fmt.Sprint(port), "", "")
+		d.tap("Connect")
+		d.waitText(20*time.Second, "All apps on this phone")
+		ok(t, "http https://example.com/")
+		ok(t, "dns example.com 8.8.8.8")
+		if len(open.Requests()) == 0 {
+			t.Error("nothing went through the other phone")
+		}
+		d.tap("Disconnect")
+		d.waitText(10*time.Second, "Scan QR code")
+		login(trickyPass)
+	})
+
 	// Without this setting, Android lets programs tie a connection to a network
 	// card, past any VPN, and lifts the VPN when its app dies.
 	step("Android can block everything without the VPN", func(t *testing.T) {

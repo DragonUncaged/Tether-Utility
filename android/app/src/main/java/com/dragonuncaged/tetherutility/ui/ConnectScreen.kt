@@ -98,6 +98,7 @@ private fun Stopped(
         }
         Input(R.string.username, form.user, Field.USER in problems, R.string.missing) { onForm(form.copy(user = it)) }
         Input(R.string.password, form.pass, Field.PASS in problems, R.string.missing) { onForm(form.copy(pass = it)) }
+        Note(stringResource(R.string.login_note))
         if (form != ConnectForm()) {
             TextButton({ onForm(ConnectForm()) }) { Text(stringResource(R.string.clear)) }
         }
@@ -157,7 +158,8 @@ private fun Blocked(state: ConnectState.Blocked, actions: ConnectActions) {
         if (state.canRejoin) TextButton(actions.rejoin) { Text(stringResource(R.string.rejoin)) }
     }
     Detail(R.string.other_phone, state.phone)
-    Text(stringResource(if (state.reason == ConnectError.WRONG_PASSWORD) R.string.blocked_new_code else R.string.blocked_detail))
+    val needsNewCode = state.reason == ConnectError.WRONG_PASSWORD || state.reason == ConnectError.OTHER_LOGIN
+    Text(stringResource(if (needsNewCode) R.string.blocked_new_code else R.string.blocked_detail))
 }
 
 private fun message(error: ConnectError): Int = when (error) {
@@ -170,6 +172,7 @@ private fun message(error: ConnectError): Int = when (error) {
     ConnectError.NO_ANSWER -> R.string.error_no_answer
     ConnectError.NOT_A_PHONE -> R.string.error_not_a_phone
     ConnectError.WRONG_PASSWORD -> R.string.error_wrong_password
+    ConnectError.OTHER_LOGIN -> R.string.error_other_login
     ConnectError.DEVICE_LIMIT -> R.string.error_device_limit
     ConnectError.NETWORK_LOST -> R.string.error_wifi_lost
     ConnectError.ENGINE -> R.string.error_engine

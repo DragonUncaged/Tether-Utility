@@ -11,7 +11,7 @@ class ConnectFormTest {
 
     @Test
     fun `an empty form lacks everything but the port`() {
-        assertEquals(setOf(Field.HOST, Field.USER, Field.PASS), ConnectForm().problems())
+        assertEquals(setOf(Field.HOST), ConnectForm().problems())
         assertNull(ConnectForm().pairing())
     }
 
@@ -29,6 +29,13 @@ class ConnectFormTest {
     }
 
     @Test
+    fun `a login has both parts or none`() {
+        assertEquals(setOf(Field.USER), good.copy(user = "").problems())
+        assertEquals(setOf(Field.PASS), good.copy(pass = "").problems())
+        assertNull(good.copy(user = " ", pass = "").pairing()!!.socks.auth)
+    }
+
+    @Test
     fun `forgives spaces around everything but the password`() {
         val pairing = good.copy(host = " 192.168.43.1 ", port = " 1080", user = "tu-abcde ", pass = " x ").pairing()!!
         assertEquals("192.168.43.1", pairing.socks.host)
@@ -38,11 +45,13 @@ class ConnectFormTest {
 
     @Test
     fun `a scanned code comes out as it went in`() {
-        val scanned = PairingPayload.create(
-            "Pixel",
-            PairingPayload.Wifi("AndroidShare_1", "password"),
-            PairingPayload.Socks("192.168.49.1", 1081, PairingPayload.Auth("u", "p")),
-        )
-        assertEquals(scanned, ConnectForm.of(scanned).pairing())
+        for (auth in listOf(PairingPayload.Auth("u", "p"), null)) {
+            val scanned = PairingPayload.create(
+                "Pixel",
+                PairingPayload.Wifi("AndroidShare_1", "password"),
+                PairingPayload.Socks("192.168.49.1", 1081, auth),
+            )
+            assertEquals(scanned, ConnectForm.of(scanned).pairing())
+        }
     }
 }

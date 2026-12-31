@@ -180,8 +180,10 @@ private fun Sharing(state: ShareState.Sharing, onCopy: (String) -> Unit) {
         Note(stringResource(R.string.step_connect_detail))
         Detail(R.string.address, pairing.socks.host)
         Detail(R.string.port, pairing.socks.port.toString())
-        Detail(R.string.username, pairing.socks.auth.user)
-        Detail(R.string.password, pairing.socks.auth.pass)
+        pairing.socks.auth?.let {
+            Detail(R.string.username, it.user)
+            Detail(R.string.password, it.pass)
+        }
         OutlinedButton({ onCopy(text) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.copy_pairing)) }
     }
     QrCode(text)

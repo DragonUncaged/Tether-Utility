@@ -3,6 +3,7 @@ package com.dragonuncaged.tetherutility.connect
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.proxy.ATYP_IPV4
 import com.dragonuncaged.tetherutility.proxy.ATYP_IPV6
+import com.dragonuncaged.tetherutility.proxy.AUTH_NOT_ACCEPTABLE
 import com.dragonuncaged.tetherutility.proxy.AUTH_PASSWORD
 import com.dragonuncaged.tetherutility.proxy.AUTH_VERSION
 import com.dragonuncaged.tetherutility.proxy.CMD_UDP_ASSOCIATE
@@ -15,12 +16,14 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 
+private const val AUTH_NONE = 0
+
 /**
  * Whether a sharing phone is at [address] and lets us in: null, or what is wrong.
  * It logs in and asks for a UDP association, which is given back at once. That
  * shows everything the tunnel needs without reaching for any website.
  */
-fun checkProxy(socket: Socket, address: InetSocketAddress, auth: PairingPayload.Auth, timeout: Int): ConnectError? = try {
+fun checkProxy(socket: Socket, address: InetSocketAddress, auth: PairingPayload.Auth?, timeout: Int): ConnectError? = try {
     socket.use {
         it.connect(address, timeout)
         it.soTimeout = timeout
@@ -32,19 +35,27 @@ fun checkProxy(socket: Socket, address: InetSocketAddress, auth: PairingPayload.
     ConnectError.NO_ANSWER
 }
 
-private fun talk(socket: Socket, auth: PairingPayload.Auth): ConnectError? {
+private fun talk(socket: Socket, auth: PairingPayload.Auth?): ConnectError? {
     val input = DataInputStream(socket.getInputStream())
     val output = socket.getOutputStream()
 
-    // Only offers the password. A proxy that works without one is not the app.
-    output.write(byteArrayOf(VERSION.toByte(), 1, AUTH_PASSWORD.toByte()))
-    if (input.readUnsignedByte() != VERSION || input.readUnsignedByte() != AUTH_PASSWORD) return ConnectError.NOT_A_PHONE
+    // Offers one way only, the way the engine will use.
+    val method = if (auth != null) AUTH_PASSWORD else AUTH_NONE
+    output.write(byteArrayOf(VERSION.toByte(), 1, method.toByte()))
+    if (input.readUnsignedByte() != VERSION) return ConnectError.NOT_A_PHONE
+    when (input.readUnsignedByte()) {
+        method -> {}
+        AUTH_NOT_ACCEPTABLE -> return ConnectError.OTHER_LOGIN
+        else -> return ConnectError.NOT_A_PHONE
+    }
 
-    val user = auth.user.toByteArray()
-    val pass = auth.pass.toByteArray()
-    output.write(byteArrayOf(AUTH_VERSION.toByte(), user.size.toByte()) + user + pass.size.toByte() + pass)
-    if (input.readUnsignedByte() != AUTH_VERSION) return ConnectError.NOT_A_PHONE
-    if (input.readUnsignedByte() != 0) return ConnectError.WRONG_PASSWORD
+    if (auth != null) {
+        val user = auth.user.toByteArray()
+        val pass = auth.pass.toByteArray()
+        output.write(byteArrayOf(AUTH_VERSION.toByte(), user.size.toByte()) + user + pass.size.toByte() + pass)
+        if (input.readUnsignedByte() != AUTH_VERSION) return ConnectError.NOT_A_PHONE
+        if (input.readUnsignedByte() != 0) return ConnectError.WRONG_PASSWORD
+    }
 
     output.write(byteArrayOf(VERSION.toByte(), CMD_UDP_ASSOCIATE.toByte(), 0, ATYP_IPV4.toByte(), 0, 0, 0, 0, 0, 0))
     if (input.readUnsignedByte() != VERSION) return ConnectError.NOT_A_PHONE

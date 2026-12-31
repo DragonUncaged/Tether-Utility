@@ -48,20 +48,23 @@ class EngineRun(config: String, tun: Int) {
     }
 }
 
-/** The engine's settings, as YAML. They contain the password: do not log or store them. */
-fun engineConfig(phone: InetAddress, port: Int, auth: PairingPayload.Auth, mtu: Int): String = """
-    tunnel:
-      mtu: $mtu
-    socks5:
-      address: ${quoted(phone.hostAddress.orEmpty())}
-      port: $port
-      username: ${quoted(auth.user)}
-      password: ${quoted(auth.pass)}
-      udp: udp
-      udp-address: ${quoted(phone.hostAddress.orEmpty())}
-    misc:
-      log-file: 'null'
-""".trimIndent()
+/** The engine's settings, as YAML. They may contain a password: do not log or store them. */
+fun engineConfig(phone: InetAddress, port: Int, auth: PairingPayload.Auth?, mtu: Int): String {
+    val address = quoted(phone.hostAddress.orEmpty())
+    return listOfNotNull(
+        "tunnel:",
+        "  mtu: $mtu",
+        "socks5:",
+        "  address: $address",
+        "  port: $port",
+        auth?.let { "  username: ${quoted(it.user)}" },
+        auth?.let { "  password: ${quoted(it.pass)}" },
+        "  udp: udp",
+        "  udp-address: $address",
+        "misc:",
+        "  log-file: 'null'",
+    ).joinToString("\n")
+}
 
 /** A double-quoted YAML string. Everything unusual is written as an escape. */
 private fun quoted(text: String): String = buildString {

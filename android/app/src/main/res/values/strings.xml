@@ -74,6 +74,7 @@
     <string name="will_join">This phone joins that Wi-Fi when you tap “Connect”. Android asks you to confirm.</string>
     <string name="wrong_address">Enter an address such as 192.168.43.1.</string>
     <string name="wrong_port">Enter a number from 1 to 65535.</string>
+    <string name="login_note">If the other phone shows no username and password, leave both empty.</string>
     <string name="missing">Enter it as the other phone shows it.</string>
     <string name="clear">Clear</string>
     <string name="connect">Connect</string>
@@ -102,6 +103,7 @@
     <string name="error_no_answer">The other phone does not answer. Check that it is sharing, that this phone is on its Wi-Fi, and the address and port.</string>
     <string name="error_not_a_phone">Something answers at this address, but it is not a phone that shares with this app. Check the address and port.</string>
     <string name="error_wrong_password">The other phone refused the username or password. They are new every time it starts sharing.</string>
+    <string name="error_other_login">The other phone wants a different login. Scan its code again, or enter exactly what it shows. If it shows no username and password, leave both empty.</string>
     <string name="error_device_limit">The other phone already serves as many devices as its owner allows.</string>
     <string name="error_wifi_lost">This phone is no longer on the other phone\'s Wi-Fi.</string>
     <string name="error_engine">The part that carries the traffic stopped. It is starting again.</string>

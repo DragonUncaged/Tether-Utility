@@ -6,6 +6,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 
 /**
  * What the QR code and "Copy pairing text" contain. The format is defined in
@@ -34,7 +36,8 @@ data class PairingPayload(
     data class Socks(
         @SerialName("h") val host: String,
         @SerialName("p") val port: Int,
-        val auth: Auth,
+        /** Null when the proxy needs no login. */
+        val auth: Auth? = null,
     )
 
     @Serializable
@@ -53,8 +56,8 @@ data class PairingPayload(
         wifi != null && wifi.security !in setOf("WPA", "WEP", "nopass") -> "unknown Wi-Fi security"
         socks.port !in 1..65535 -> "bad port"
         !isHost(socks.host) -> "bad host"
-        socks.auth.user.toByteArray().size !in 1..255 -> "bad username"
-        socks.auth.pass.toByteArray().size !in 1..255 -> "bad password"
+        socks.auth != null && socks.auth.user.toByteArray().size !in 1..255 -> "bad username"
+        socks.auth != null && socks.auth.pass.toByteArray().size !in 1..255 -> "bad password"
         quota != null && quota.devices !in 1..64 -> "bad device limit"
         else -> null
     }
@@ -86,7 +89,11 @@ data class PairingPayload(
         fun parse(text: String): PairingPayload {
             require(text.toByteArray().size <= MAX_BYTES) { "too long" }
             val payload = try {
-                JSON.decodeFromString(serializer(), text.trim())
+                val json = JSON.parseToJsonElement(text.trim())
+                // Only a missing login means "none". A null one is a mistake of the writer.
+                val socks = (json as? JsonObject)?.get("socks") as? JsonObject
+                require(socks?.get("auth") !is JsonNull) { "bad login" }
+                JSON.decodeFromJsonElement(serializer(), json)
             } catch (e: SerializationException) {
                 throw IllegalArgumentException("not a pairing text", e)
             }

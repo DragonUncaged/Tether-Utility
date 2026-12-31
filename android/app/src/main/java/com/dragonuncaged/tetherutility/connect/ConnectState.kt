@@ -10,6 +10,7 @@ enum class ConnectError {
     NO_ANSWER,
     NOT_A_PHONE,
     WRONG_PASSWORD,
+    OTHER_LOGIN,
     DEVICE_LIMIT,
     NETWORK_LOST,
     ENGINE,

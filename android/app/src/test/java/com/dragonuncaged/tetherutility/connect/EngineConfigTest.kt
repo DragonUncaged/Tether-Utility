@@ -31,6 +31,12 @@ class EngineConfigTest {
     }
 
     @Test
+    fun `has no login if the phone has none`() {
+        val text = engineConfig(InetAddress.getByName("192.168.43.1"), 1080, null, 8500)
+        assertEquals(config("u", "p").lines().filterNot { "username" in it || "password" in it }, text.lines())
+    }
+
+    @Test
     fun `a password cannot break out of its line`() {
         val text = config("u", "a\"\\\n  address: 6.6.6.6 # ß📱")
         assertEquals(11, text.lines().size)

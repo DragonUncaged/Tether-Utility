@@ -14,6 +14,9 @@ data class ConnectForm(
 ) {
     enum class Field { HOST, PORT, USER, PASS }
 
+    /** Some phones share without a login. Then they show no username and no password. */
+    private val hasLogin get() = user.isNotBlank() || pass.isNotEmpty()
+
     private val portNumber get() = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
 
     /** The fields that cannot be right. */
@@ -21,14 +24,14 @@ data class ConnectForm(
         // One colon is an address with its port. An IPv6 address has more.
         if (!PairingPayload.isHost(host.trim()) || host.count { it == ':' } == 1) add(Field.HOST)
         if (portNumber == null) add(Field.PORT)
-        if (user.trim().toByteArray().size !in 1..255) add(Field.USER)
-        if (pass.toByteArray().size !in 1..255) add(Field.PASS)
+        if (hasLogin && user.trim().toByteArray().size !in 1..255) add(Field.USER)
+        if (hasLogin && pass.toByteArray().size !in 1..255) add(Field.PASS)
     }
 
     /** Null while there are [problems]. */
     fun pairing(): PairingPayload? {
         if (problems().isNotEmpty()) return null
-        val auth = PairingPayload.Auth(user.trim(), pass)
+        val auth = if (hasLogin) PairingPayload.Auth(user.trim(), pass) else null
         return PairingPayload.create(name, wifi, PairingPayload.Socks(host.trim(), portNumber!!, auth))
     }
 
@@ -36,8 +39,8 @@ data class ConnectForm(
         fun of(pairing: PairingPayload) = ConnectForm(
             pairing.socks.host,
             pairing.socks.port.toString(),
-            pairing.socks.auth.user,
-            pairing.socks.auth.pass,
+            pairing.socks.auth?.user.orEmpty(),
+            pairing.socks.auth?.pass.orEmpty(),
             pairing.name,
             pairing.wifi,
         )
