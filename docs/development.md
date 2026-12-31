@@ -13,14 +13,16 @@ scripts/test-android-emulator.sh   # one phone connected to another, on two emul
 
 The first needs Go. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
 are there: without `pwsh`, the tests of the Windows network code and of Ctrl-C in
-`tether.ps1` are skipped. `ios` needs a Mac with Xcode or its Command Line Tools and tests
-the package, not the app. The second script needs docker, podman or Apple's `container` as
-well. The third needs the Android SDK with the NDK, the emulator and one system image, about
-4 GB of memory and 8 GB of free disk. The two emulators write only about 3 GB, but each one
-refuses to start with less than 7.4 GB free. The script makes its own emulators, waits until
-they have mobile data and the connecting one a working Wi-Fi, and deletes them afterwards.
-Now and then a new Android 15 emulator is without one of the two. Then the script turns
-airplane mode on and off, or joins the Wi-Fi again, and says so.
+`tether.ps1` are skipped. With the Android SDK, `android` also needs Python 3 and the rest of
+what [the app's build](build.md#without-android-studio) needs, the NDK included. `ios` needs
+a Mac with Xcode or its Command Line Tools and tests the package, not the app. The second
+script needs docker, podman or Apple's `container` as well. The third needs the Android SDK
+with the NDK, the emulator and one system image, about 4 GB of memory and 8 GB of free disk.
+The two emulators write only about 3 GB, but each one refuses to start with less than 7.4 GB
+free. The script makes its own emulators, waits until they have mobile data and the
+connecting one a working Wi-Fi, and deletes them afterwards. Now and then a new Android 15
+emulator is without one of the two. Then the script turns airplane mode on and off, or joins
+the Wi-Fi again, and says so.
 
 You can try the command without a phone. In `desktop/`:
 

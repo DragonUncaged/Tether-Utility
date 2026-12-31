@@ -103,7 +103,7 @@ public enum ShareScreen: Equatable, Sendable {
     /// iOS does not tell whether Personal Hotspot is on, so this asks for both.
     case start
     case starting, stopping
-    /// What to do on the computer. `login` is there only when it will be asked for.
+    /// What to do on the other device. `login` is there only when it will be asked for.
     /// While `waiting`, iOS has not started the hotspot: it does when somebody joins.
     case instructions(login: Credentials?, waiting: Bool)
     case connected(devices: Int, limit: Int?)
