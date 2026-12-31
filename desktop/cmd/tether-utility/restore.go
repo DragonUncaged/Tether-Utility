@@ -23,21 +23,22 @@ import (
 var errRunning = errors.New("a connection is still running. Press Ctrl-C in its window first")
 
 func errNeedAdmin(cmd string) error {
-	how := "Run it again with sudo: sudo ./tether.sh " + cmd
+	how := "Run ./tether.sh " + cmd + ", which asks for the admin password"
 	if runtime.GOOS == "windows" {
 		how = "Open PowerShell with \"Run as administrator\" and run it again"
 	}
-	msg := "this changes network settings, so it needs admin rights. " + how
-	if cmd == "connect" {
-		msg += ".\nOr use --mode local, which needs none"
-	}
-	return errors.New(msg)
+	return errors.New("this changes network settings, so it needs admin rights. " + how)
+}
+
+func restoreFlags(forget *string) *flag.FlagSet {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	fs.StringVar(forget, "forget", "", "")
+	return fs
 }
 
 func cmdRestore(args []string) int {
-	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
-	forget := fs.String("forget", "", "")
-	if code := parse(fs, args); code >= 0 {
+	var forget string
+	if code := parse(restoreFlags(&forget), args); code >= 0 {
 		return code
 	}
 	if err := trustDirs(); err != nil {
@@ -57,7 +58,7 @@ func cmdRestore(args []string) int {
 	if !proc.IsAdmin() {
 		return fail(errNeedAdmin("restore"))
 	}
-	return restoreTunnel(*forget, runCommand)
+	return restoreTunnel(forget, runCommand)
 }
 
 // unfinished reads what a whole-computer session has left. If one of the two

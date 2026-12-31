@@ -42,6 +42,9 @@ func run(args []string) int {
 		"probe":   cmdProbe,
 		"config":  cmdConfig,
 		"qr":      cmdQR,
+
+		"needs-admin": cmdNeedsAdmin, // for tether.sh and tether.ps1
+		"own-window":  cmdOwnWindow,  // for tether.ps1
 	}
 	switch args[0] {
 	case "help", "-h", "-help", "--help":
@@ -61,21 +64,19 @@ func usage(w io.Writer) {
 	fmt.Fprintf(w, `%s: use your phone's internet connection on this computer.
 
 Commands
-  connect   Connect through the phone. Press Ctrl-C to disconnect.
+  connect   Use the phone for everything on this computer. Press Ctrl-C to stop.
   restore   Put the network settings back after a crash, a kill or a restart.
   status    Show whether you are connected and whether anything needs restoring.
   help      Show this text.
 
+connect and restore change network settings, so they ask for admin rights.
+
 connect options
-  --mode tunnel    The whole computer (default). Needs admin rights.
-  --mode local     Only apps that you point at a proxy port on this computer.
-                   Needs no admin rights and changes no settings.
   --host ADDRESS   The address shown in the app. Without it, connect looks for the
                    phone.
   --port PORT      The port shown in the app, if it is not 1080.
   --user NAME      The username shown in the app, if it requires a password.
   --qr             Read the pairing text from the app instead of the above.
-  --local-port N   The port for --mode local (default 2080).
   --verbose        Show the engine's log. It names the sites you visit.
 
 restore option

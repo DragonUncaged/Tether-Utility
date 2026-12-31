@@ -22,6 +22,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ import (
 	"time"
 
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/engine"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/proc"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/testdir"
@@ -44,6 +46,9 @@ const (
 var cli, cacheDir string
 
 func TestMain(m *testing.M) {
+	if self, err := os.Executable(); err == nil && filepath.Base(self) == "tether-utility.exe" {
+		os.Exit(playProgram(self, os.Args[1:]))
+	}
 	if role := os.Getenv("TETHER_E2E_ROLE"); role != "" {
 		playRole(role)
 		return
@@ -110,10 +115,15 @@ func start(t *testing.T, env []string, args ...string) *command {
 
 func launch(t *testing.T, env []string, cmd *exec.Cmd) *command {
 	t.Helper()
+	ownGroup(cmd)
+	return launchPrepared(t, env, cmd)
+}
+
+func launchPrepared(t *testing.T, env []string, cmd *exec.Cmd) *command {
+	t.Helper()
 	c := &command{t: t, cmd: cmd, done: make(chan struct{})}
 	c.cmd.Env = append(append(os.Environ(), "TETHER_CACHE_DIR="+cacheDir), env...)
 	c.cmd.Stdout, c.cmd.Stderr = c, c
-	ownGroup(c.cmd)
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -241,6 +251,10 @@ func checkNoPassword(t *testing.T, dirs ...string) {
 		}
 	}
 }
+
+// lookEvery is how long the command may take to notice a change of the phone. It
+// looks once a minute, and again after 5 seconds without an answer.
+const lookEvery = 90 * time.Second
 
 // readEnginePID finds the running engine through the command's own record.
 func readEnginePID(t *testing.T, pattern string) *os.Process {
@@ -393,7 +407,33 @@ func TestLocal(t *testing.T) {
 		run(t, exitOK, env, "status")
 	})
 
+	t.Run("a wrong password is refused", func(t *testing.T) {
+		out := run(t, exitFailed, []string{"TETHER_PASSWORD=wrong", "TETHER_STATE_DIR=" + state}, args(freePort(t))...)
+		if !strings.Contains(out, "refused the username or password") {
+			t.Errorf("it says %q", out)
+		}
+	})
+
+	t.Run("a phone that is not there is reported", func(t *testing.T) {
+		out := run(t, exitFailed, env, "connect", "--mode", "local", "--host", host, "--port", strconv.Itoa(freePort(t)),
+			"--user", socks5test.User)
+		if !strings.Contains(out, "does not answer") {
+			t.Errorf("it says %q", out)
+		}
+	})
+}
+
+// TestPhoneChanges waits for the command to notice by itself, which takes a minute.
+// So the parts run side by side, each with folders of its own.
+func TestPhoneChanges(t *testing.T) {
+	need(t, "local")
+	const host = "127.0.0.1"
+
 	t.Run("status notices that the phone has gone", func(t *testing.T) {
+		t.Parallel()
+		state, cache := testdir.New(t), testdir.New(t)
+		installEngine(t, filepath.Join(cache, "engine"))
+		env := []string{"TETHER_STATE_DIR=" + state, "TETHER_CACHE_DIR=" + cache, "TETHER_PASSWORD=" + socks5test.Pass}
 		phone, err := socks5test.Start(socks5test.ModeOK)
 		if err != nil {
 			t.Fatal(err)
@@ -416,7 +456,7 @@ func TestLocal(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer again.Close()
-		c.waitFor("different username or password", 30*time.Second)
+		c.waitFor("different username or password", lookEvery)
 		if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "new username or password") {
 			t.Errorf("with a new password, status says %q", out)
 		}
@@ -429,10 +469,16 @@ func TestLocal(t *testing.T) {
 		if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "no longer takes a login") {
 			t.Errorf("without a login, status says %q", out)
 		}
-		c.waitFor("the phone no longer takes a login", 30*time.Second)
 	})
 
 	t.Run("a phone without a login", func(t *testing.T) {
+		t.Parallel()
+		state, cache := testdir.New(t), testdir.New(t)
+		installEngine(t, filepath.Join(cache, "engine"))
+		none := []string{"TETHER_STATE_DIR=" + state, "TETHER_CACHE_DIR=" + cache}
+		env := append(none[:len(none):len(none)], "TETHER_PASSWORD="+socks5test.Pass) // for somebody who gives a login
+		plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "hello from the web") }))
+		defer plain.Close()
 		phone, err := socks5test.Start(socks5test.ModeOpen)
 		if err != nil {
 			t.Fatal(err)
@@ -442,7 +488,6 @@ func TestLocal(t *testing.T) {
 		args := func(local int, more ...string) []string {
 			return append([]string{"connect", "--mode", "local", "--host", host, "--port", strconv.Itoa(port), "--local-port", strconv.Itoa(local)}, more...)
 		}
-		none := []string{"TETHER_STATE_DIR=" + state}
 		local := freePort(t)
 		c := start(t, none, args(local)...)
 		c.waitFor("Connected.", time.Minute)
@@ -460,28 +505,13 @@ func TestLocal(t *testing.T) {
 		c.waitFor("Connected.", time.Minute)
 		// Sharing stops for a while. Then the phone wants a login.
 		phone.Close()
-		c.waitFor("The phone has stopped answering", 30*time.Second)
+		c.waitFor("The phone has stopped answering", lookEvery)
 		again, err := socks5test.Listen(socks5test.Options{Addr: net.JoinHostPort(host, strconv.Itoa(port))})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer again.Close()
 		c.waitFor("the phone now wants a login", 30*time.Second)
-	})
-
-	t.Run("a wrong password is refused", func(t *testing.T) {
-		out := run(t, exitFailed, []string{"TETHER_PASSWORD=wrong", "TETHER_STATE_DIR=" + state}, args(freePort(t))...)
-		if !strings.Contains(out, "refused the username or password") {
-			t.Errorf("it says %q", out)
-		}
-	})
-
-	t.Run("a phone that is not there is reported", func(t *testing.T) {
-		out := run(t, exitFailed, env, "connect", "--mode", "local", "--host", host, "--port", strconv.Itoa(freePort(t)),
-			"--user", socks5test.User)
-		if !strings.Contains(out, "does not answer") {
-			t.Errorf("it says %q", out)
-		}
 	})
 }
 
@@ -588,5 +618,116 @@ func TestPowerShellCtrlC(t *testing.T) {
 				t.Errorf("Ctrl-C ended it with %d", code)
 			}
 		})
+	}
+}
+
+// playProgram stands in for the command, to see what tether.ps1 does with it.
+func playProgram(self string, args []string) int {
+	if len(args) > 0 && args[0] == "needs-admin" {
+		return exitOK
+	}
+	b, err := json.Marshal(args)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(filepath.Dir(self), "args.json"), b, 0o644)
+	}
+	if err != nil {
+		return 1
+	}
+	return 7
+}
+
+// TestPowerShellAsksForAdminRights checks what arrives behind the admin prompt of
+// Windows. Only a Windows that asks nobody shows the real one; elsewhere a function
+// takes the place of Start-Process and starts the program without it.
+func TestPowerShellAsksForAdminRights(t *testing.T) {
+	need(t, "local")
+	shell, err := exec.LookPath("pwsh")
+	if runtime.GOOS == "windows" {
+		shell, err = exec.LookPath("powershell")
+	}
+	if err != nil {
+		t.Skip("needs PowerShell")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const noPrompt = `
+function Start-Process($FilePath, $ArgumentList, $Verb, [switch]$Wait, [switch]$PassThru) {
+    if ($Verb -ne 'RunAs') { throw 'it does not ask for admin rights' }
+    Microsoft.PowerShell.Management\Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -Wait:$Wait -PassThru:$PassThru
+}
+$script = Join-Path $PSScriptRoot 'tether.ps1'
+if ($MyInvocation.ExpectingInput) { $input | & $script @args } else { & $script @args }
+exit $LASTEXITCODE
+`
+	const refused = `
+function Start-Process { throw 'The operation was canceled by the user.' }
+& (Join-Path $PSScriptRoot 'tether.ps1') @args
+exit $LASTEXITCODE
+`
+	dir := testdir.New(t)
+	for name, from := range map[string]string{"tether.ps1": filepath.Join("..", "tether.ps1"), "tether-utility.exe": self} {
+		b, err := os.ReadFile(from)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), b, 0o755)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, text := range map[string]string{"allowed.ps1": noPrompt, "refused.ps1": refused} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runScript := func(script, stdin string, env []string, args ...string) (int, string) {
+		t.Helper()
+		os.Remove(filepath.Join(dir, "args.json"))
+		cmd := exec.Command(shell, append([]string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", filepath.Join(dir, script)}, args...)...)
+		if stdin != "" {
+			cmd.Stdin = strings.NewReader(stdin)
+		}
+		c := launch(t, env, cmd)
+		return c.exitCode(), c.output()
+	}
+	arrived := func() []string {
+		var args []string
+		if b, err := os.ReadFile(filepath.Join(dir, "args.json")); err == nil {
+			if err := json.Unmarshal(b, &args); err != nil {
+				t.Error(err)
+			}
+		}
+		return args
+	}
+
+	scripts := []string{"allowed.ps1"}
+	if runtime.GOOS == "windows" && proc.IsAdmin() {
+		scripts = append(scripts, "tether.ps1") // GitHub's Windows shows no prompt to an admin
+	}
+	args := []string{"connect", "--user", "Zoë and Bob", "--host", `C:\a folder\`, `say "hi"`, `\"`, `a\\b\\`, "$env:PATH; 'x'", "%PATH%"}
+	for _, script := range scripts {
+		code, out := runScript(script, "", nil, args...)
+		if got, want := arrived(), append([]string{"own-window"}, args...); code != 7 || !slices.Equal(got, want) {
+			t.Errorf("%s: exit %d, want 7; arrived: %q, want %q\n%s", script, code, got, want, out)
+		}
+		if !strings.Contains(out, "Windows asks for your permission") {
+			t.Errorf("%s does not say why Windows asks:\n%s", script, out)
+		}
+	}
+	for what, c := range map[string]struct {
+		stdin string
+		env   []string
+	}{
+		"a pipe":     {stdin: "a password\n"},
+		"a variable": {env: []string{"TETHER_QR=text"}},
+	} {
+		code, out := runScript("allowed.ps1", c.stdin, c.env, "connect")
+		if code != exitFailed || !strings.Contains(out, "cannot get past the admin prompt") || arrived() != nil {
+			t.Errorf("with input from %s: exit %d, arrived: %q\n%s", what, code, arrived(), out)
+		}
+	}
+	if code, out := runScript("refused.ps1", "", nil, "restore"); code != exitFailed || !strings.Contains(out, "nothing was changed: The operation was canceled") {
+		t.Errorf("after a no: exit %d\n%s", code, out)
 	}
 }

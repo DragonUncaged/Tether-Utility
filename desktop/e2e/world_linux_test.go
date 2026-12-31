@@ -275,10 +275,6 @@ func playRole(role string) {
 	web, err := net.Listen("tcp", ":80")
 	must(err)
 	go http.Serve(web, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/generate_204" {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
 		io.WriteString(w, role)
 	}))
 	echo, err := net.ListenPacket("udp4", siteIP+":9999")

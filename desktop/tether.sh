@@ -1,8 +1,9 @@
 #!/bin/sh
 # Starts the Tether Utility command on macOS and Linux. Run "tether.sh help".
 #
-# This script only finds the program and passes everything on to it. It uses the
-# "tether-utility" next to it, or builds that when Go is installed.
+# This script only finds the program and passes everything on to it, with admin
+# rights if it needs them. It uses the "tether-utility" next to it, or builds that
+# when Go is installed.
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -12,9 +13,13 @@ outdated() {
     [ ! -x "$bin" ] || [ -n "$(find "$here" \( -name '*.go' -o -name go.mod \) -newer "$bin" 2>/dev/null)" ]
 }
 
+# Building as root would leave root's files in somebody's folders.
+not_my_folder() {
+    [ "$(id -u)" = 0 ] && { [ -n "${SUDO_USER:-}" ] || [ -z "$(find "$here" -prune -user 0)" ]; }
+}
+
 if [ -f "$here/go.mod" ] && outdated; then
-    if [ -n "${SUDO_USER:-}" ]; then
-        # Building as root would leave root's files in your folders.
+    if not_my_folder; then
         [ -x "$bin" ] || {
             echo "Tether Utility is not built yet. Run this once without sudo first:" >&2
             echo "  $0 help" >&2
@@ -38,4 +43,17 @@ if [ ! -x "$bin" ]; then
     exit 1
 fi
 
+if [ "$(id -u)" != 0 ] && "$bin" needs-admin "$@"; then
+    command -v sudo >/dev/null || {
+        echo "This changes network settings, so run it as root. There is no sudo here to do that for you." >&2
+        exit 1
+    }
+    # sudo drops these unless it is told to keep them.
+    keep=
+    for name in TETHER_PASSWORD TETHER_QR TETHER_STATE_DIR TETHER_CACHE_DIR; do
+        eval "[ -z \"\${$name:-}\" ]" || keep="$keep,$name"
+    done
+    echo "This changes the network settings of this computer, so it needs your admin password." >&2
+    exec sudo ${keep:+"--preserve-env=${keep#,}"} -- "$bin" "$@"
+fi
 exec "$bin" "$@"

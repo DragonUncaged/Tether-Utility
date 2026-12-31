@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -304,6 +305,100 @@ func TestCommands(t *testing.T) {
 	}
 }
 
+// People choose no mode, so nothing they read may speak of one.
+func TestNoModeInSight(t *testing.T) {
+	texts := map[string]string{"an error": errNeedAdmin("connect").Error()}
+	_, texts["help"] = capture(t, "", "help")
+	for what, text := range texts {
+		for _, word := range []string{"--mode", "--local-port", "tunnel"} {
+			if strings.Contains(text, word) {
+				t.Errorf("%s mentions %q:\n%s", what, word, text)
+			}
+		}
+	}
+}
+
+func TestNeedsAdmin(t *testing.T) {
+	dir := testdir.New(t)
+	t.Setenv("TETHER_STATE_DIR", dir)
+	t.Setenv("TETHER_CACHE_DIR", testdir.New(t))
+	check := func(want bool, args ...string) {
+		t.Helper()
+		want = want && !proc.IsAdmin()
+		code, out := capture(t, "", append([]string{"needs-admin"}, args...)...)
+		if (code == exitOK) != want || out != "" {
+			t.Errorf("%q: exit %d, want admin rights: %v\n%s", args, code, want, out)
+		}
+	}
+	check(true, "connect")
+	check(true, "connect", "--host", "192.168.43.1", "--user", "a b")
+	check(true, "connect", "--mode", "tunnel")
+	check(false, "connect", "--mode", "local")
+	check(false, "connect", "--mode=local", "--qr")
+	// The command itself explains these, without asking for a password first.
+	check(false, "connect", "--mode", "system")
+	check(false, "connect", "--pasword", "x")
+	check(false, "connect", "-h")
+	check(false, "connect", "extra")
+	check(false)
+	check(false, "status")
+	check(false, "help")
+
+	check(false, "restore")
+	if err := stateStore().Save(netguard.State{Version: 1, Platform: runtime.GOOS}); err != nil {
+		t.Fatal(err)
+	}
+	check(true, "restore")
+	check(true, "restore", "--forget", "Ethernet 2")
+	check(false, "restore", "--forgot")
+	if err := stateStore().Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (session{PID: 1}).write(tunnelSessionPath()); err != nil {
+		t.Fatal(err)
+	}
+	check(true, "restore")
+}
+
+// An admin does not see what local mode has left behind, so that has to be gone
+// before the password is asked for.
+func TestNeedsAdminCleansUpLocalMode(t *testing.T) {
+	if proc.IsAdmin() {
+		t.Skip("an admin is never asked")
+	}
+	cache := testdir.New(t)
+	t.Setenv("TETHER_STATE_DIR", testdir.New(t))
+	t.Setenv("TETHER_CACHE_DIR", cache)
+	s := fakeEngine(t)
+	s.PID, s.LocalPort = 1<<30, 2080 // a command that is gone
+	if err := s.write(filepath.Join(cache, "sessions", "1.json")); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := capture(t, "", "needs-admin", "restore"); code == exitOK || s.engineRunning() || !strings.Contains(out, "port 2080") {
+		t.Errorf("exit %d, engine running: %v\n%s", code, s.engineRunning(), out)
+	}
+}
+
+func TestOwnWindowWaitsAfterAnError(t *testing.T) {
+	t.Setenv("TETHER_STATE_DIR", testdir.New(t))
+	t.Setenv("TETHER_CACHE_DIR", testdir.New(t))
+	const wait = "Press Enter to close this window."
+	for name, c := range map[string]struct {
+		args []string
+		code int
+		says string
+	}{
+		"an error in connect": {[]string{"connect", "--mode", "local", "--port", "70000", "--host", "1.2.3.4"}, exitFailed, "70000"},
+		"restore":             {[]string{"restore"}, exitOK, "Nothing to restore."},
+		"nothing":             {nil, exitUsage, "Commands"},
+	} {
+		if code, out := capture(t, "\n", append([]string{"own-window"}, c.args...)...); code != c.code ||
+			!strings.Contains(out, c.says) || !strings.HasSuffix(out, wait) {
+			t.Errorf("%s: exit %d, want %d, %q and then %q:\n%s", name, code, c.code, c.says, wait, out)
+		}
+	}
+}
+
 // Somebody will put the password at the end of the line. Do not repeat it.
 func TestExtraArgumentIsNotEchoed(t *testing.T) {
 	code, out := capture(t, "", "connect", "--host", "192.168.43.1", "hunter2")
@@ -424,9 +519,70 @@ func TestStatusAsksThePhone(t *testing.T) {
 	check("when the phone has stopped sharing", "No connection:", "does not answer")
 }
 
+// pace sets how often watch looks at the phone, for one test.
+func pace(t *testing.T, healthy, missing time.Duration) {
+	h, m := healthEvery, missingEvery
+	t.Cleanup(func() { healthEvery, missingEvery = h, m })
+	healthEvery, missingEvery = healthy, missing
+}
+
+// Every look wakes the phone up, so there may be only a few while all is well.
+func TestWatchLeavesAHealthyPhoneAlone(t *testing.T) {
+	if healthEvery < time.Minute || missingEvery > 10*time.Second {
+		t.Errorf("it looks every %v, and every %v while the phone is missing", healthEvery, missingEvery)
+	}
+	pace(t, 500*time.Millisecond, 5*time.Millisecond)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var looks atomic.Int64
+	var missing atomic.Bool
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			looks.Add(1)
+			if !missing.Load() {
+				io.ReadFull(c, make([]byte, 3)) // the greeting of a computer without a login
+				c.Write([]byte{5, 0})
+			}
+			c.Close()
+		}
+	}()
+	c := &connection{ph: phone{host: "127.0.0.1", port: ln.Addr().(*net.TCPAddr).Port}, mode: engine.ModeLocal}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	record := filepath.Join(t.TempDir(), "s.json")
+	go func() { defer close(done); c.watch(ctx, &engine.Process{}, c.note("", record)) }()
+	defer func() { cancel(); <-done }()
+
+	time.Sleep(1200 * time.Millisecond)
+	if n := looks.Load(); n < 1 || n > 2 {
+		t.Errorf("%d looks at a healthy phone, want 2", n)
+	}
+	missing.Store(true)
+	from, start := looks.Load(), time.Now()
+	for looks.Load() < from+20 {
+		if time.Since(start) > 5*time.Second { // the healthy pace would take 10
+			t.Fatalf("only %d looks at a missing phone", looks.Load()-from)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	missing.Store(false)
+	time.Sleep(300 * time.Millisecond) // it is found again
+	from = looks.Load()
+	time.Sleep(1200 * time.Millisecond)
+	if n := looks.Load() - from; n > 3 {
+		t.Errorf("%d looks after the phone came back, want 2 or 3", n)
+	}
+}
+
 func TestWatchSaysWhatChanged(t *testing.T) {
-	defer func(d time.Duration) { healthEvery = d }(healthEvery)
-	healthEvery = 20 * time.Millisecond
+	pace(t, 20*time.Millisecond, 20*time.Millisecond)
 	login := socks5.Auth{User: socks5test.User, Pass: socks5test.Pass}
 	for name, c := range map[string]struct {
 		auth          socks5.Auth

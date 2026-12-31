@@ -6,8 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"net"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -25,30 +23,42 @@ import (
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
 )
 
-// checkURL answers 204 with no content. Android phones use it themselves.
-const checkURL = "http://connectivitycheck.gstatic.com/generate_204"
-
-// healthEvery is the time between two looks at the phone. Tests shorten it.
-var healthEvery = 5 * time.Second
+// The time between two looks at the phone. Each one wakes it up, so they are rare
+// as long as it answers. Tests shorten both.
+var (
+	healthEvery  = time.Minute
+	missingEvery = 5 * time.Second
+)
 
 func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
 
-func cmdConnect(args []string) int {
+type connectFlags struct {
+	phone     phoneFlags
+	mode      string
+	localPort int
+	verbose   bool
+}
+
+func (f *connectFlags) set() *flag.FlagSet {
 	fs := flag.NewFlagSet("connect", flag.ContinueOnError)
-	var pf phoneFlags
-	pf.register(fs)
-	mode := fs.String("mode", string(engine.ModeTunnel), "")
-	localPort := fs.Int("local-port", 2080, "")
-	verbose := fs.Bool("verbose", false, "")
-	if code := parse(fs, args); code >= 0 {
+	f.phone.register(fs)
+	fs.StringVar(&f.mode, "mode", string(engine.ModeTunnel), "")
+	fs.IntVar(&f.localPort, "local-port", 2080, "")
+	fs.BoolVar(&f.verbose, "verbose", false, "")
+	return fs
+}
+
+func cmdConnect(args []string) int {
+	var f connectFlags
+	if code := parse(f.set(), args); code >= 0 {
 		return code
 	}
 	if err := trustDirs(); err != nil {
 		return fail(err)
 	}
-	m := engine.Mode(*mode)
+	m := engine.Mode(f.mode)
 	if m != engine.ModeTunnel && m != engine.ModeLocal {
-		fmt.Fprintf(os.Stderr, "connect: --mode must be tunnel or local, not %q.\n", *mode)
+		fmt.Fprintf(os.Stderr, "connect: --mode must be tunnel or local, not %q.\n", f.mode)
 		return exitUsage
 	}
 	if m == engine.ModeTunnel {
@@ -63,11 +73,11 @@ func cmdConnect(args []string) int {
 			}
 			return fail(netguard.ErrPending)
 		}
-	} else if err := portFree(*localPort); err != nil {
+	} else if err := portFree(f.localPort); err != nil {
 		return fail(err)
 	}
 
-	ph, err := pf.resolve(realInput())
+	ph, err := f.phone.resolve(realInput())
 	if err != nil {
 		return fail(err)
 	}
@@ -76,8 +86,8 @@ func cmdConnect(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
-	c := &connection{ph: ph, mode: m, localPort: *localPort}
-	if *verbose {
+	c := &connection{ph: ph, mode: m, localPort: f.localPort}
+	if f.verbose {
 		c.verbose = func(line string) { fmt.Fprintln(os.Stderr, "engine:", line) }
 	}
 	return c.run(ctx)
@@ -160,7 +170,6 @@ func (c *connection) runLocal(ctx context.Context, bin string, cfg []byte) int {
 	say("")
 	say("Connected. Set %s as the HTTP or SOCKS5 proxy in the apps that should", addr)
 	say("use the phone. Nothing else on this computer changes. Press Ctrl-C to stop.")
-	c.verify(ctx, &url.URL{Scheme: "http", Host: addr})
 
 	err = c.watch(ctx, p, n)
 	p.Stop()
@@ -240,8 +249,7 @@ func (c *connection) tunnel(ctx context.Context, bin string, cfg []byte, guard n
 		return err
 	}
 	say("")
-	say("Connected. This whole computer now uses the phone. Press Ctrl-C to stop.")
-	c.verify(ctx, nil)
+	say("Connected. Everything on this computer now uses the phone. Press Ctrl-C to stop.")
 	return c.watch(ctx, p, n)
 }
 
@@ -279,39 +287,10 @@ func (n *note) refused(now bool) {
 	}
 }
 
-// verify loads a tiny page through the connection. Failing only warns: the phone
-// may have no signal right now, and the connection starts to work once it does.
-func (c *connection) verify(ctx context.Context, proxy *url.URL) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	tr := &http.Transport{DisableKeepAlives: true}
-	if proxy != nil {
-		tr.Proxy = http.ProxyURL(proxy)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, checkURL, nil)
-	if err != nil {
-		return
-	}
-	resp, err := tr.RoundTrip(req)
-	if err == nil {
-		resp.Body.Close()
-		if resp.StatusCode == http.StatusNoContent {
-			say("A test page loaded through the phone.")
-			return
-		}
-		err = errors.New(resp.Status)
-	}
-	if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		say("Warning: a test page did not load through the phone (%v). Check that the phone itself is online.", err)
-	}
-}
-
 // watch waits for Ctrl-C (nil) or for the engine to die (an error), and reports
 // when the phone goes away and comes back.
 func (c *connection) watch(ctx context.Context, p *engine.Process, n *note) error {
-	tick := time.NewTicker(healthEvery)
-	defer tick.Stop()
-	misses, told := 0, ""
+	wait, missed, told := healthEvery, false, ""
 	tell := func(problem string) {
 		if problem != told {
 			told = problem
@@ -324,8 +303,9 @@ func (c *connection) watch(ctx context.Context, p *engine.Process, n *note) erro
 			return nil
 		case <-p.Done():
 			return p.Err()
-		case <-tick.C:
+		case <-time.After(wait):
 		}
+		wait = healthEvery
 		err := socks5.CheckAuth(ctx, c.ph.host, c.ph.port, c.ph.auth, 3*time.Second)
 		switch {
 		case ctx.Err() != nil:
@@ -333,22 +313,23 @@ func (c *connection) watch(ctx context.Context, p *engine.Process, n *note) erro
 			if told != "" {
 				say("The phone is back.")
 			}
-			misses, told = 0, ""
+			missed, told = false, ""
 			n.refused(false)
 		case errors.Is(err, socks5.ErrAuthRejected):
 			n.refused(true)
 			tell("The phone now has a different username or password. Press Ctrl-C and connect again.")
 		case errors.Is(err, socks5.ErrLoginWanted), errors.Is(err, socks5.ErrNoLoginWanted):
 			tell(fmt.Sprintf("No connection: %s. Press Ctrl-C and connect again.", loginChanged(errors.Is(err, socks5.ErrLoginWanted))))
-		case told != "":
 		default:
-			if misses++; misses < 2 {
-				continue
-			}
-			if c.mode == engine.ModeTunnel {
+			wait = missingEvery
+			switch {
+			case told != "":
+			case !missed:
+				missed = true // a single miss can be chance
+			case c.mode == engine.ModeTunnel:
 				tell("The phone has stopped answering. Traffic is stopped and does not fall back to another connection.\n" +
 					"It continues when the phone is back. To use your normal connection, press Ctrl-C.")
-			} else {
+			default:
 				tell("The phone has stopped answering. Apps that use the proxy port have no connection until it is back.")
 			}
 		}

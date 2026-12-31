@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"testing"
 )
 
 // ownGroup lets interruptGroup reach the command without reaching the test.
@@ -23,3 +24,10 @@ func killBoth(command, engine *os.Process) {
 func interruptGroup(p *os.Process) { syscall.Kill(-p.Pid, syscall.SIGINT) }
 
 func interrupt(p *os.Process) { p.Signal(os.Interrupt) }
+
+// launchAs is launch for another user.
+func launchAs(t *testing.T, env []string, cmd *exec.Cmd, who *syscall.Credential) *command {
+	t.Helper()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Credential: who}
+	return launchPrepared(t, env, cmd)
+}
