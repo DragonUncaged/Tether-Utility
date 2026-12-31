@@ -1,6 +1,20 @@
 # Building, testing and what is left to do
 
-## Building and testing
+## Building the app without Android Studio
+
+You need JDK 17, `adb`, and the Android SDK with platform 36 and build tools 35.0.0. In
+the `android` folder, on macOS and Linux:
+
+```sh
+export ANDROID_HOME=/path/to/your/android/sdk
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+In PowerShell, set the path with `$env:ANDROID_HOME = "C:\path\to\your\android\sdk"` and
+write `.\gradlew.bat` for `./gradlew`.
+
+## Testing
 
 ```sh
 scripts/test.sh                # all checks that change no network settings, side by side
@@ -8,8 +22,9 @@ scripts/test.sh go shell       # only some: go, vet, e2e, shell, android
 scripts/test-tunnel-linux.sh   # whole-computer mode, in disposable Linux containers
 ```
 
-The first needs Go; ShellCheck and the Android SDK are used if they are there. The
-second needs docker, podman or Apple's `container` as well.
+The first needs Go. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
+are there: without `pwsh`, the tests of the Windows network code are skipped. The second
+script needs docker, podman or Apple's `container` as well.
 
 You can try the command without a phone. In `desktop/`:
 
@@ -33,46 +48,59 @@ and `desktop/internal/brand/brand.go`.
 
 ## What was tested
 
-On 30 December 2026, on a Mac with Apple silicon:
+On 30 and 31 December 2026, on a Mac with Apple silicon:
 
 | What | How | Result |
 |---|---|---|
-| Go code | 79 unit tests with race detection; `go vet` for all three systems | pass |
-| Android app | 37 unit tests for the proxy, address rules, network choice and QR codes; lint with warnings as errors; debug build | pass |
+| Go code | 88 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
+| Android app | 41 unit tests for the proxy, address rules, network choice and QR codes; lint with warnings as errors; debug build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, stop, restart with a new password, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; wrong and missing password and private addresses refused | pass |
-| `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password | pass |
-| `--mode tunnel` | in **Linux containers**, through the app on the emulator, and against a stand-in: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill, with and without systemd-resolved | pass |
+| `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted | pass |
+| `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS** | pass |
+| A real phone | see below | works, with one open point |
 
-A cable took the place of Wi-Fi between computer and emulator, so no real radio link
-was involved. Of 1,200 requests in whole-computer mode through the app, two hung until
-they timed out. The cause is not known; 800 requests through the app alone all worked.
+**The real phone.** One Android phone, with its own hotspot and **Use my phone's hotspot or
+current Wi-Fi**, and a Mac with `--mode local`. The login was accepted, sing-box was
+downloaded, and 6 of 6 HTTPS requests worked. A separate Chrome window made all of its
+connections through the app; nobody checked what the pages looked like. The command's own
+test page failed right after connecting (error 502), and the cause is not known. Requests
+took 1.7 to 3.9 seconds through the app, and 1.6 to 9.8 seconds over the same hotspot
+without it. This was a build from before the last round of fixes.
+
+In the emulator tests a cable took the place of Wi-Fi. Of 1,200 requests in whole-computer
+mode through the app, two hung until they timed out. The cause is not known; 800 requests
+through the app alone all worked.
 
 **Not tested:**
 
-- a real phone, real mobile data, and any Android version but 15
+- on the real phone: whether it was on mobile data or on Wi-Fi during the test, its
+  Android version, **Create a hotspot**, the screen being off, UDP, and whole-computer mode
 - whole-computer mode on a real Mac, and on a Linux desktop outside a container
 - anything at all on Windows
 - the GitHub Actions workflow in `.github/workflows/test.yml`. It includes the Windows
   checks and has not run yet.
-- these commands: everything for Windows in the README; `sudo ./tether.sh connect`
-  and `restore` on macOS; `restore --forget`; and
+- these steps of the README: installing the app from the download page, building it in
+  Android Studio, the Chrome commands for Linux and Windows, everything else for Windows,
+  and `sudo ./tether.sh connect` and `restore` on macOS
+- `restore --forget`, the PowerShell form of the build commands above, and
   [restoring the network by hand](troubleshooting.md#restoring-the-network-by-hand)
 
 ### Checks to do on real devices
 
-1. Phone on mobile data, Wi-Fi off: **Create a hotspot**, join it with a computer, and
-   open a few sites with `--mode local`.
-2. The same with the phone's own hotspot and the second option.
+1. Phone on mobile data, Wi-Fi off, its own hotspot on: follow the README with
+   `--mode local` and open a few sites. Does the first test page load now?
+2. The same with **Create a hotspot** and the phone's own hotspot off.
 3. Screen off for 30 minutes during a download: does it continue?
 4. On a Mac, note `networksetup -getdnsservers Wi-Fi` and
    `networksetup -getinfo Wi-Fi`. Run `sudo ./tether.sh connect`, open sites, press
    Ctrl-C. Both must show the same as before.
 5. Again, but end it with `sudo pkill -9 tether-utility` and then
    `sudo ./tether.sh restore`.
-6. While connected, stop sharing on the phone: nothing may load until you press Ctrl-C.
+6. While connected, stop sharing on the phone: nothing may load until you press Ctrl-C,
+   and `./tether.sh status` must say that the phone does not answer.
 7. Steps 4 to 6 on Windows 11, with `Get-DnsClientServerAddress` and
    `Get-NetAdapterBinding -ComponentID ms_tcpip6`, and killing it in Task Manager.
 8. While connected, open a DNS leak test page: it may show only resolvers reached
@@ -80,7 +108,7 @@ they timed out. The cause is not known; 800 requests through the app alone all w
 
 ## Not done yet
 
-- Signed releases and app stores: you get a debug build, made by yourself.
+- Signed releases and app stores: the app is a debug build.
 - `desktop/cmd/tether-utility-gui/`: the start of a desktop window. It cannot connect.
   `desktop/internal/helper`, `wrapper` and `settings` belong to it, and so do most files
   in `schemas/`.

@@ -5,20 +5,30 @@ Android 13, Location must be on. If the phone does not let apps do it, use its o
 hotspot with the second option.
 
 **"The phone does not answer."** Is sharing still on? Is the computer on the phone's
-Wi-Fi? Do address and port match the screen? `./tether.sh probe --host ADDRESS` checks
-only this and sends no password.
+Wi-Fi? Does the address match the screen? If the app shows another port than 1080, add
+`--port`. `./tether.sh probe --host ADDRESS` checks only this and sends no password.
 
-**"The phone refused the username or password."** They change every time you start
-sharing. Take them from the app again.
+**"The phone refused the username or password"**, or `status` says the phone has a new
+password. Sharing was started again since. Take both from the app and connect again.
 
-**"The last session did not end cleanly."** Run `sudo ./tether.sh restore`, on Windows
-`tether.ps1 restore` as administrator. This is needed after the command was killed or
-the computer lost power while connected. After `--mode local` no admin rights are
-needed: `./tether.sh restore`.
+**"The last session did not end cleanly."** The command was killed, or the computer lost
+power, while connected. Run `restore`. After `--mode local` it needs no admin rights.
 
 **`restore` fails because a network adapter is gone for good.** Leave it out with
 `--forget`, for example `sudo ./tether.sh restore --forget en7`. `status` shows the
 names.
+
+**`restore` says it cannot tell** which network service, adapter or start of the computer
+the saved settings belong to. Then it changes nothing and keeps them. Do what the message
+says, or restore the network by hand as described below.
+
+**"Another program uses the routing rule numbers"** or **"the IPv6 route … could not be
+restored afterwards"** (Linux). `connect` stops before it changes anything, because it
+could not undo it cleanly. Use `--mode local`, or remove what the message names.
+
+**"… is not safe to use with admin rights."** Other programs can change the folder that
+the message names, so its contents cannot be trusted. Make it, and every folder above it,
+writable by the admin only.
 
 **Connected, but nothing loads.** Check that the phone itself is online. With
 `--verbose` you see what the engine does. That output names the sites you visit, so
@@ -56,4 +66,4 @@ netsh interface ipv4 set dnsservers name="Wi-Fi" source=dhcp
 Enable-NetAdapterBinding -Name "Wi-Fi" -ComponentID ms_tcpip6
 ```
 
-Then delete `network-restore.json`.
+Then delete `network-restore.json`, and `session.json` next to it if it is there.
