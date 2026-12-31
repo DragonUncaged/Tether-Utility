@@ -135,8 +135,8 @@ func TestAuthentication(t *testing.T) {
 			t.Fatal(err)
 		}
 		host, port := srv.HostPort()
-		if err := CheckAuth(context.Background(), host, port, c.auth, 2*time.Second); !errors.Is(err, c.want) {
-			t.Errorf("%s: CheckAuth = %v, want %v", c.name, err, c.want)
+		if err := CheckPlace(context.Background(), host, port, c.auth, 2*time.Second); !errors.Is(err, c.want) {
+			t.Errorf("%s: CheckPlace = %v, want %v", c.name, err, c.want)
 		}
 		conn, err := Dial(context.Background(), host, port, c.auth, "127.0.0.1", 9, 2*time.Second)
 		if c.want != nil && !errors.Is(err, c.want) {
@@ -242,7 +242,7 @@ func TestDialStopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if err := CheckAuth(ctx, host, port, good, 20*time.Second); err == nil {
+	if err := CheckPlace(ctx, host, port, good, 20*time.Second); err == nil {
 		t.Fatal("a silent server passed")
 	}
 	if d := time.Since(start); d > 5*time.Second {

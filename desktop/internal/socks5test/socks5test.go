@@ -126,6 +126,13 @@ func (s *Server) Requests() []Request {
 	return append([]Request(nil), s.reqs...)
 }
 
+// SetFull changes Options.Full while the server runs.
+func (s *Server) SetFull(full bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.o.Full = full
+}
+
 // Close stops the listener, drops every connection and waits for the handlers.
 func (s *Server) Close() {
 	s.ln.Close()
@@ -194,10 +201,11 @@ func (s *Server) handle(c *net.TCPConn) {
 	}
 	s.mu.Lock()
 	s.reqs = append(s.reqs, Request{Cmd: req[1], Host: host, Port: port})
+	full := s.o.Full
 	s.mu.Unlock()
 
 	switch {
-	case s.o.Mode == ModeRefuse || s.o.Full:
+	case s.o.Mode == ModeRefuse || full:
 		reply(c, 2, netip.AddrPort{})
 	case req[1] == 1:
 		s.connect(c, host, port)

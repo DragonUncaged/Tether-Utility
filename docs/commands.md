@@ -19,8 +19,9 @@ wrong usage and 3 when network settings are still waiting to be restored.
 
 Ctrl-C puts the settings back. If the internet does not work after a crash or a restart, run `./tether.sh restore`.
 
-While you are connected, the command looks once a minute whether the phone is still there, and every few seconds while
-it is not. So it can take a minute until it says that the phone has stopped answering.
+While you are connected, the command looks once a minute whether the phone is still there and has room for this
+computer, and every few seconds while one of the two is not so. So it can take a minute until it says that the phone has
+stopped answering or serves too many other devices.
 
 ## Giving the details yourself
 

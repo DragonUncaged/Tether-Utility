@@ -112,21 +112,10 @@ func Dial(ctx context.Context, proxyHost string, proxyPort int, auth Auth, targe
 	return conn, nil
 }
 
-// CheckAuth connects and logs in, then hangs up. It returns nil when the phone
-// is there and takes auth as it is, like the engine will offer it.
-func CheckAuth(ctx context.Context, proxyHost string, proxyPort int, auth Auth, timeout time.Duration) error {
-	conn, stop, err := open(ctx, proxyHost, proxyPort, auth, timeout)
-	if err != nil {
-		return err
-	}
-	stop()
-	return conn.Close()
-}
-
-// CheckPlace is CheckAuth, and then asks for a UDP association and gives it back at
-// once. That uses no internet. It returns ErrDeviceLimit if the phone serves no more
-// devices. Otherwise the phone counts this computer as one from then on, whether or not
-// it can do UDP.
+// CheckPlace connects and logs in, asks for a UDP association and gives it back at once.
+// That uses no internet. It returns nil when the phone is there, takes auth as it is, like
+// the engine will offer it, and has room for this computer, which it then counts as a
+// device, whether or not it can do UDP. Without room it returns ErrDeviceLimit.
 func CheckPlace(ctx context.Context, proxyHost string, proxyPort int, auth Auth, timeout time.Duration) error {
 	conn, stop, err := open(ctx, proxyHost, proxyPort, auth, timeout)
 	if err != nil {

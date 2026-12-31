@@ -624,7 +624,8 @@ func pace(t *testing.T, healthy, missing time.Duration) {
 	healthEvery, missingEvery = healthy, missing
 }
 
-// Every look wakes the phone up, so there may be only a few while all is well.
+// Every look wakes the phone up, so there may be only a few while all is well, and none
+// of them may use the phone's internet.
 func TestWatchLeavesAHealthyPhoneAlone(t *testing.T) {
 	if healthEvery < time.Minute || missingEvery > 10*time.Second {
 		t.Errorf("it looks every %v, and every %v while the phone is missing", healthEvery, missingEvery)
@@ -635,7 +636,7 @@ func TestWatchLeavesAHealthyPhoneAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	var looks, asked atomic.Int64
+	var looks, sites atomic.Int64
 	var missing atomic.Bool
 	go func() {
 		for {
@@ -647,8 +648,11 @@ func TestWatchLeavesAHealthyPhoneAlone(t *testing.T) {
 			if !missing.Load() {
 				io.ReadFull(c, make([]byte, 3)) // the greeting of a computer without a login
 				c.Write([]byte{5, 0})
-				if _, err := io.ReadFull(c, make([]byte, 10)); err == nil {
-					asked.Add(1)
+				var request [10]byte
+				if _, err := io.ReadFull(c, request[:]); err == nil {
+					if request[1] != socks5.CmdUDPAssociate {
+						sites.Add(1)
+					}
 					c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
 				}
 			}
@@ -666,9 +670,6 @@ func TestWatchLeavesAHealthyPhoneAlone(t *testing.T) {
 	if n := looks.Load(); n < 1 || n > 2 {
 		t.Errorf("%d looks at a healthy phone, want 2", n)
 	}
-	if n := asked.Load(); n != 0 {
-		t.Errorf("a healthy phone was asked for %d connections", n)
-	}
 	missing.Store(true)
 	from, start := looks.Load(), time.Now()
 	for looks.Load() < from+20 {
@@ -684,8 +685,65 @@ func TestWatchLeavesAHealthyPhoneAlone(t *testing.T) {
 	if n := looks.Load() - from; n > 3 {
 		t.Errorf("%d looks after the phone came back, want 2 or 3", n)
 	}
-	if n := asked.Load(); n != 1 {
-		t.Errorf("a phone that came back was asked %d times whether it has room, want once", n)
+	if n := sites.Load(); n != 0 {
+		t.Errorf("the phone was asked for %d connections to the internet", n)
+	}
+}
+
+// Another device can take this computer's place while no look fails.
+func TestWatchNoticesTheDeviceLimit(t *testing.T) {
+	pace(t, 20*time.Millisecond, 20*time.Millisecond)
+	for name, c := range map[string]struct {
+		mode string
+		auth socks5.Auth
+	}{
+		"no login": {socks5test.ModeOpen, socks5.Auth{}},
+		"a login":  {socks5test.ModeOK, socks5.Auth{User: socks5test.User, Pass: socks5test.Pass}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("TETHER_STATE_DIR", testdir.New(t))
+			t.Setenv("TETHER_CACHE_DIR", testdir.New(t))
+			sharing, err := socks5test.Start(c.mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sharing.Close()
+			at := phone{auth: c.auth}
+			at.host, at.port = sharing.HostPort()
+			s := fakeEngine(t)
+			s.Host, s.Port, s.NoLogin = at.host, at.port, c.auth == socks5.Auth{}
+			n := &note{tunnelSessionPath(), s}
+			if err := n.ready(); err != nil {
+				t.Fatal(err)
+			}
+			if _, out := capture(t, "", "status"); !strings.Contains(out, "Connected: ") {
+				t.Errorf("before, status says %q", out)
+			}
+
+			_, out := captureFunc(t, "", func() int {
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					(&connection{ph: at, mode: engine.ModeLocal}).watch(ctx, &engine.Process{}, n)
+				}()
+				defer func() { cancel(); <-done }()
+				time.Sleep(10 * healthEvery)
+				sharing.SetFull(true)
+				// The second refusal shows that watch is done with the first.
+				from := len(sharing.Requests())
+				for start := time.Now(); len(sharing.Requests()) < from+2 && time.Since(start) < 5*time.Second; {
+					time.Sleep(time.Millisecond)
+				}
+				return exitOK
+			})
+			if !strings.HasPrefix(out, "No connection: "+noRoom) || strings.Count(out, "\n") != 1 {
+				t.Errorf("it says %q", out)
+			}
+			if _, out := capture(t, "", "status"); !strings.HasPrefix(out, "No connection: "+noRoom) {
+				t.Errorf("status says %q", out)
+			}
+		})
 	}
 }
 

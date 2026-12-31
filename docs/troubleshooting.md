@@ -43,8 +43,8 @@ other one shares. The app looks once a minute, and at once when you open it.
 
 **"The other phone already serves as many devices as its owner allows."** There is a limit under
 **Advanced** on the sharing phone. Disconnect another device, wait a minute and a half, and connect
-again. If this comes up while you are connected, because sharing was started again, just wait: it goes
-on when there is room.
+again. If this comes up while you are connected, another device has taken this computer's place. Just
+wait: it goes on when there is room.
 
 **No internet after "Disconnect".** "Block connections without VPN" is on in Android's
 VPN settings. Turn it off there, or connect again.

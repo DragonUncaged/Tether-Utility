@@ -306,11 +306,7 @@ func (c *connection) watch(ctx context.Context, p *engine.Process, n *note) erro
 		case <-time.After(wait):
 		}
 		wait = healthEvery
-		look := socks5.CheckAuth
-		if missed || told != "" {
-			look = socks5.CheckPlace
-		}
-		err := look(ctx, c.ph.host, c.ph.port, c.ph.auth, 3*time.Second)
+		err := socks5.CheckPlace(ctx, c.ph.host, c.ph.port, c.ph.auth, 3*time.Second)
 		switch {
 		case ctx.Err() != nil:
 		case err == nil:
