@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -153,6 +154,81 @@ func TestAuthentication(t *testing.T) {
 		if a.Validate() == nil {
 			t.Errorf("Auth with lengths %d/%d was accepted", len(a.User), len(a.Pass))
 		}
+	}
+}
+
+// outgoing is the stand-in phone's way to the internet over UDP.
+type outgoing struct {
+	net.PacketConn
+	sent   atomic.Int64
+	closed chan struct{}
+}
+
+func (o *outgoing) WriteTo(b []byte, to net.Addr) (int, error) {
+	o.sent.Add(1)
+	return o.PacketConn.WriteTo(b, to)
+}
+
+func (o *outgoing) Close() error {
+	defer close(o.closed)
+	return o.PacketConn.Close()
+}
+
+func TestCheckPlace(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		mode string
+		auth Auth
+		full bool
+		want error
+	}{
+		{"room, a login", socks5test.ModeOK, good, false, nil},
+		{"room, no login", socks5test.ModeOpen, Auth{}, false, nil},
+		{"no room, a login", socks5test.ModeOK, good, true, ErrDeviceLimit},
+		{"no room, no login", socks5test.ModeOpen, Auth{}, true, ErrDeviceLimit},
+		{"no room, a wrong password", socks5test.ModeOK, Auth{good.User, "nope"}, true, ErrAuthRejected},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			udp := &outgoing{closed: make(chan struct{})}
+			srv, err := socks5test.Listen(socks5test.Options{Mode: c.mode, Full: c.full, ListenPacket: func() (net.PacketConn, error) {
+				p, err := net.ListenPacket("udp4", "127.0.0.1:0")
+				udp.PacketConn = p
+				return udp, err
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer srv.Close()
+			host, port := srv.HostPort()
+			if err := CheckPlace(context.Background(), host, port, c.auth, 5*time.Second); !errors.Is(err, c.want) {
+				t.Errorf("got %v, want %v", err, c.want)
+			}
+			if c.want != nil {
+				return
+			}
+			select {
+			case <-udp.closed:
+			case <-time.After(5 * time.Second):
+				t.Error("the association is still open")
+			}
+			if n := udp.sent.Load(); n != 0 {
+				t.Errorf("the phone sent %d packets to the internet", n)
+			}
+			if reqs := srv.Requests(); len(reqs) != 1 || reqs[0].Cmd != CmdUDPAssociate {
+				t.Errorf("the phone was asked for %+v", reqs)
+			}
+		})
+	}
+
+	// A phone that can do no UDP still lets this computer in.
+	srv, err := socks5test.Listen(socks5test.Options{ListenPacket: func() (net.PacketConn, error) { return nil, errors.New("no socket") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	host, port := srv.HostPort()
+	if err := CheckPlace(context.Background(), host, port, good, 5*time.Second); err != nil {
+		t.Errorf("without UDP: %v", err)
 	}
 }
 

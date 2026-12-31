@@ -13,7 +13,6 @@ import (
 	"net"
 	"os"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -41,7 +40,7 @@ func Probe(ctx context.Context, host string, port int, timeout time.Duration) Re
 	d := net.Dialer{Timeout: timeout}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
-		return Result{Err: "dial: " + err.Error(), Unreached: !errors.Is(err, syscall.ECONNREFUSED)}
+		return Result{Err: "dial: " + err.Error(), Unreached: !refused(err)}
 	}
 	defer conn.Close()
 

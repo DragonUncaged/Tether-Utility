@@ -77,6 +77,7 @@ type session struct {
 	NoLogin   bool      `json:"noLogin,omitempty"` // connected without a login
 	Ready     bool      `json:"ready"`             // the engine has reported that it is up
 	Refused   bool      `json:"refused,omitempty"` // the phone no longer accepts the login
+	Full      bool      `json:"full,omitempty"`    // the phone has no room for this computer any more
 }
 
 func (s session) write(path string) error {

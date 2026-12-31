@@ -137,10 +137,10 @@ The other device then asks for it. Without it, everyone who has your hotspot's p
 
 **Something does not work?** See [Troubleshooting](docs/troubleshooting.md).
 
-**Has it been tested?** Partly. On 31 December 2026 a whole Mac used the internet of one real Android phone for at
-least 25 minutes, with an earlier version of the app. Sites loaded, sometimes slowly, and we do not know why. This
-version of the app has not been on a real phone yet. Nobody has used it on a real Windows computer or between two
-real phones.
+**Has it been tested?** Partly. On 31 December 2026 a whole Mac used the internet of one real Android phone for almost
+an hour, with an earlier version of the app. Sites loaded, sometimes slowly, and we do not know why. Ctrl-C put the
+Mac's network settings back. This version of the app has not been on a real phone yet. Nobody has used it on a real
+Windows computer or between two real phones.
 [Everything that was tested](docs/development.md#what-was-tested)
 
 ## More

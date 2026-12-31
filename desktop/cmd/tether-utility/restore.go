@@ -256,10 +256,25 @@ func (s session) report(what string) {
 		say("No connection: %s. Press Ctrl-C and connect again.", loginChanged(answer.AuthRequired))
 	case s.Refused:
 		say("No connection: the phone at %s has a new username or password. Press Ctrl-C and connect again.", phone)
+	case s.noRoom():
+		say("No connection: %s Until there is room again, %s has no internet.", deviceLimit, what)
 	default:
 		say("Connected: %s uses the phone at %s, since %s.", what, phone, s.Since.Local().Format("15:04 on 2 Jan"))
 	}
 }
+
+// noRoom tells whether the phone turns this computer away. Without a login it asks the
+// phone. With one it cannot, and relies on what the running connection has noticed.
+func (s session) noRoom() bool {
+	if !s.NoLogin {
+		return s.Full
+	}
+	err := socks5.CheckPlace(context.Background(), s.Host, s.Port, socks5.Auth{}, 3*time.Second)
+	return errors.Is(err, socks5.ErrDeviceLimit)
+}
+
+// deviceLimit is worded as in the phone apps.
+const deviceLimit = "The other phone already serves as many devices as its owner allows."
 
 // loginChanged says that the setting in the app is not what it was when connecting.
 func loginChanged(wanted bool) string {
@@ -281,6 +296,8 @@ func explain(err error) string {
 		return "the phone refused the username or password. Use the ones that the app shows while it is sharing"
 	case errors.Is(err, socks5.ErrLoginWanted), errors.Is(err, socks5.ErrNoLoginWanted):
 		return loginChanged(errors.Is(err, socks5.ErrLoginWanted)) + ". Connect again"
+	case errors.Is(err, socks5.ErrDeviceLimit):
+		return deviceLimit
 	case errors.Is(err, netguard.ErrPending):
 		return "the last session did not end cleanly and its network settings are not restored yet. Run \"restore\" first"
 	case errors.As(err, &ne) && strings.HasPrefix(err.Error(), "socks5: dial proxy"):

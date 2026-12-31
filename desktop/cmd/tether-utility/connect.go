@@ -101,7 +101,7 @@ type connection struct {
 }
 
 func (c *connection) run(ctx context.Context) int {
-	if err := socks5.CheckAuth(ctx, c.ph.host, c.ph.port, c.ph.auth, 5*time.Second); err != nil {
+	if err := socks5.CheckPlace(ctx, c.ph.host, c.ph.port, c.ph.auth, 5*time.Second); err != nil {
 		return failOrCancelled(ctx, err)
 	}
 
@@ -280,9 +280,9 @@ func (n *note) ready() error {
 	return n.s.write(n.path)
 }
 
-func (n *note) refused(now bool) {
-	if n.s.Refused != now {
-		n.s.Refused = now
+func (n *note) problem(refused, full bool) {
+	if n.s.Refused != refused || n.s.Full != full {
+		n.s.Refused, n.s.Full = refused, full
 		_ = n.s.write(n.path) // only "status" is the worse for it
 	}
 }
@@ -306,20 +306,28 @@ func (c *connection) watch(ctx context.Context, p *engine.Process, n *note) erro
 		case <-time.After(wait):
 		}
 		wait = healthEvery
-		err := socks5.CheckAuth(ctx, c.ph.host, c.ph.port, c.ph.auth, 3*time.Second)
+		look := socks5.CheckAuth
+		if missed || told != "" {
+			look = socks5.CheckPlace
+		}
+		err := look(ctx, c.ph.host, c.ph.port, c.ph.auth, 3*time.Second)
 		switch {
 		case ctx.Err() != nil:
 		case err == nil:
+			n.problem(false, false)
 			if told != "" {
 				say("The phone is back.")
 			}
 			missed, told = false, ""
-			n.refused(false)
 		case errors.Is(err, socks5.ErrAuthRejected):
-			n.refused(true)
+			n.problem(true, false)
 			tell("The phone now has a different username or password. Press Ctrl-C and connect again.")
 		case errors.Is(err, socks5.ErrLoginWanted), errors.Is(err, socks5.ErrNoLoginWanted):
 			tell(fmt.Sprintf("No connection: %s. Press Ctrl-C and connect again.", loginChanged(errors.Is(err, socks5.ErrLoginWanted))))
+		case errors.Is(err, socks5.ErrDeviceLimit):
+			wait = missingEvery
+			n.problem(false, true)
+			tell("No connection: " + deviceLimit + " It continues when there is room again. To stop, press Ctrl-C.")
 		default:
 			wait = missingEvery
 			switch {

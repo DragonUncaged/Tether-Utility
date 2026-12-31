@@ -41,8 +41,10 @@ not ask, another VPN app is set to "Always-on" in Android's VPN settings. Turn t
 stopped sharing. It continues by itself when this phone is on the hotspot again and the
 other one shares. The app looks once a minute, and at once when you open it.
 
-**Connected, but every site is refused.** The sharing phone may have a limit on devices.
-Disconnect another one and wait a minute and a half.
+**"The other phone already serves as many devices as its owner allows."** There is a limit under
+**Advanced** on the sharing phone. Disconnect another device, wait a minute and a half, and connect
+again. If this comes up while you are connected, because sharing was started again, just wait: it goes
+on when there is room.
 
 **No internet after "Disconnect".** "Block connections without VPN" is on in Android's
 VPN settings. Turn it off there, or connect again.

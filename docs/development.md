@@ -18,7 +18,9 @@ the package, not the app. The second script needs docker, podman or Apple's `con
 well. The third needs the Android SDK with the NDK, the emulator and one system image, about
 4 GB of memory and 8 GB of free disk. The two emulators write only about 3 GB, but each one
 refuses to start with less than 7.4 GB free. The script makes its own emulators, waits until
-they have mobile data and deletes them afterwards.
+they have mobile data and the connecting one a working Wi-Fi, and deletes them afterwards.
+Now and then a new Android 15 emulator is without one of the two. Then the script turns
+airplane mode on and off, or joins the Wi-Fi again, and says so.
 
 You can try the command without a phone. In `desktop/`:
 
@@ -76,7 +78,7 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 
 | What | How | Result |
 |---|---|---|
-| Go code | 94 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
+| Go code | 97 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
 | Android app | 95 unit tests for the proxy, when devices come and go, the device limit, the password setting, address rules, network choice, when the app looks at its networks, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
@@ -156,10 +158,12 @@ connecting (error 502), and the cause is not known. Requests took 1.7 to 3.9 sec
 through the app, and 1.6 to 9.8 seconds over the same hotspot without it.
 
 **A whole computer on a real phone.** On 31 December 2026 one Mac used one Android phone's hotspot
-with `./tether.sh connect`, for at least 25 minutes. The app was an earlier build, from before it
+with `./tether.sh connect`, from 17:44 to about 18:40. The app was an earlier build, from before it
 shared over its own hotspot only. Sites loaded through the tunnel, sometimes slowly: of 9 small pages in a row, 5 took
-0.9 to 3.3 seconds and 4 took longer than 4 seconds. The cause is not known. Whether Ctrl-C put
-the Mac's settings back is not confirmed yet.
+0.9 to 3.3 seconds and 4 took longer than 4 seconds. The cause is not known. Ctrl-C put
+the Mac's settings back: afterwards no DNS server set by hand was left on the Wi-Fi, IPv6 was back to
+automatic, and the default route was the normal router. No engine process and no saved restore file
+were left, `status` said "Not connected", and a site loaded in 0.1 seconds.
 
 **On GitHub.** `.github/workflows/test.yml` runs for every change of a pull request, and all of
 these must pass. The computers are GitHub's own, with a stand-in for the phone:
@@ -199,8 +203,7 @@ through the app alone all worked.
   Android version, the screen being off, and UDP
 - the app as it is now on any real phone
 - whole-computer mode on somebody's own Windows computer, and on a Linux desktop outside a
-  container. On somebody's own Mac: putting the settings back, and what happens when the phone
-  disappears
+  container. On somebody's own Mac: what happens when the phone disappears
 - on macOS and Windows: that nothing goes around the phone when it disappears in
   whole-computer mode
 - on Windows: Windows 10 and 11, ARM64, a real phone, Ctrl-C in `tether.ps1` after piped
@@ -211,8 +214,9 @@ through the app alone all worked.
   makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
   or Bluetooth, and a second phone that is refused because of the device limit
 - a release signed with a key of your own, installed over an older one
-- on GitHub: the job `android-emulator`, with the two emulators. It has never run there, so a
-  failure does not count yet; see the comment in the workflow.
+- on GitHub: the job `android-emulator`, with the two emulators. It has run there once and
+  failed: one emulator had no mobile data, another one no way out through its Wi-Fi. It has
+  not passed there yet, so a failure does not count yet; see the comment in the workflow.
 - these steps of the README: installing the app from the download page, the password prompt
   on somebody's own Mac, and everything for Windows, its admin prompt included
 - building the app in Android Studio

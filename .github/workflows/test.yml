@@ -159,7 +159,7 @@ jobs:
           path: android/app/build/reports
           retention-days: 7
 
-  # Two linked emulators. This has never run on GitHub yet, so for now a failure
+  # Two linked emulators. This has not passed on GitHub yet, so for now a failure
   # informs but does not block. Remove continue-on-error once it has passed.
   android-emulator:
     strategy:
