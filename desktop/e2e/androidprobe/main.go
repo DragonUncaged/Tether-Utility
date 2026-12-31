@@ -140,6 +140,22 @@ func sniff(seconds string) error {
 	}
 	var mu sync.Mutex
 	seen := map[string]bool{}
+	owners := map[uint16]string{}
+	look := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for port, s := range sockets() {
+			if s.uid != "0" { // which it is too once the program has closed it
+				owners[port] = s.uid
+			}
+		}
+	}
+	look()
+	go func() {
+		for range time.Tick(100 * time.Millisecond) {
+			look()
+		}
+	}()
 	links, err := net.Interfaces()
 	if err != nil {
 		return err
@@ -172,7 +188,15 @@ func sniff(seconds string) error {
 					if !seen[flow] {
 						seen[flow] = true
 						if port != 0 {
-							flow += " " + owner(port)
+							s := sockets()[port]
+							if s.uid == "" || s.uid == "0" {
+								if uid := owners[port]; uid != "" {
+									s.uid = uid
+								} else {
+									s.uid += fmt.Sprintf("?state=%s,opens=%t", s.state, opens(buf[:n]))
+								}
+							}
+							flow += " uid=" + s.uid
 						}
 						fmt.Println(name, flow)
 					}
@@ -187,18 +211,31 @@ func sniff(seconds string) error {
 	return nil
 }
 
-// owner returns the user ID of the program that uses a local TCP port.
-func owner(port uint16) string {
+type tcpSocket struct{ uid, state string }
+
+// sockets returns the TCP sockets there are, by local port.
+func sockets() map[uint16]tcpSocket {
+	all := map[uint16]tcpSocket{}
 	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 		b, _ := os.ReadFile(table)
 		for _, line := range strings.Split(string(b), "\n") {
 			f := strings.Fields(line)
-			if len(f) > 7 && strings.HasSuffix(f[1], fmt.Sprintf(":%04X", port)) {
-				return "uid=" + f[7]
+			if len(f) < 8 {
+				continue
+			}
+			_, port, _ := strings.Cut(f[1], ":")
+			if p, err := strconv.ParseUint(port, 16, 16); err == nil {
+				all[uint16(p)] = tcpSocket{uid: f[7], state: f[3]}
 			}
 		}
 	}
-	return "uid=?"
+	return all
+}
+
+// opens is true for the first packet of a TCP connection over IPv4.
+func opens(p []byte) bool {
+	at := int(p[0]&15)*4 + 13
+	return p[0]>>4 == 4 && len(p) > at && p[at]&2 != 0
 }
 
 // describe returns the flow a packet belongs to, and for TCP the local port.

@@ -5,7 +5,7 @@
 
 function Read-Fake {
     # Windows PowerShell 5.1 passes on an array from ConvertFrom-Json in one piece.
-    $all = Get-Content -Raw -LiteralPath $env:FAKE_ADAPTERS | ConvertFrom-Json
+    $all = Get-Content -Raw -Encoding UTF8 -LiteralPath $env:FAKE_ADAPTERS | ConvertFrom-Json
     foreach ($a in $all) { $a }
 }
 

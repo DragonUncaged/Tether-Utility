@@ -8,7 +8,6 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
-import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -18,7 +17,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.runtime.Composable
@@ -29,7 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import androidx.core.content.pm.PackageInfoCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.connect.ConnectError
 import com.dragonuncaged.tetherutility.connect.ConnectForm
@@ -39,32 +41,28 @@ import com.dragonuncaged.tetherutility.connect.Target
 import com.dragonuncaged.tetherutility.connect.isNearOthers
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.share.LimitsForm
+import com.dragonuncaged.tetherutility.share.Link
 import com.dragonuncaged.tetherutility.share.LoginSetting
-import com.dragonuncaged.tetherutility.share.Method
-import com.dragonuncaged.tetherutility.share.ShareError
 import com.dragonuncaged.tetherutility.share.ShareLimits
 import com.dragonuncaged.tetherutility.share.ShareService
 import com.dragonuncaged.tetherutility.share.ShareState
+import com.dragonuncaged.tetherutility.share.watchLink
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 class MainActivity : ComponentActivity() {
     /** What to go on with once the user has answered Android's questions. */
-    private var pendingMethod = Method.HOTSPOT
     private var pendingTarget: Target? = null
     private var login by mutableStateOf(LoginSetting())
+    private var link by mutableStateOf<Link?>(null)
+    private var version = ""
 
     private var showScanner: () -> Unit = {}
 
     // Without the notification permission everything works all the same, only
     // without a notification. So that answer does not matter below.
 
-    private val askToShare = registerForActivityResult(RequestMultiplePermissions()) {
-        if (pendingMethod == Method.HOTSPOT && !granted(HOTSPOT_PERMISSION)) {
-            ShareService.report(ShareError.PERMISSION)
-        } else {
-            startSharing()
-        }
-    }
+    private val askToNotifyAndShare = registerForActivityResult(RequestPermission()) { startSharing() }
 
     private val askToNotify = registerForActivityResult(RequestPermission()) { askForVpn() }
 
@@ -78,16 +76,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingMethod = Method.entries[savedInstanceState?.getInt(PENDING_METHOD) ?: 0]
         pendingTarget = savedInstanceState?.getString(PENDING_TARGET)?.let(Json::decodeFromString)
         login = ShareService.loginStore(this).load()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                watchLink(getSystemService(ConnectivityManager::class.java)).collect { link = it }
+            }
+        }
+        val app = packageManager.getPackageInfo(packageName, 0)
+        version = getString(R.string.version, app.versionName, PackageInfoCompat.getLongVersionCode(app))
         enableEdgeToEdge()
         setContent { AppTheme { App() } }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putInt(PENDING_METHOD, pendingMethod.ordinal)
         outState.putString(PENDING_TARGET, pendingTarget?.let(Json::encodeToString))
     }
 
@@ -95,58 +98,60 @@ class MainActivity : ComponentActivity() {
     private fun App() {
         val share by ShareService.state.collectAsStateWithLifecycle()
         val connect by ConnectService.state.collectAsStateWithLifecycle()
-        var screen by rememberSaveable {
-            mutableStateOf(if (ConnectService.state.value is ConnectState.Stopped) Screen.SHARE else Screen.CONNECT)
+        var place by rememberSaveable {
+            mutableStateOf(if (ConnectService.state.value == ConnectState.Stopped()) Place.START else Place.CONNECT)
         }
         var form by rememberSaveable(stateSaver = ConnectFormSaver) { mutableStateOf(ConnectForm()) }
-        showScanner = { screen = Screen.SCAN }
-        when (screen) {
-            Screen.SHARE -> ShareTab(share) { screen = it }
-            Screen.CONNECT -> ConnectTab(connect, form, { form = it }) { screen = it }
-            Screen.SCAN -> ScanPage(
+        showScanner = { place = Place.SCAN }
+        // The phone does one job at a time, so while it does one there is no way to the other.
+        val connecting = connect !is ConnectState.Stopped
+        LaunchedEffect(connecting) { if (connecting) place = Place.CONNECT }
+        val shown = when {
+            connecting -> Place.CONNECT
+            share !is ShareState.Stopped -> Place.START
+            else -> place
+        }
+        when (shown) {
+            Place.START -> Share(share) { place = Place.CONNECT }
+            Place.CONNECT -> Connect(connect, form, { form = it }, { place = it })
+            Place.SCAN -> ScanPage(
                 onFound = {
                     form = ConnectForm.of(it)
                     ConnectService.forgetPhone()
-                    screen = Screen.CONNECT
+                    place = Place.CONNECT
                 },
-                onBack = { screen = Screen.CONNECT },
+                onBack = { place = Place.CONNECT },
             )
-            Screen.LICENCES -> LicencesPage { screen = Screen.SHARE }
+            Place.LICENCES -> LicencesPage { place = Place.CONNECT }
         }
     }
 
     @Composable
-    private fun ShareTab(state: ShareState, onScreen: (Screen) -> Unit) {
-        var method by rememberSaveable { mutableStateOf(Method.HOTSPOT) }
+    private fun Share(state: ShareState, onOtherPhone: () -> Unit) {
         var devices by rememberSaveable { mutableStateOf(settings.getString(DEVICES, null).orEmpty()) }
         var gigabytes by rememberSaveable { mutableStateOf(settings.getString(GIGABYTES, null).orEmpty()) }
-        val limits = LimitsForm(devices, gigabytes)
-        val action = if (state is ShareState.Stopped) {
-            Action(R.string.start, enabled = login.isUsable && limits.limits() != null) {
+        ShareScreen(
+            state, link, login, LimitsForm(devices, gigabytes), version,
+            // The service reads the file, so show only what is in there.
+            onLogin = { if (ShareService.loginStore(this).save(it)) login = it },
+            onLimits = { devices = it.devices; gigabytes = it.gigabytes },
+            onHotspotSettings = ::openHotspotSettings,
+            onStart = {
                 settings.edit { putString(DEVICES, devices).putString(GIGABYTES, gigabytes) }
-                share(method)
-            }
-        } else {
-            Action(R.string.stop, ends = true) { ShareService.stop(this) }
-        }
-        TabsFrame(Screen.SHARE, onScreen, action) {
-            ShareContent(
-                state, method, { method = it },
-                login,
-                // The service reads the file, so show only what is in there.
-                { if (ShareService.loginStore(this).save(it)) login = it },
-                limits, { devices = it.devices; gigabytes = it.gigabytes },
-                ::copy, ::openSettings,
-            )
-        }
+                share()
+            },
+            onStop = { ShareService.stop(this) },
+            onCopy = ::copy,
+            onOtherPhone = onOtherPhone,
+        )
     }
 
     @Composable
-    private fun ConnectTab(
+    private fun Connect(
         state: ConnectState,
         form: ConnectForm,
         onForm: (ConnectForm) -> Unit,
-        onScreen: (Screen) -> Unit,
+        onPlace: (Place) -> Unit,
     ) {
         var showProblems by rememberSaveable { mutableStateOf(false) }
         var pasteFailed by rememberSaveable { mutableStateOf(false) }
@@ -165,7 +170,7 @@ class MainActivity : ComponentActivity() {
         }
         val actions = ConnectActions(
             scan = {
-                if (granted(Manifest.permission.CAMERA)) onScreen(Screen.SCAN) else askForCamera.launch(Manifest.permission.CAMERA)
+                if (granted(Manifest.permission.CAMERA)) onPlace(Place.SCAN) else askForCamera.launch(Manifest.permission.CAMERA)
             },
             paste = {
                 val pasted = pairingFromClipboard()
@@ -179,8 +184,13 @@ class MainActivity : ComponentActivity() {
             openWifiSettings = { open(Settings.ACTION_WIFI_SETTINGS) },
             openVpnSettings = { open(Settings.ACTION_VPN_SETTINGS) },
             rejoin = { ConnectService.rejoin(this) },
+            showLicences = { onPlace(Place.LICENCES) },
         )
-        TabsFrame(Screen.CONNECT, onScreen, action) {
+        val back = {
+            ConnectService.forgetPhone()
+            onPlace(Place.START)
+        }
+        Frame(action, back.takeIf { state is ConnectState.Stopped }) {
             ConnectContent(
                 state, needsWifi, form,
                 {
@@ -194,25 +204,30 @@ class MainActivity : ComponentActivity() {
 
     // ---- sharing
 
-    private fun share(method: Method) {
-        if (ConnectService.state.value !is ConnectState.Stopped) return ShareService.report(ShareError.CONNECTED)
-        pendingMethod = method
-        val wanted = buildList {
-            if (method == Method.HOTSPOT) {
-                add(HOTSPOT_PERMISSION)
-                // Android 12 only grants the precise location together with this one.
-                if (HOTSPOT_PERMISSION == Manifest.permission.ACCESS_FINE_LOCATION) {
-                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
-        }.filterNot(::granted)
-        if (wanted.isEmpty()) startSharing() else askToShare.launch(wanted.toTypedArray())
+    private fun share() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+            askToNotifyAndShare.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            startSharing()
+        }
     }
 
     private fun startSharing() {
         val limits = LimitsForm(settings.getString(DEVICES, null).orEmpty(), settings.getString(GIGABYTES, null).orEmpty())
-        ShareService.start(this, pendingMethod, limits.limits() ?: ShareLimits())
+        ShareService.start(this, limits.limits() ?: ShareLimits())
+    }
+
+    /** Android has no official way to the hotspot settings, and not every phone has this one. */
+    private fun openHotspotSettings() {
+        for (action in listOf("android.settings.TETHER_SETTINGS", Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS)) {
+            try {
+                return startActivity(Intent(action))
+            } catch (_: ActivityNotFoundException) {
+                // try the next one
+            } catch (_: SecurityException) {
+                // it is there, but closed to other apps
+            }
+        }
     }
 
     // ---- connecting
@@ -272,29 +287,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openSettings(error: ShareError) = when (error) {
-        ShareError.PERMISSION ->
-            open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
-        ShareError.LOCATION_OFF -> open(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-        else -> open(Settings.ACTION_WIRELESS_SETTINGS)
-    }
-
-    private fun open(settings: String, data: Uri? = null) = try {
-        startActivity(Intent(settings, data))
+    private fun open(settings: String) = try {
+        startActivity(Intent(settings))
     } catch (_: ActivityNotFoundException) { // not every device has every settings screen
         startActivity(Intent(Settings.ACTION_SETTINGS))
     }
 
     private companion object {
-        const val PENDING_METHOD = "method"
         const val PENDING_TARGET = "target"
         const val DEVICES = "devices"
         const val GIGABYTES = "gigabytes"
-
-        val HOTSPOT_PERMISSION = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.NEARBY_WIFI_DEVICES
-        } else {
-            Manifest.permission.ACCESS_FINE_LOCATION
-        }
     }
 }

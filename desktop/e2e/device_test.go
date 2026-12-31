@@ -214,7 +214,7 @@ func (d *device) tapNode(n node) {
 }
 
 // tap taps the last thing with exactly this text, scrolling down to find it.
-// Titles and tabs come first and the button at the bottom last.
+// Titles come first and the button at the bottom last.
 func (d *device) tap(text string) {
 	d.t.Helper()
 	for range 8 {
@@ -230,20 +230,6 @@ func (d *device) tap(text string) {
 		}
 	}
 	d.t.Fatalf("%s has no %q to tap, only %q", d.serial, text, d.texts())
-}
-
-// tab opens one of the two tabs, which come before any other text like theirs.
-func (d *device) tab(name string) {
-	d.t.Helper()
-	for range 10 {
-		for _, n := range d.nodes() {
-			if n.Text == name {
-				d.tapNode(n)
-				return
-			}
-		}
-	}
-	d.t.Fatalf("%s has no tab %q", d.serial, name)
 }
 
 // fill types values into the text fields of the screen, from the first one on.

@@ -363,6 +363,8 @@ class Socks5ServerTest {
         val a = InetAddress.getByName("192.168.43.10")
         val b = InetAddress.getByName("192.168.43.11")
         d.opened(a); d.opened(a); d.opened(b)
+        assertEquals(0, d.count()) // nobody has asked for anything yet
+        d.requested(a); d.requested(b)
         assertEquals(2, d.count())
         d.closed(a); d.closed(b)
         time = 101
@@ -379,15 +381,22 @@ class Socks5ServerTest {
         val d = Devices(linger = 100, limit = 1) { time }
         val a = InetAddress.getByName("192.168.43.10")
         val b = InetAddress.getByName("192.168.43.11")
-        assertTrue(d.opened(a))
-        assertTrue("the same device again", d.opened(a))
-        assertFalse(d.opened(b))
+        fun use(address: InetAddress): Boolean {
+            d.opened(address)
+            return d.requested(address)
+        }
+        d.opened(b); d.closed(b) // only looking, which takes no place
+        assertTrue(use(a))
+        assertTrue("the same device again", use(a))
+        assertFalse(use(b))
+        d.closed(b)
         assertEquals("a refused device does not count", 1, d.count())
         d.closed(a); d.closed(a)
-        assertFalse("the first one may be back in a moment", d.opened(b))
+        assertFalse("the first one may be back in a moment", use(b))
+        d.closed(b)
         time = 200
-        assertTrue(d.opened(b))
-        assertFalse(d.opened(a))
+        assertTrue(use(b))
+        assertFalse(use(a))
     }
 
     @Test
@@ -431,6 +440,34 @@ class Socks5ServerTest {
         assertEquals(0, udp.ask(3, LOOPBACK, 0))
         val message = byteArrayOf(0, 0, 0) + encodeAddress(LOOPBACK, echo.localPort) + 1
         assertEquals(null, udpSocket().exchange(udp.boundPort, message, 300))
+    }
+
+    @Test
+    fun `a device that only looks for the phone does not count, one that checks on it stays`() {
+        val s = server(Limits(deviceLinger = 400), credentials = null)
+        fun greet() {
+            val c = connect(s)
+            c.send(5, 1, 0)
+            assertEquals(listOf(5, 0), c.read(2))
+            c.socket.close()
+        }
+        greet()
+        eventually { s.stats().connections == 0 }
+        assertEquals(0, s.stats().devices)
+
+        val used = connect(s)
+        used.send(5, 1, 0)
+        used.read(2)
+        used.ask(1, LOOPBACK, echo())
+        assertEquals(1, s.stats().devices)
+        used.socket.close()
+        // The desktop command says hello every few seconds, also when nothing is loaded.
+        repeat(8) {
+            Thread.sleep(100)
+            greet()
+            assertEquals(1, s.stats().devices)
+        }
+        eventually { s.stats().devices == 0 }
     }
 
     // ---- UDP

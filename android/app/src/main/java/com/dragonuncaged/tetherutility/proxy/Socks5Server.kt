@@ -170,9 +170,9 @@ class Socks5Server(
                 val output = client.getOutputStream()
                 if (!login(input, output)) return
                 handshakeDone()
-                val welcome = devices.opened(client.inetAddress)
-                if (welcome) device = client.inetAddress
-                request(client, input, output, welcome)
+                devices.opened(client.inetAddress)
+                device = client.inetAddress
+                request(client, input, output)
             }
         } catch (_: Throwable) {
             // The client went away or did not keep to the protocol. Or the phone has
@@ -203,9 +203,10 @@ class Socks5Server(
         return ok
     }
 
-    private fun request(client: Socket, input: DeadlineReader, output: OutputStream, welcome: Boolean) {
+    private fun request(client: Socket, input: DeadlineReader, output: OutputStream) {
         val head = input.bytes(4)
         if (head[0].toInt() != VERSION) return
+        val welcome = devices.requested(client.inetAddress)
         val target = when (head[3].toInt()) {
             ATYP_IPV4 -> Target(InetAddress.getByAddress(input.bytes(4)), null, input.port())
             ATYP_IPV6 -> Target(InetAddress.getByAddress(input.bytes(16)), null, input.port())

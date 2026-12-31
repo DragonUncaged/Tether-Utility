@@ -25,11 +25,11 @@ import (
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
 )
 
-const (
-	healthEvery = 5 * time.Second
-	// checkURL answers 204 with no content. Android phones use it themselves.
-	checkURL = "http://connectivitycheck.gstatic.com/generate_204"
-)
+// checkURL answers 204 with no content. Android phones use it themselves.
+const checkURL = "http://connectivitycheck.gstatic.com/generate_204"
+
+// healthEvery is the time between two looks at the phone. Tests shorten it.
+var healthEvery = 5 * time.Second
 
 func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
 
@@ -104,7 +104,7 @@ func (c *connection) run(ctx context.Context) int {
 	}
 	f := &engine.Fetcher{
 		Dir: filepath.Join(dir, "engine"),
-		// On the app's own hotspot the only way out is through the phone.
+		// On a hotspot the only way out may be through the phone.
 		Dialers: []engine.DialFunc{(&net.Dialer{Timeout: 5 * time.Second}).DialContext, c.dialThroughPhone},
 		Log:     func(s string) { say("%s", s) },
 	}
@@ -311,7 +311,13 @@ func (c *connection) verify(ctx context.Context, proxy *url.URL) {
 func (c *connection) watch(ctx context.Context, p *engine.Process, n *note) error {
 	tick := time.NewTicker(healthEvery)
 	defer tick.Stop()
-	misses, lost := 0, false
+	misses, told := 0, ""
+	tell := func(problem string) {
+		if problem != told {
+			told = problem
+			say("%s", problem)
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -324,29 +330,26 @@ func (c *connection) watch(ctx context.Context, p *engine.Process, n *note) erro
 		switch {
 		case ctx.Err() != nil:
 		case err == nil:
-			if lost {
+			if told != "" {
 				say("The phone is back.")
 			}
-			misses, lost = 0, false
+			misses, told = 0, ""
 			n.refused(false)
-		case errors.Is(err, socks5.ErrAuthRejected) && !n.s.Refused:
-			lost = true
+		case errors.Is(err, socks5.ErrAuthRejected):
 			n.refused(true)
-			say("The phone now has a different username or password. Press Ctrl-C and connect again.")
-		case errors.Is(err, socks5.ErrLoginWanted) && !lost, errors.Is(err, socks5.ErrNoLoginWanted) && !lost:
-			lost = true
-			say("No connection: %s. Press Ctrl-C and connect again.", loginChanged(errors.Is(err, socks5.ErrLoginWanted)))
-		case lost:
+			tell("The phone now has a different username or password. Press Ctrl-C and connect again.")
+		case errors.Is(err, socks5.ErrLoginWanted), errors.Is(err, socks5.ErrNoLoginWanted):
+			tell(fmt.Sprintf("No connection: %s. Press Ctrl-C and connect again.", loginChanged(errors.Is(err, socks5.ErrLoginWanted))))
+		case told != "":
 		default:
 			if misses++; misses < 2 {
 				continue
 			}
-			lost = true
 			if c.mode == engine.ModeTunnel {
-				say("The phone has stopped answering. Traffic is stopped and does not fall back to another connection.")
-				say("It continues when the phone is back. To use your normal connection, press Ctrl-C.")
+				tell("The phone has stopped answering. Traffic is stopped and does not fall back to another connection.\n" +
+					"It continues when the phone is back. To use your normal connection, press Ctrl-C.")
 			} else {
-				say("The phone has stopped answering. Apps that use the proxy port have no connection until it is back.")
+				tell("The phone has stopped answering. Apps that use the proxy port have no connection until it is back.")
 			}
 		}
 	}

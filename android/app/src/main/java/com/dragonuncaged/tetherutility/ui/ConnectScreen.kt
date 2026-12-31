@@ -2,9 +2,14 @@ package com.dragonuncaged.tetherutility.ui
 
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -13,7 +18,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -26,7 +36,7 @@ import com.dragonuncaged.tetherutility.connect.ConnectForm.Field
 import com.dragonuncaged.tetherutility.connect.ConnectState
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 
-/** What the user can do on the "Connect" tab, apart from the button at the bottom. */
+/** What the user can do on the connect screen, apart from the button at the bottom. */
 class ConnectActions(
     val scan: () -> Unit,
     val paste: () -> Unit,
@@ -34,9 +44,10 @@ class ConnectActions(
     val openWifiSettings: () -> Unit,
     val openVpnSettings: () -> Unit,
     val rejoin: () -> Unit,
+    val showLicences: () -> Unit,
 )
 
-/** What the "Connect" tab shows, without the button at the bottom. */
+/** What the connect screen shows, without the button at the bottom. */
 @Composable
 fun ConnectContent(
     state: ConnectState,
@@ -47,14 +58,17 @@ fun ConnectContent(
     showProblems: Boolean,
     pasteFailed: Boolean,
     actions: ConnectActions,
-) = when (state) {
-    is ConnectState.Stopped -> Stopped(state, needsWifi, form, onForm, showProblems, pasteFailed, actions)
-    is ConnectState.Starting -> {
-        LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(stringResource(if (state.joining) R.string.joining_wifi else R.string.connecting))
+) {
+    when (state) {
+        is ConnectState.Stopped -> Stopped(state, needsWifi, form, onForm, showProblems, pasteFailed, actions)
+        is ConnectState.Starting -> {
+            Headline(R.string.connecting)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.joining) Text(stringResource(R.string.joining_wifi))
+        }
+        is ConnectState.Connected -> Connected(state)
+        is ConnectState.Blocked -> Blocked(state, actions)
     }
-    is ConnectState.Connected -> Connected(state)
-    is ConnectState.Blocked -> Blocked(state, actions)
 }
 
 @Composable
@@ -104,12 +118,14 @@ private fun Stopped(
     }
     // A problem already says what to do next.
     if (needsWifi || state.error == null) {
-        Text(stringResource(title), Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineSmall)
-        Text(stringResource(detail), Modifier.fillMaxWidth())
+        Headline(title)
+        Text(stringResource(detail))
     }
     if (form.wifi != null) Detail(R.string.wifi_name, form.wifi.ssid)
-    Foldable(R.string.connection_details, startsOpen = form.host.isNotBlank(), staysOpen = Field.HOST in problems || Field.PORT in problems) {
-        Note(stringResource(R.string.details_note))
+    var opened by rememberSaveable { mutableStateOf(form.host.isNotBlank()) }
+    val open = opened || Field.HOST in problems || Field.PORT in problems
+    Expandable(R.string.connection_details, open, { opened = !open }) {
+        SmallText(stringResource(R.string.details_note))
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(actions.scan, Modifier.weight(1f)) { Text(stringResource(R.string.scan)) }
             OutlinedButton(actions.paste, Modifier.weight(1f)) { Text(stringResource(R.string.paste)) }
@@ -123,7 +139,18 @@ private fun Stopped(
             TextButton({ onForm(ConnectForm()) }) { Text(stringResource(R.string.clear)) }
         }
     }
-    Note(stringResource(R.string.connect_note))
+    SmallText(stringResource(R.string.connect_note))
+    TextButton(actions.showLicences) { Text(stringResource(R.string.licences)) }
+}
+
+@Composable
+private fun Problem(message: String, more: @Composable ColumnScope.() -> Unit = {}) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp), Alignment.End) {
+            Text(message, Modifier.fillMaxWidth())
+            more()
+        }
+    }
 }
 
 /** Passwords show as they are typed: they are long, random and gone after the session. */
@@ -163,19 +190,22 @@ private fun JoinByHand(wifi: PairingPayload.Wifi, actions: ConnectActions) {
 @Composable
 private fun Connected(state: ConnectState.Connected) {
     val context = LocalContext.current
-    Section(stringResource(R.string.connected)) {
-        state.phone?.let { Detail(R.string.other_phone, it) }
-        Detail(R.string.sent, Formatter.formatShortFileSize(context, state.sent))
-        Detail(R.string.received, Formatter.formatShortFileSize(context, state.received))
-    }
+    Headline(R.string.connected)
     Text(stringResource(R.string.connected_detail))
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
+            state.phone?.let { Detail(R.string.other_phone, it) }
+            Detail(R.string.sent, Formatter.formatShortFileSize(context, state.sent))
+            Detail(R.string.received, Formatter.formatShortFileSize(context, state.received))
+        }
+    }
 }
 
 @Composable
 private fun Blocked(state: ConnectState.Blocked, actions: ConnectActions) {
-    Problem(stringResource(R.string.blocked)) {
-        val reason = if (state.reason == ConnectError.NOT_FOUND) R.string.blocked_not_found else message(state.reason)
-        Text(stringResource(reason), Modifier.fillMaxWidth())
+    Headline(R.string.blocked)
+    val reason = if (state.reason == ConnectError.NOT_FOUND) R.string.blocked_not_found else message(state.reason)
+    Problem(stringResource(reason)) {
         if (state.canRejoin) TextButton(actions.rejoin) { Text(stringResource(R.string.rejoin)) }
     }
     state.phone?.let { Detail(R.string.other_phone, it) }

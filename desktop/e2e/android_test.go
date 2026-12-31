@@ -34,8 +34,11 @@ func (l *lockedBuffer) String() string {
 // A password with everything that could trip up the engine's settings file.
 const trickyPass = `p"w\ #:{}%'x`
 
-// What the "Connect" tab says while there is no connection.
+// What the connect screen says while there is no connection.
 const idle = "tap “Connect”"
+
+// The way there from the start screen.
+const otherPhone = "Use another phone's internet"
 
 // freePorts returns the ports from first to last that nothing listens on.
 func freePorts(t *testing.T, first, last int) (free []int) {
@@ -81,7 +84,9 @@ func TestAndroidConnect(t *testing.T) {
 	ok, fails := d.works, d.fails
 
 	d.open()
-	d.tab("Connect")
+	d.waitText(20*time.Second, otherPhone)
+	d.screenshot("connect-entry")
+	d.tap(otherPhone)
 	login := func(pass string) { d.fill("tu-test", pass) } // the first two fields then
 
 	step := func(name string, f func(t *testing.T)) {
@@ -161,17 +166,21 @@ func TestAndroidConnect(t *testing.T) {
 		checkFlows(t, flows, "10.0.2.2")
 	})
 
-	step("sharing at the same time is refused", func(t *testing.T) {
-		d.tab("Share")
-		d.tap("Start sharing")
-		d.waitText(10*time.Second, "Disconnect first, then share")
-		d.tab("Connect")
+	step("there is no way to share meanwhile", func(t *testing.T) {
+		d.shell("input keyevent KEYCODE_HOME")
+		d.open()
+		d.waitText(10*time.Second, "All apps on this phone")
+		for _, s := range d.texts() {
+			if slices.Contains([]string{"Start sharing", "Open hotspot settings", "Back"}, s) {
+				t.Errorf("it offers %q", s)
+			}
+		}
 	})
 
 	step("nothing gets out when the other phone disappears", func(t *testing.T) {
 		s := d.sniff()
 		phone.Close()
-		d.waitText(40*time.Second, "No internet: the connection to the other phone is broken")
+		d.waitText(40*time.Second, "No internet from the other phone")
 		d.screenshot("connect-blocked")
 		fails(t, "http http://example.com/")
 		fails(t, "dns tether-lost-test.example.com 1.0.0.1")
@@ -278,7 +287,7 @@ func TestAndroidConnect(t *testing.T) {
 		fails(t, "http http://example.com/")
 		fails(t, around)
 		d.open()
-		d.tab("Connect")
+		d.tap(otherPhone)
 		d.tap("Connect")
 		d.waitText(20*time.Second, "The other phone wants a username and password")
 		login(trickyPass)
@@ -290,7 +299,7 @@ func TestAndroidConnect(t *testing.T) {
 		d.vpnSettings()
 		d.tap("Always-on VPN") // off again, which makes newer versions end the VPN
 		d.open()
-		if d.waitText(10*time.Second, idle, "All apps on this phone") != idle {
+		if d.waitText(10*time.Second, idle, "Another VPN app took over", "All apps on this phone") == "All apps on this phone" {
 			d.tap("Disconnect")
 		}
 		eventually(t, "the end of the VPN", 10*time.Second, func() bool { return !d.hasTunnel() })
@@ -328,7 +337,7 @@ func checkFlows(t *testing.T, flows, phone string) {
 			// neighbour discovery, multicast in the local network, DHCP
 		case androidsOwn(f):
 		default:
-			t.Errorf("went around the VPN: %s", line)
+			t.Errorf("went around the VPN: %s\nall that left:\n%s", line, flows)
 		}
 	}
 }

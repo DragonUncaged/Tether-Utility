@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/discovery"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/engine"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/netguard"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/probe"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/proc"
@@ -414,6 +416,97 @@ func TestStatusAsksThePhone(t *testing.T) {
 	write()
 	phone.Close()
 	check("when the phone has stopped sharing", "No connection:", "does not answer")
+}
+
+func TestWatchSaysWhatChanged(t *testing.T) {
+	defer func(d time.Duration) { healthEvery = d }(healthEvery)
+	healthEvery = 20 * time.Millisecond
+	login := socks5.Auth{User: socks5test.User, Pass: socks5test.Pass}
+	for name, c := range map[string]struct {
+		auth          socks5.Auth
+		before, after socks5test.Options
+		want          string
+	}{
+		"a login is wanted now": {socks5.Auth{}, socks5test.Options{Mode: socks5test.ModeOpen}, socks5test.Options{}, "the phone now wants a login"},
+		"no login is taken now": {login, socks5test.Options{}, socks5test.Options{Mode: socks5test.ModeOpen}, "the phone no longer takes a login"},
+		"a new password":        {login, socks5test.Options{}, socks5test.Options{User: "new", Pass: "new"}, "different username or password"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sharing, err := socks5test.Listen(c.before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { sharing.Close() }()
+			at := phone{auth: c.auth}
+			at.host, at.port = sharing.HostPort()
+			restart := func(o socks5test.Options) {
+				t.Helper()
+				o.Addr = at.addr()
+				again, err := socks5test.Listen(o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sharing = again
+			}
+
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			lines := make(chan string, 100)
+			go func() {
+				defer close(lines)
+				for sc := bufio.NewScanner(r); sc.Scan(); {
+					lines <- sc.Text()
+				}
+			}()
+			next := func(want string) {
+				t.Helper()
+				select {
+				case got := <-lines:
+					if !strings.Contains(got, want) {
+						t.Fatalf("it says %q, want %q", got, want)
+					}
+				case <-time.After(20 * time.Second):
+					t.Fatalf("it never says %q", want)
+				}
+			}
+
+			conn := &connection{ph: at, mode: engine.ModeLocal}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			stdout := os.Stdout
+			os.Stdout = w
+			go func() {
+				done <- conn.watch(ctx, &engine.Process{}, conn.note("", filepath.Join(t.TempDir(), "s.json")))
+			}()
+			defer func() {
+				cancel()
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+				os.Stdout = stdout
+				w.Close()
+				for line := range lines {
+					t.Errorf("it also says %q", line)
+				}
+			}()
+
+			sharing.Close()
+			next("The phone has stopped answering")
+			restart(c.after)
+			next(c.want)
+			time.Sleep(10 * healthEvery)
+			sharing.Close()
+			time.Sleep(10 * healthEvery)
+			restart(c.after)
+			time.Sleep(10 * healthEvery)
+			sharing.Close()
+			restart(c.before)
+			next("The phone is back.")
+		})
+	}
 }
 
 func TestRestoreTunnel(t *testing.T) {

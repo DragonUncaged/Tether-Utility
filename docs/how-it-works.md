@@ -49,7 +49,8 @@ apps send into connections to the sharing phone's proxy.
 - Android itself checks from time to time whether a network is online, and whether a DNS
   server supports encryption. It sends those checks outside every VPN. Some of Google's
   and the phone maker's own system apps are allowed to do the same.
-- A phone cannot share and be connected at the same time.
+- A phone cannot share and be connected at the same time. While it does one, the app does
+  not offer the other.
 
 ## Limits
 
@@ -78,18 +79,17 @@ The app is a debug build: there is no signed release yet. The command has no dow
 
 ## Good to know
 
-- Android asks for "Nearby devices", or for location before Android 13, because it
-  requires that of any app that starts a hotspot. The app does not read your location.
+- The app shares over the phone's own hotspot, or over the Wi-Fi the phone is on when the
+  hotspot is off. It does not turn the hotspot on or off itself.
 - Many phones cannot be on Wi-Fi and run a hotspot at the same time.
-- **Create a hotspot** starts a Wi-Fi network that belongs to the app, with a name and
-  password that Android picks. It has no internet of its own, so everything has to go
-  through the app. Not every phone allows it, and it has not been tried on a real one.
-- **Use my phone's hotspot or current Wi-Fi** also works when the phone and the computer
-  are on the same Wi-Fi. The app never shares over a USB cable.
+- Android does not tell an app who has joined the hotspot, nor its name and password. The
+  app says **Connected** once a computer or another phone uses it, and goes back to the
+  instructions about 30 seconds after the last one has gone.
+- The app never shares over a USB cable or Bluetooth.
 - You can leave the app or turn off the screen while sharing. A notification stays,
   with a button to stop.
-- The QR code and **Copy pairing text** hold everything the screen shows, passwords
-  included.
+- **Connection details** has the address, the port, a QR code and **Copy pairing text**.
+  Both of those hold the username and password too, if the app asks for them.
 - `connect` first looks for the phone at this computer's gateway, which is where it is on
   a hotspot. If it is not there, `connect` looks through the network and asks you before
   it uses what it finds.
@@ -143,6 +143,7 @@ hev-socks5-tunnel and the libraries in it (hev-socks5-core, hev-task-system, lwI
 LibYAML) are under the MIT and BSD licences. Their source is not in this repository
 either: the build downloads one pinned version, checks its SHA-256 hash and compiles it
 into the app. AndroidX, Jetpack Compose, CameraX, Kotlin and ZXing are under the Apache
-License 2.0. The app shows all these licences under **Licences**.
+License 2.0. The app shows all these licences under **Licences**, on the
+screen for connecting to another phone.
 
 This repository has no licence file yet.

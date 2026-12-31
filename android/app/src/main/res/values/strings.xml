@@ -3,21 +3,21 @@
     <!-- The product name. Every other place in the app uses this one. -->
     <string name="app_name">Tether Utility</string>
 
-    <string name="intro">Share this phone\'s internet connection with a computer or another phone.</string>
-    <string name="method_title">How should the other device reach this phone?</string>
-    <string name="method_hotspot">Create a hotspot</string>
-    <string name="method_hotspot_detail">The app starts its own Wi-Fi network. Try this first.</string>
-    <string name="method_existing">Use my phone\'s hotspot or current Wi-Fi</string>
-    <string name="method_existing_detail">Turn on the hotspot in Android\'s settings first, or have both devices on the same Wi-Fi.</string>
+    <string name="turn_on_hotspot">Turn on your phone\'s hotspot</string>
+    <string name="turn_on_hotspot_detail">Come back here when it is on.</string>
+    <string name="open_hotspot_settings">Open hotspot settings</string>
+    <string name="ready_hotspot">Your phone\'s hotspot is on</string>
+    <string name="ready_wifi">Your phone is on Wi-Fi</string>
     <string name="start">Start sharing</string>
     <string name="stop">Stop sharing</string>
     <string name="starting">Starting…</string>
-    <string name="starting_hotspot">Starting the hotspot. This can take half a minute.</string>
     <string name="advanced">Advanced</string>
     <string name="expand">Show</string>
     <string name="collapse">Hide</string>
     <string name="require_password">Require a password</string>
-    <string name="require_password_detail">The other device then has to log in. You can change the username and password.</string>
+    <string name="require_password_detail">The computer then has to log in. You can change the username and password.</string>
+    <string name="password_on">A password is required.</string>
+    <string name="limits_on">There is a limit.</string>
     <string name="login_invalid">Enter a username and a password of at most 63 characters each. Some letters and emoji count as more than one.</string>
     <string name="limit_devices">Devices at the same time</string>
     <string name="limit_devices_wrong">Enter a number from 1 to 64, or leave it empty.</string>
@@ -26,56 +26,47 @@
     <string name="no_limit">No limit</string>
     <string name="used_of_limit">%1$s of %2$s</string>
     <string name="carrier_note">Your carrier\'s terms still apply to the data you share.</string>
+    <string name="version">Version %1$s (%2$d)</string>
 
     <string name="sharing_on">Sharing is on</string>
-    <string name="step_wifi">1. Join this Wi-Fi on the other device</string>
-    <string name="step_wifi_existing">1. Put the other device on the same network</string>
-    <string name="step_wifi_existing_detail">Join this phone\'s hotspot, or the Wi-Fi this phone is on.</string>
-    <string name="step_connect">2. Connect the other device</string>
-    <string name="step_connect_detail">Computer: run the desktop command. It finds this phone by itself. If it asks, compare the address. Android phone: open this app there, choose “Connect” and scan the code below.</string>
-    <string name="joined_note">Anyone on this Wi-Fi can use the phone\'s internet through the app. “Require a password” under Advanced prevents that.</string>
-    <string name="wifi_name">Wi-Fi name</string>
-    <string name="wifi_password">Wi-Fi password</string>
-    <string name="wifi_open">None. The network is open.</string>
+    <string name="on_computer">Now on your computer</string>
+    <string name="join_hotspot">Join this phone\'s hotspot.</string>
+    <string name="join_wifi">Join the same Wi-Fi as this phone.</string>
+    <string name="run_command">Then open a terminal in the “desktop” folder of %1$s and run:</string>
+    <string name="mac_linux">Mac or Linux</string>
+    <string name="windows">Windows</string>
+    <string name="login_when_asked">When it asks for a login, type:</string>
+    <string name="connected">Connected</string>
+    <string name="devices">Devices</string>
+    <string name="data_used">Data used</string>
+    <string name="strangers_note">Anyone on this Wi-Fi can use the phone\'s internet through the app. “Require a password” under Advanced prevents that.</string>
+    <string name="connection_details">Connection details</string>
     <string name="address">Address</string>
     <string name="port">Port</string>
     <string name="username">Username</string>
     <string name="password">Password</string>
     <string name="qr_description">QR code with the connection details</string>
-    <string name="qr_note">The code holds all of the above, passwords included. Show it only to people you share with.</string>
+    <string name="qr_note">The code holds the username and password too. Show it only to people you share with.</string>
     <string name="qr_note_no_password">The code holds the address and port.</string>
     <string name="copy_pairing">Copy pairing text</string>
     <string name="copied">Pairing text copied</string>
-    <string name="devices">Devices</string>
-    <string name="data_used">Data used</string>
-    <string name="data_detail">%1$s up, %2$s down</string>
 
     <string name="error_connected">This phone is using another phone\'s internet. Disconnect first, then share.</string>
     <string name="error_data_limit">The data limit you set is used up, so sharing has stopped.</string>
-    <string name="error_permission">Android did not allow the hotspot. Allow the permission and try again, or use your phone\'s own hotspot, which needs no permission.</string>
-    <string name="error_location_off">On this Android version an app can only start a hotspot while Location is turned on. Turn it on and try again. The app does not read your location.</string>
-    <string name="error_hotspot_failed">Android could not start the hotspot. Turn off Wi-Fi and the phone\'s own hotspot and try again, or choose “Use my phone\'s hotspot or current Wi-Fi”.</string>
-    <string name="error_hotspot_not_allowed">This phone does not let apps start a hotspot. Turn on the hotspot in Android\'s settings and choose “Use my phone\'s hotspot or current Wi-Fi”.</string>
-    <string name="error_hotspot_stopped">Android turned the hotspot off, so sharing has stopped.</string>
-    <string name="error_no_network">There is no hotspot or Wi-Fi to share over. Turn on the phone\'s hotspot or connect to Wi-Fi, then try again.</string>
-    <string name="error_network_lost">The network you were sharing over is gone, so sharing has stopped.</string>
+    <string name="error_network_lost">The hotspot or Wi-Fi went off, so sharing has stopped.</string>
     <string name="error_network_changed">The phone is now on another network, so sharing without a password has stopped. Start it again if you want to share here too.</string>
     <string name="error_proxy">The app could not open a port to share through. Try again.</string>
-    <string name="open_app_settings">App permissions</string>
-    <string name="open_location_settings">Location settings</string>
-    <string name="open_wifi_settings">Network settings</string>
 
-    <string name="tab_share">Share</string>
-    <string name="tab_connect">Connect</string>
+    <string name="use_other_phone">Use another phone\'s internet</string>
+    <string name="use_other_phone_detail">When another phone shares, this one can go online through it.</string>
     <string name="licences">Licences</string>
-    <string name="close">Close</string>
+    <string name="back">Back</string>
 
     <string name="join_title">Join the other phone\'s hotspot</string>
     <string name="join_detail">Start sharing on the other phone. Then join its hotspot in this phone\'s Wi-Fi settings and come back here.</string>
     <string name="ready_title">Use the other phone\'s internet</string>
     <string name="ready_detail">Is this phone on the other phone\'s hotspot? Then tap “Connect”. The app finds the other phone by itself.</string>
     <string name="ready_address">Tap “Connect” to use the phone below.</string>
-    <string name="connection_details">Connection details</string>
     <string name="details_note">Only needed if the app does not find the other phone by itself.</string>
     <string name="login_title">Username and password</string>
     <string name="scan">Scan QR code</string>
@@ -95,11 +86,10 @@
     <string name="connect_note">Android asks once whether to allow a VPN. That is how the app reaches the traffic of your other apps. It goes to the other phone and nowhere else.</string>
     <string name="connecting">Connecting…</string>
     <string name="joining_wifi">Joining the other phone\'s Wi-Fi. Confirm it in the window Android shows.</string>
-    <string name="connected">Connected</string>
     <string name="connected_detail">All apps on this phone use the other phone\'s internet. If it disappears, they are offline until it is back or you disconnect.</string>
     <string name="sent">Sent</string>
     <string name="received">Received</string>
-    <string name="blocked">No internet: the connection to the other phone is broken</string>
+    <string name="blocked">No internet from the other phone</string>
     <string name="blocked_not_found">The other phone does not answer. Is sharing on there, and is this phone on its hotspot?</string>
     <string name="blocked_detail">Nothing goes over this phone\'s own connection meanwhile. It continues by itself when the other phone is back. To use this phone\'s own internet again, tap “Disconnect”.</string>
     <string name="blocked_new_code">Nothing goes over this phone\'s own connection meanwhile. Tap “Disconnect”, then connect again.</string>
@@ -125,12 +115,17 @@
     <string name="error_wifi_lost">This phone is no longer on the other phone\'s Wi-Fi.</string>
     <string name="error_engine">The part that carries the traffic stopped. It is starting again.</string>
 
+    <string name="wifi_name">Wi-Fi name</string>
+    <string name="wifi_password">Wi-Fi password</string>
+    <string name="wifi_open">None. The network is open.</string>
+
     <string name="connect_channel_name">Connection</string>
     <string name="connect_channel_description">Shown while this phone uses another phone\'s internet</string>
     <string name="connect_notification">Using another phone\'s internet</string>
 
     <string name="channel_name">Sharing</string>
     <string name="channel_description">Shown while this phone shares its connection</string>
+    <string name="notification_waiting">Waiting for a computer</string>
     <plurals name="notification_devices">
         <item quantity="one">%1$d device connected</item>
         <item quantity="other">%1$d devices connected</item>

@@ -43,7 +43,6 @@ func TestAndroidPhones(t *testing.T) {
 		})
 	}
 	share := func(t *testing.T) {
-		sharer.tap("Use my phone's hotspot or current Wi-Fi")
 		sharer.tap("Start sharing")
 		sharer.waitText(20*time.Second, "Sharing is on")
 	}
@@ -53,25 +52,28 @@ func TestAndroidPhones(t *testing.T) {
 		// The emulator cannot do both, like many phones.
 		sharer.shell("svc wifi disable; sleep 3; cmd wifi start-softap " + wifi + " wpa2 " + wifiPass)
 		sharer.open()
+		sharer.waitText(20*time.Second, "Your phone's hotspot is on")
 		sharer.tap("Advanced")
 		sharer.fill("1", "0.01")
 		sharer.screenshot("share-advanced")
 		share(t)
-		address = sharer.detail("Address")
-		sharer.waitText(5*time.Second, "0 of 1")
 		sharer.screenshot("share-sharing")
+		sharer.tap("Connection details")
+		address = sharer.detail("Address")
 	})
 
 	step("the other one joins the hotspot and taps one button", func(t *testing.T) {
 		join(t)
 		guest.open()
-		guest.tab("Connect")
+		guest.tap(otherPhone)
 		guest.waitText(20*time.Second, idle)
 		guest.tap("Connect")
 		guest.waitText(10*time.Second, "Connection request")
 		guest.tap("OK")
 		guest.waitText(40*time.Second, "All apps on this phone")
 		guest.screenshot("connect-phone-connected")
+		sharer.waitText(10*time.Second, "1 of 1")
+		sharer.screenshot("share-connected")
 		s := guest.sniff()
 		for _, probe := range []string{"http http://example.com/", "http https://www.wikipedia.org/", "dns tether-udp-test.example.com 1.0.0.1"} {
 			guest.works(t, probe)
@@ -103,7 +105,7 @@ func TestAndroidPhones(t *testing.T) {
 			return slices.ContainsFunc(sharer.texts(), func(s string) bool { return strings.HasPrefix(s, "The data limit you set is used up") })
 		})
 		sharer.screenshot("share-data-limit")
-		guest.waitText(40*time.Second, "No internet: the connection to the other phone is broken")
+		guest.waitText(40*time.Second, "No internet from the other phone")
 		guest.screenshot("connect-phone-lost")
 		for _, probe := range []string{"http http://example.com/", "dns tether-lost-test.example.com 1.0.0.1", "send tcp6 [2606:4700:4700::1111]:443"} {
 			guest.fails(t, probe)
@@ -122,15 +124,20 @@ func TestAndroidPhones(t *testing.T) {
 	step("with a password, by scanning the code", func(t *testing.T) {
 		sharer.shell("am force-stop " + appID)
 		sharer.open()
-		sharer.tap("Require a password") // "Advanced" is open, because there are limits
+		sharer.waitText(20*time.Second, "There is a limit")
+		sharer.tap("Advanced")
+		sharer.tap("Require a password")
 		sharer.waitText(5*time.Second, "Username")
 		sharer.screenshot("share-password")
 		share(t)
 
 		guest.tap("Connect")
 		guest.waitText(40*time.Second, "The other phone wants a username and password")
-		guest.hang(sharer.qrCode())
 		user := sharer.detail("Username")
+		sharer.tap("Connection details")
+		code := sharer.qrCode()
+		sharer.screenshot("share-code")
+		guest.hang(code)
 		guest.tap("Connection details")
 		guest.tap("Scan QR code")
 		guest.waitText(10*time.Second, "While using the app")
@@ -173,7 +180,7 @@ func (d *device) qrCode() image.Image {
 				continue
 			}
 			b := d.rect(n)
-			if b.Dy() < b.Dx()*9/10 { // not all of it is on the screen yet
+			if b.Dy() < b.Dx()-2 { // it is square, so not all of it is on the screen yet
 				continue
 			}
 			shot, err := d.command("exec-out", "screencap", "-p").Output()

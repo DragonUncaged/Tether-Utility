@@ -8,9 +8,12 @@ import android.net.NetworkRequest
 import com.dragonuncaged.tetherutility.proxy.Subnet
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 
 /** A network this phone is part of. */
 data class Link<N>(val network: N, val type: Type, val subnets: List<Subnet>, val gateway: InetAddress? = null) {
@@ -97,7 +100,7 @@ class Links(private val connectivity: ConnectivityManager) {
 
 /** Whether this phone is on any network that another phone could share, as far as the screen cares. */
 fun ConnectivityManager.isNearOthers(): Flow<Boolean> = callbackFlow {
-    val near = HashSet<Network>()
+    val near = ConcurrentHashMap.newKeySet<Network>()
     val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             near += network
@@ -109,7 +112,6 @@ fun ConnectivityManager.isNearOthers(): Flow<Boolean> = callbackFlow {
             trySend(near.isNotEmpty())
         }
     }
-    trySend(false) // Android only reports the networks there are
     registerNetworkCallback(
         NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -119,5 +121,10 @@ fun ConnectivityManager.isNearOthers(): Flow<Boolean> = callbackFlow {
             .build(),
         callback,
     )
+    // Android reports the networks there are, but not that there is none.
+    launch {
+        delay(500)
+        trySend(near.isNotEmpty())
+    }
     awaitClose { unregisterNetworkCallback(callback) }
 }

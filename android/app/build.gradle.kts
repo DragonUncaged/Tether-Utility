@@ -35,9 +35,9 @@ android {
 
     defaultConfig {
         applicationId = "com.dragonuncaged.tetherutility"
-        minSdk = 26 // the first version with an app-controlled hotspot
+        minSdk = 26 // the first version with notification channels
         targetSdk = 36
-        versionCode = 1
+        versionCode = 4 // the start screen shows it, so raise it for every build that is handed out
         versionName = "0.1.0"
     }
 
@@ -78,6 +78,7 @@ android {
         it.systemProperty("updateFixtures", providers.gradleProperty("updateFixtures").isPresent)
         it.inputs.dir(rootDir.resolve("../testdata/qr"))
         it.inputs.file(rootDir.resolve("../schemas/qr-payload.v1.json"))
+        it.inputs.file(rootDir.resolve("../README.md"))
     }
 }
 

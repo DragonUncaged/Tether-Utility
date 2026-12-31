@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -104,7 +105,12 @@ func (c *command) output() string {
 
 func start(t *testing.T, env []string, args ...string) *command {
 	t.Helper()
-	c := &command{t: t, cmd: exec.Command(cli, args...), done: make(chan struct{})}
+	return launch(t, env, exec.Command(cli, args...))
+}
+
+func launch(t *testing.T, env []string, cmd *exec.Cmd) *command {
+	t.Helper()
+	c := &command{t: t, cmd: cmd, done: make(chan struct{})}
 	c.cmd.Env = append(append(os.Environ(), "TETHER_CACHE_DIR="+cacheDir), env...)
 	c.cmd.Stdout, c.cmd.Stderr = c, c
 	ownGroup(c.cmd)
@@ -124,7 +130,7 @@ func start(t *testing.T, env []string, args ...string) *command {
 			}
 		}
 		if t.Failed() {
-			t.Logf("output of %q:\n%s", args, c.output())
+			t.Logf("output of %q:\n%s", cmd.Args, c.output())
 		}
 	})
 	return c
@@ -419,6 +425,7 @@ func TestLocal(t *testing.T) {
 		if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "no longer takes a login") {
 			t.Errorf("without a login, status says %q", out)
 		}
+		c.waitFor("the phone no longer takes a login", 30*time.Second)
 	})
 
 	t.Run("a phone without a login", func(t *testing.T) {
@@ -447,8 +454,9 @@ func TestLocal(t *testing.T) {
 		// Whoever gives a login anyway connects all the same.
 		c = start(t, env, args(freePort(t), "--user", "somebody")...)
 		c.waitFor("Connected.", time.Minute)
-		// The phone wants a login from now on.
+		// Sharing stops for a while. Then the phone wants a login.
 		phone.Close()
+		c.waitFor("The phone has stopped answering", 30*time.Second)
 		again, err := socks5test.Listen(socks5test.Options{Addr: net.JoinHostPort(host, strconv.Itoa(port))})
 		if err != nil {
 			t.Fatal(err)
@@ -512,5 +520,69 @@ func TestScript(t *testing.T) {
 	cmd = exec.CommandContext(ctx, script[0], append(script[1:], "connect", "--mode", "nonsense")...)
 	if out, _ := cmd.CombinedOutput(); cmd.ProcessState.ExitCode() != 2 {
 		t.Errorf("exit code %d, want 2: %s", cmd.ProcessState.ExitCode(), out)
+	}
+	nobody := freePort(t)
+	cmd = exec.CommandContext(ctx, script[0], append(script[1:], "connect", "--mode", "local", "--qr")...)
+	cmd.Stdin = strings.NewReader(pairingText("127.0.0.1", nobody))
+	if out, _ := cmd.CombinedOutput(); cmd.ProcessState.ExitCode() != exitFailed || !strings.Contains(string(out), fmt.Sprintf("Checking the phone at 127.0.0.1:%d", nobody)) {
+		t.Errorf("connect with piped pairing text: exit code %d: %s", cmd.ProcessState.ExitCode(), out)
+	}
+}
+
+func pairingText(host string, port int) string {
+	return fmt.Sprintf(`{"v":1,"t":"tether-utility","name":"Zoë","socks":{"h":%q,"p":%d,"auth":{"user":%q,"pass":%q}}}`,
+		host, port, socks5test.User, socks5test.Pass)
+}
+
+// TestPowerShellCtrlC checks that PowerShell lets the command finish after
+// Ctrl-C when its input came through a pipe.
+func TestPowerShellCtrlC(t *testing.T) {
+	need(t, "local")
+	shell, err := exec.LookPath("pwsh")
+	if err != nil || runtime.GOOS == "windows" {
+		t.Skip("needs PowerShell 7 on a system where a test can send Ctrl-C to it")
+	}
+	// Children inherit an ignored Ctrl-C, which scripts/test.sh would pass on.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt)
+	defer signal.Stop(sig)
+
+	dir := testdir.New(t)
+	for name, from := range map[string]string{"tether.ps1": filepath.Join("..", "tether.ps1"), "tether-utility.exe": cli} {
+		b, err := os.ReadFile(from)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), b, 0o755)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	phone, err := socks5test.Start(socks5test.ModeOK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer phone.Close()
+	host, port := phone.HostPort()
+	env := []string{"TETHER_STATE_DIR=" + testdir.New(t)}
+	for name, c := range map[string]struct {
+		stdin string
+		args  []string
+	}{
+		"pairing text": {pairingText(host, port), []string{"--qr"}},
+		"password":     {socks5test.Pass + "\n", []string{"--host", host, "--port", strconv.Itoa(port), "--user", socks5test.User}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			args := append([]string{"-NoProfile", "-File", filepath.Join(dir, "tether.ps1"), "connect", "--mode", "local",
+				"--local-port", strconv.Itoa(freePort(t))}, c.args...)
+			cmd := exec.Command(shell, args...)
+			cmd.Stdin = strings.NewReader(c.stdin)
+			ps := launch(t, env, cmd)
+			ps.waitFor("Connected.", 3*time.Minute)
+			checkNoPassword(t)
+			interruptGroup(cmd.Process)
+			if code := ps.exitCode(); code != exitOK || !strings.Contains(ps.output(), "Disconnected.") {
+				t.Errorf("Ctrl-C ended it with %d", code)
+			}
+		})
 	}
 }
