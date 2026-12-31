@@ -65,9 +65,19 @@ start() { # name, port, more options
 }
 start tether-e2e-share 5580 -wifi-server-port 5590
 start tether-e2e-connect 5584 -wifi-client-port 5590
+check_running() { # an emulator that quits, for example for lack of disk space, does not come back
+    for pid in $emulators; do
+        kill -0 "$pid" 2>/dev/null || {
+            echo "An emulator has quit:" >&2
+            tail -n 5 "$work"/*.log >&2
+            exit 1
+        }
+    done
+}
 for port in 5580 5584; do
     tries=0
     until [ "$("$adb" -s "emulator-$port" shell getprop sys.boot_completed 2>/dev/null)" = 1 ]; do
+        check_running
         tries=$((tries + 1))
         [ $tries -lt 150 ] || {
             echo "emulator-$port did not start:" >&2
@@ -84,6 +94,7 @@ mobile_data() { # port; the same check as needMobileData in desktop/e2e
     tries=0
     until "$adb" -s "emulator-$1" shell dumpsys connectivity 2>/dev/null |
         grep -qE 'NetworkAgentInfo.*(MOBILE|CELLULAR).*CONNECTED'; do
+        check_running
         tries=$((tries + 1))
         [ $tries -lt 60 ] || return 1
         sleep 2
