@@ -37,7 +37,8 @@ type Options struct {
 	Mode       string // default ModeOK
 	Addr       string // default 127.0.0.1:0
 	User, Pass string // default User, Pass
-	Dialer     net.Dialer
+	// Dial makes the outgoing TCP connections; default net.Dial.
+	Dial func(network, addr string) (net.Conn, error)
 	// ListenPacket opens the outgoing UDP socket; default net.ListenPacket.
 	ListenPacket func() (net.PacketConn, error)
 }
@@ -76,6 +77,9 @@ func Listen(o Options) (*Server, error) {
 	}
 	if o.User == "" {
 		o.User, o.Pass = User, Pass
+	}
+	if o.Dial == nil {
+		o.Dial = net.Dial
 	}
 	if o.ListenPacket == nil {
 		o.ListenPacket = func() (net.PacketConn, error) { return net.ListenPacket("udp4", ":0") }
@@ -233,7 +237,7 @@ func (s *Server) login(c net.Conn, methods []byte) bool {
 }
 
 func (s *Server) connect(c *net.TCPConn, host string, port int) {
-	t, err := s.o.Dialer.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	t, err := s.o.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		reply(c, 5, netip.AddrPort{})
 		return
