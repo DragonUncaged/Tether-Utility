@@ -18,11 +18,12 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
-import com.dragonuncaged.tetherutility.proxy.Credentials
 import com.dragonuncaged.tetherutility.proxy.InternetOnly
+import com.dragonuncaged.tetherutility.proxy.Reserved
 import com.dragonuncaged.tetherutility.proxy.Socks5Server
 import com.dragonuncaged.tetherutility.proxy.Subnet
 import com.dragonuncaged.tetherutility.ui.MainActivity
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,7 +41,7 @@ import kotlinx.coroutines.withContext
  */
 class ShareService : LifecycleService() {
     private var hotspot: Hotspot? = null
-    private var server: Socks5Server? = null
+    private var closeServer: Reserved? = null
     private var work: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastStartId = 0
@@ -60,8 +61,7 @@ class ShareService : LifecycleService() {
             }
             else -> finish(null)
         }
-        // After a crash the credentials would be different anyway, so do not come
-        // back on our own.
+        // After a crash, leave it to the user to share again.
         return START_NOT_STICKY
     }
 
@@ -116,14 +116,22 @@ class ShareService : LifecycleService() {
         }
         if (point == null) return finish(notFound)
 
-        val credentials = Credentials.generate()
+        val login = loginStore(this).load()
+        if (!login.isUsable) return finish(ShareError.LOGIN)
+        val credentials = login.credentials()
         val proxy = Socks5Server(
             point.subnet.address,
             credentials,
             InternetOnly(::localNetworks),
             peers = { it in point.subnet },
         )
-        server = proxy
+        // Closing sockets counts as network use, which the main thread must not do. The
+        // proxy may use up all threads, so the one that closes it has to exist first.
+        closeServer = try {
+            Reserved("proxy-stop") { proxy.stop() }
+        } catch (_: OutOfMemoryError) {
+            return finish(ShareError.PROXY)
+        }
         val open = withContext(Dispatchers.IO) {
             PORTS.any { port ->
                 try {
@@ -143,21 +151,23 @@ class ShareService : LifecycleService() {
             socks = PairingPayload.Socks(
                 point.subnet.address.hostAddress.orEmpty(),
                 proxy.port,
-                PairingPayload.Auth(credentials.user, credentials.pass),
+                credentials?.let { PairingPayload.Auth(it.user, it.pass) },
             ),
         )
         var shownDevices = -1
         while (true) {
             val stats = proxy.stats()
-            mutableState.value = ShareState.Sharing(pairing, stats)
+            mutableState.value = ShareState.Sharing(pairing, point.role == Role.JOINED, stats)
             if (stats.devices != shownDevices) {
                 shownDevices = stats.devices
                 showNotification(resources.getQuantityString(R.plurals.notification_devices, shownDevices, shownDevices))
             }
             delay(1000)
             val now = withContext(Dispatchers.IO) { currentInterfaces(connectivity) }
-            if (now.none { it.name == point.interfaceName && point.subnet in it.subnets }) {
-                return finish(if (wifi != null) ShareError.HOTSPOT_STOPPED else ShareError.NETWORK_LOST)
+            when (val end = endOf(point, now, open = credentials == null)) {
+                null -> {}
+                ShareError.NETWORK_LOST -> return finish(if (wifi != null) ShareError.HOTSPOT_STOPPED else end)
+                else -> return finish(end)
             }
             if (!proxy.isRunning) return finish(ShareError.PROXY)
         }
@@ -187,9 +197,8 @@ class ShareService : LifecycleService() {
     private fun release() {
         hotspot?.close()
         hotspot = null
-        // Closing sockets counts as network use, which the main thread must not do.
-        server?.let { Thread(it::stop, "proxy-stop").start() }
-        server = null
+        closeServer?.run()
+        closeServer = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         work?.cancel()
@@ -247,6 +256,8 @@ class ShareService : LifecycleService() {
 
         private val mutableState = MutableStateFlow<ShareState>(ShareState.Stopped())
         val state: StateFlow<ShareState> = mutableState.asStateFlow()
+
+        fun loginStore(context: Context) = LoginStore(File(context.noBackupFilesDir, "login.json"))
 
         fun start(context: Context, method: Method) = ContextCompat.startForegroundService(
             context,

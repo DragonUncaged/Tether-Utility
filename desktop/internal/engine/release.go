@@ -1,7 +1,7 @@
 package engine
 
 // Version is the pinned sing-box release. To move to another one, change this
-// and every hash below, then run the engine tests with TETHER_TEST_ENGINE set.
+// and every hash below, then run "scripts/test.sh e2e".
 const Version = "1.14.12"
 
 const releaseBase = "https://github.com/SagerNet/sing-box/releases/download/v" + Version + "/"

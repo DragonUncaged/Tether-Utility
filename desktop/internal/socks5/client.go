@@ -1,5 +1,5 @@
-// Package socks5 is a minimal SOCKS5 client (RFC 1928) with username/password
-// authentication (RFC 1929). The CLI uses it to check the phone's credentials,
+// Package socks5 is a minimal SOCKS5 client (RFC 1928), with or without
+// username/password authentication (RFC 1929). The CLI uses it to check the login,
 // to watch that the phone is still there, and to download the engine through
 // the phone when the computer has no other internet connection.
 //
@@ -47,7 +47,7 @@ const (
 	RepAddrTypeNotSupported = 0x08
 )
 
-// Auth is the RFC 1929 username and password.
+// Auth is the RFC 1929 username and password. Empty, it means no login.
 type Auth struct {
 	User string
 	Pass string
@@ -55,6 +55,9 @@ type Auth struct {
 
 // Validate checks the RFC 1929 length limits.
 func (a Auth) Validate() error {
+	if a == (Auth{}) {
+		return nil
+	}
 	if len(a.User) == 0 || len(a.User) > 255 || len(a.Pass) == 0 || len(a.Pass) > 255 {
 		return errors.New("socks5: username and password must each be 1 to 255 bytes")
 	}
@@ -64,9 +67,10 @@ func (a Auth) Validate() error {
 var (
 	// ErrAuthRejected means the phone refused the username or password.
 	ErrAuthRejected = errors.New("socks5: username or password rejected")
-	// ErrNoAuthOffered means the server does not ask for a password, so it is
-	// not a phone running this app.
-	ErrNoAuthOffered = errors.New("socks5: server does not accept username/password authentication")
+	// ErrLoginWanted means the phone wants a login and none was given.
+	ErrLoginWanted = errors.New("socks5: server wants a login")
+	// ErrNoLoginWanted means a login was given and the phone takes none.
+	ErrNoLoginWanted = errors.New("socks5: server does not take a login")
 )
 
 // ReplyError is returned when the proxy sends a non-zero REP byte.
@@ -107,7 +111,7 @@ func Dial(ctx context.Context, proxyHost string, proxyPort int, auth Auth, targe
 }
 
 // CheckAuth connects and logs in, then hangs up. It returns nil when the phone
-// is there and accepts the credentials.
+// is there and takes auth as it is, like the engine will offer it.
 func CheckAuth(ctx context.Context, proxyHost string, proxyPort int, auth Auth, timeout time.Duration) error {
 	conn, stop, err := open(ctx, proxyHost, proxyPort, auth, timeout)
 	if err != nil {
@@ -143,10 +147,13 @@ func open(ctx context.Context, proxyHost string, proxyPort int, auth Auth, timeo
 	return conn, stop, nil
 }
 
-// handshake offers only username/password. An open proxy is refused on purpose:
-// the app never runs without a password.
+// handshake offers just the one method that auth stands for, as the engine does.
 func handshake(conn net.Conn, auth Auth) error {
-	if _, err := conn.Write([]byte{Version5, 1, AuthUserPass}); err != nil {
+	method, refused := byte(AuthUserPass), ErrNoLoginWanted
+	if auth == (Auth{}) {
+		method, refused = AuthNone, ErrLoginWanted
+	}
+	if _, err := conn.Write([]byte{Version5, 1, method}); err != nil {
 		return fmt.Errorf("socks5: write greeting: %w", err)
 	}
 	var r [2]byte
@@ -156,8 +163,11 @@ func handshake(conn net.Conn, auth Auth) error {
 	if r[0] != Version5 {
 		return fmt.Errorf("socks5: bad version 0x%02x", r[0])
 	}
-	if r[1] != AuthUserPass {
-		return ErrNoAuthOffered
+	if r[1] != method {
+		return refused
+	}
+	if method == AuthNone {
+		return nil
 	}
 
 	req := make([]byte, 0, 3+len(auth.User)+len(auth.Pass))

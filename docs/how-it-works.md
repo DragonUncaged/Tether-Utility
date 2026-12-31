@@ -4,8 +4,8 @@
  computer                                     phone                     internet
 ┌──────────────────────────┐  Wi-Fi   ┌──────────────────────┐
 │ your apps → sing-box ────┼─────────▶│ Tether Utility app   │──▶ mobile data
-│ (started by tether.sh /  │  SOCKS5, │ (username + password)│    or whatever the
-│  tether.ps1)             │  login   │                      │    phone is using
+│ (started by tether.sh /  │  SOCKS5  │ (SOCKS5 proxy)       │    or whatever the
+│  tether.ps1)             │          │                      │    phone is using
 └──────────────────────────┘          └──────────────────────┘
 ```
 
@@ -34,8 +34,8 @@ There are two ways to connect:
 | Windows | 10 and 11, x64 and ARM64 |
 | Traffic | TCP and UDP over IPv4, and names resolved through the phone. In whole-computer mode IPv6 is switched off, and `ping` does not work. |
 
-There are no ready-made downloads yet, so you build both parts yourself. That
-takes one command each.
+The app is a debug build: there is no signed release yet. The command has no download.
+`tether.sh` and `tether.ps1` build it with Go when they first run.
 
 ## On an iPhone
 
@@ -44,11 +44,13 @@ iPhone yet. This is what it is made to do.
 
 ### Connecting to a sharing phone
 
-The app reads the QR code, joins the phone's Wi-Fi and starts a VPN. "VPN" is only what
+The app reads the QR code, joins the phone's Wi-Fi and starts a VPN. The code has the
+Wi-Fi's name and password only with **Create a hotspot**. An Android app cannot read those
+of the phone's own hotspot, so join that one in the Settings app first. "VPN" is only what
 iOS calls it: there is no VPN server, and the traffic goes to the sharing phone. An app
 extension takes every packet and gives it to
 [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel), which carries it through
-the proxy with its username and password.
+the proxy, with a login if the phone wants one.
 
 - **Nothing goes around it.** IPv4, IPv6 and names all go into the tunnel, and iOS is told
   to block what does not (`includeAllNetworks`). The extension reaches the phone over
@@ -59,14 +61,14 @@ the proxy with its username and password.
   connection to a watch and other accessories.
 - **If iOS ends the extension**, for example for using too much memory, the VPN is off and
   the iPhone may use its own connection again. The app does not ask iOS to start it again,
-  because the login is not saved anywhere.
+  because it does not save what it was connected to.
 - **Names** are looked up on the sharing phone. The iPhone gets a placeholder address from
   198.19.0.0/16 for each. Only address lookups are answered, so an app that asks DNS for
   other things, such as mail servers, finds nothing. `ping` does not work.
 - Carrier services such as MMS and calls over Wi-Fi go into the tunnel too and may not work
   while connected.
-- The username and password are passed to the extension and never saved. So you cannot
-  start the VPN from iOS's settings, only from the app.
+- What the app connects to, a login included, is passed to the extension and never saved.
+  So you cannot start the VPN from iOS's settings, only from the app.
 
 ### Sharing from an iPhone
 
@@ -83,40 +85,50 @@ This is an experiment. Two things stand in the way, and both are Apple's:
   update. Reports differ on whether devices on the hotspot can reach such a proxy at all.
 
 The app has it so that it can be tried, and says "Experimental" on the screen. The proxy
-has the same rules as the Android app: a new login for each session, the same limits,
-only the public internet, no record of what is visited. It listens only on the hotspot's
-own network, never on mobile data or Wi-Fi. iOS starts the hotspot's network when the first
-device joins, so until then the app shows the address iPhones have always used,
-172.20.10.1.
+has the same rules as the Android app: no login unless you turn on **Require a password**
+under **Advanced**, the same limits, only the public internet, no record of what is visited.
+That setting, its login, and the hotspot's name and password are kept in the iPhone's
+keychain. The proxy listens only on the hotspot's own network, never on mobile data or
+Wi-Fi. iOS starts the hotspot's network when the first device joins, so until then the app
+shows the address iPhones have always used, 172.20.10.1.
 
 ## Good to know
 
 - Android asks for "Nearby devices", or for location before Android 13, because it
   requires that of any app that starts a hotspot. The app does not read your location.
 - Many phones cannot be on Wi-Fi and run a hotspot at the same time.
-- With **Use my phone's hotspot or current Wi-Fi**, turn on the hotspot in Android's
-  settings first, or have the phone and the computer on the same Wi-Fi.
+- **Create a hotspot** starts a Wi-Fi network that belongs to the app, with a name and
+  password that Android picks. It has no internet of its own, so everything has to go
+  through the app. Not every phone allows it, and it has not been tried on a real one.
+- **Use my phone's hotspot or current Wi-Fi** also works when the phone and the computer
+  are on the same Wi-Fi. The app never shares over a USB cable.
 - You can leave the app or turn off the screen while sharing. A notification stays,
   with a button to stop.
 - The QR code and **Copy pairing text** hold everything the screen shows, passwords
   included.
+- `connect` first looks for the phone at this computer's gateway, which is where it is on
+  a hotspot. If it is not there, `connect` looks through the network and asks you before
+  it uses what it finds.
+- Without a password, sharing stops when the phone changes to another network. Start it
+  again if you want to share there too.
 - The first `connect` downloads sing-box, about 26 MB. If the computer has no other
   connection, that goes through the phone.
-- Android Studio is not required to build the app. JDK 17 and the Android SDK with
-  platform 36 and build tools 35.0.0 are enough. You can also copy the APK to the phone
-  and open it there.
-- To check `--mode local`, run
-  `curl -x socks5h://127.0.0.1:2080 https://example.com/`. The port accepts both HTTP and
-  SOCKS5.
 
 ## Security
 
-- The proxy always asks for the username and password. They are random, made on the
-  phone, new for each session and not stored there. Anyone who sees the screen or the
-  QR code can use your connection until you stop sharing.
-- **The Wi-Fi password is what protects the link.** SOCKS5 itself is not encrypted, so
-  on a shared or open Wi-Fi others may be able to read the proxy password and any
-  traffic that is not encrypted by itself, as HTTPS is. Prefer the app's own hotspot.
+- **By default the app asks for no login.** Whoever is on the same network can use the
+  phone's internet through it:
+  - On a hotspot that is everybody who has the hotspot's password, as with any hotspot.
+    Give it a password: the app cannot see whether Android's own hotspot has one.
+  - On a Wi-Fi the phone has joined, it is everybody on that Wi-Fi, strangers in a café
+    included. The app says so while it shares.
+- **Require a password**, under **Advanced** on the start screen, makes the app ask for a
+  username and password. It fills in random ones, and you can type your own. They stay in
+  the app's private storage, not encrypted and not in backups, until you change them.
+- SOCKS5 itself is not encrypted. On an open Wi-Fi others may be able to read that
+  password and any traffic that is not encrypted by itself, as HTTPS is.
+- Any device can answer like the phone. `connect` trusts the gateway without asking,
+  because your traffic goes through it anyway, and asks about every other device.
 - The proxy listens only on the network you share over, never on mobile data. It
   reaches the public internet only. The phone itself, your home network, a company VPN
   and other private addresses are refused.
@@ -126,14 +138,14 @@ device joins, so until then the app shows the address iPhones have always used,
 - sing-box comes from its official GitHub releases. The version is pinned, and both
   the archive and the program must match SHA-256 hashes in this repository, at the
   download and at every start.
+- The iPhone app's tunnel engine is built from its source code. The version is pinned and
+  the archive must match a SHA-256 hash in `ios/engine/build.sh`.
 - In whole-computer mode sing-box and this command run with admin rights. `sudo` runs
-  whatever is in your copy of this repository, so keep that folder yours.
+  whatever is in your copy of this repository, so keep that folder yours. The command
+  keeps its own files in a folder that only an admin can change, and refuses any other.
 
 **Your carrier.** Your contract still applies, including any rule about tethering or
 sharing data. This project makes no promise that a carrier cannot notice sharing.
-
-- The iPhone app's tunnel engine is built from its source code. The version is pinned and
-  the archive must match a SHA-256 hash in `ios/engine/build.sh`.
 
 ## Licences
 

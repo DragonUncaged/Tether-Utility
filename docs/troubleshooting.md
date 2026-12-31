@@ -1,24 +1,42 @@
 # Troubleshooting
 
+**Android does not install the app.** An older copy may be in the way: debug builds from
+different computers have different keys. Uninstall the old one first.
+
 **The app cannot start a hotspot.** Turn off Wi-Fi and Android's own hotspot. Before
 Android 13, Location must be on. If the phone does not let apps do it, use its own
 hotspot with the second option.
 
-**"The phone does not answer."** Is sharing still on? Is the computer on the phone's
-Wi-Fi? Do address and port match the screen? `./tether.sh probe --host ADDRESS` checks
-only this and sends no password.
+**"No sharing phone found."** or **"The phone does not answer."** Is sharing still on? Is
+the computer on the phone's Wi-Fi? Some shared Wi-Fi networks keep devices apart; use the
+phone's hotspot there. If a cable or another network is connected too, give the address
+that the app shows with `--host`, and `--port` if it is not 1080. `./tether.sh probe --host ADDRESS` checks only this and sends no password.
 
-**"The phone refused the username or password."** They change every time you start
-sharing. Take them from the app again.
+**"The phone refused the username or password"**, or `status` says that the login is new,
+wanted or no longer taken. Somebody changed **Require a password** in the app. Connect
+again, with what the app shows while it is sharing.
 
-**"The last session did not end cleanly."** Run `sudo ./tether.sh restore`, on Windows
-`tether.ps1 restore` as administrator. This is needed after the command was killed or
-the computer lost power while connected. After `--mode local` no admin rights are
-needed: `./tether.sh restore`.
+**"The phone is now on another network"** (in the app). Sharing without a password does not
+move to another network by itself. Look which one the phone is on and start again.
+
+**"The last session did not end cleanly."** The command was killed, or the computer lost
+power, while connected. Run `restore`. After `--mode local` it needs no admin rights.
 
 **`restore` fails because a network adapter is gone for good.** Leave it out with
 `--forget`, for example `sudo ./tether.sh restore --forget en7`. `status` shows the
 names.
+
+**`restore` says it cannot tell** which network service, adapter or start of the computer
+the saved settings belong to. Then it changes nothing and keeps them. Do what the message
+says, or restore the network by hand as described below.
+
+**"Another program uses the routing rule numbers"** or **"the IPv6 route … could not be
+restored afterwards"** (Linux). `connect` stops before it changes anything, because it
+could not undo it cleanly. Use `--mode local`, or remove what the message names.
+
+**"… is not safe to use with admin rights."** Other programs can change the folder that
+the message names, so its contents cannot be trusted. Make it, and every folder above it,
+writable by the admin only.
 
 **Connected, but nothing loads.** Check that the phone itself is online. With
 `--verbose` you see what the engine does. That output names the sites you visit, so
@@ -31,8 +49,9 @@ look through it before you share it.
 **"This iPhone could not join the sharing phone's Wi-Fi."** Join it in the Settings app,
 leave the two Wi-Fi fields in the app empty, and connect.
 
-**"The sharing phone refused the username or password."** Scan the code again. It is a new
-one every time the phone starts sharing.
+**"The sharing phone requires a password"**, **"refused the username or password"** or **"no
+longer takes a password"**. Somebody changed **Require a password** on that phone. Scan the
+code again, or type what the phone shows.
 
 **The iPhone is offline while connected.** That is on purpose when the sharing phone does
 not answer. Bring it back, or tap **Disconnect**. If the app is gone, turn the VPN off in
@@ -80,4 +99,4 @@ netsh interface ipv4 set dnsservers name="Wi-Fi" source=dhcp
 Enable-NetAdapterBinding -Name "Wi-Fi" -ComponentID ms_tcpip6
 ```
 
-Then delete `network-restore.json`.
+Then delete `network-restore.json`, and `session.json` next to it if it is there.

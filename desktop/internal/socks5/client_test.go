@@ -124,8 +124,10 @@ func TestAuthentication(t *testing.T) {
 		{"right password", "ok", good, nil},
 		{"wrong password", "ok", Auth{good.User, "nope"}, ErrAuthRejected},
 		{"wrong user", "ok", Auth{"nope", good.Pass}, ErrAuthRejected},
-		{"server without a password", "open", good, ErrNoAuthOffered},
-		{"server with another method", "noauth", good, ErrNoAuthOffered},
+		{"no login needed", "open", Auth{}, nil},
+		{"no login given", "ok", Auth{}, ErrLoginWanted},
+		{"login not wanted", "open", good, ErrNoLoginWanted},
+		{"server with another method", "noauth", good, ErrNoLoginWanted},
 	} {
 		srv, err := socks5test.Start(c.mode)
 		if err != nil {
@@ -147,7 +149,7 @@ func TestAuthentication(t *testing.T) {
 			t.Errorf("%s: %d requests got past the login", c.name, n)
 		}
 	}
-	for _, a := range []Auth{{}, {"u", ""}, {"", "p"}, {strings.Repeat("u", 256), "p"}} {
+	for _, a := range []Auth{{"u", ""}, {"", "p"}, {strings.Repeat("u", 256), "p"}} {
 		if a.Validate() == nil {
 			t.Errorf("Auth with lengths %d/%d was accepted", len(a.User), len(a.Pass))
 		}

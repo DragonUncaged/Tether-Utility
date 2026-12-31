@@ -13,13 +13,21 @@
     <string name="stop">Stop sharing</string>
     <string name="starting">Starting…</string>
     <string name="starting_hotspot">Starting the hotspot. This can take half a minute.</string>
+    <string name="advanced">Advanced</string>
+    <string name="expand">Show</string>
+    <string name="collapse">Hide</string>
+    <string name="require_password">Require a password</string>
+    <string name="require_password_detail">The computer then has to log in. You can change the username and password.</string>
+    <string name="login_invalid">Enter a username and a password of at most 63 characters each. Some letters and emoji count as more than one.</string>
     <string name="carrier_note">Your carrier\'s terms still apply to the data you share.</string>
 
     <string name="sharing_on">Sharing is on</string>
     <string name="step_wifi">1. Join this Wi-Fi on the computer</string>
     <string name="step_wifi_existing">1. Put the computer on the same network</string>
     <string name="step_wifi_existing_detail">Join this phone\'s hotspot, or the Wi-Fi this phone is on.</string>
-    <string name="step_connect">2. Enter this in the desktop command</string>
+    <string name="step_connect">2. Run the desktop command</string>
+    <string name="step_connect_detail">It finds this phone by itself. If it asks, compare the address.</string>
+    <string name="joined_note">Anyone on this Wi-Fi can use the phone\'s internet through the app. “Require a password” under Advanced prevents that.</string>
     <string name="wifi_name">Wi-Fi name</string>
     <string name="wifi_password">Wi-Fi password</string>
     <string name="wifi_open">None. The network is open.</string>
@@ -29,6 +37,7 @@
     <string name="password">Password</string>
     <string name="qr_description">QR code with the connection details</string>
     <string name="qr_note">The code holds all of the above, passwords included. Show it only to people you share with.</string>
+    <string name="qr_note_no_password">The code holds the address and port.</string>
     <string name="copy_pairing">Copy pairing text</string>
     <string name="copied">Pairing text copied</string>
     <string name="devices">Devices</string>
@@ -42,6 +51,7 @@
     <string name="error_hotspot_stopped">Android turned the hotspot off, so sharing has stopped.</string>
     <string name="error_no_network">There is no hotspot or Wi-Fi to share over. Turn on the phone\'s hotspot or connect to Wi-Fi, then try again.</string>
     <string name="error_network_lost">The network you were sharing over is gone, so sharing has stopped.</string>
+    <string name="error_network_changed">The phone is now on another network, so sharing without a password has stopped. Start it again if you want to share here too.</string>
     <string name="error_proxy">The app could not open a port to share through. Try again.</string>
     <string name="open_app_settings">App permissions</string>
     <string name="open_location_settings">Location settings</string>

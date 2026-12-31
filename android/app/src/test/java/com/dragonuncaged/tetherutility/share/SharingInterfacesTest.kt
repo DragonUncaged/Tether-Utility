@@ -26,26 +26,56 @@ class SharingInterfacesTest {
     @Test
     fun `the hotspot wins over the Wi-Fi the phone has joined`() {
         assertEquals("192.168.43.1", findExisting(listOf(mobile, homeWifi, usb, hotspot))?.subnet?.address?.hostAddress)
-        assertEquals("rndis0", findExisting(listOf(mobile, homeWifi, usb))?.interfaceName)
         assertEquals("wlan0", findExisting(listOf(mobile, homeWifi))?.interfaceName)
     }
 
     @Test
+    fun `never shares over USB tethering`() {
+        for (name in listOf("rndis0", "usb0", "ncm0")) {
+            for (role in listOf(Role.UNCLAIMED, Role.JOINED)) {
+                val cable = net(name, role, "192.168.42.129/24")
+                assertEquals("wlan0", findExisting(listOf(mobile, cable, homeWifi))?.interfaceName)
+                assertNull(findExisting(listOf(mobile, cable)))
+                assertNull(findOwnHotspot(listOf(cable), emptyList()))
+                assertNull(findOwnHotspot(listOf(cable), listOf(cable), acceptOld = true))
+            }
+        }
+    }
+
+    @Test
     fun `finds the hotspot that has just appeared`() {
-        val before = listOf(mobile, homeWifi, usb)
-        // USB tethering was there already. It must not be taken for the hotspot
-        // while that has no address yet.
+        val cable = net("eth5", Role.UNCLAIMED, "10.0.0.1/24")
+        val before = listOf(mobile, homeWifi, usb, cable)
+        // This was there already. It must not be taken for the hotspot while that has
+        // no address yet.
         assertNull(findOwnHotspot(before, before))
-        assertEquals("rndis0", findOwnHotspot(before, before, acceptOld = true)?.interfaceName)
+        assertEquals("eth5", findOwnHotspot(before, before, acceptOld = true)?.interfaceName)
         assertEquals("ap0", findOwnHotspot(before + hotspot, before + hotspot, acceptOld = true)?.interfaceName)
         assertEquals("ap0", findOwnHotspot(before + hotspot, before)?.interfaceName)
         // Under a name nobody has thought of, being new is enough.
         val odd = net("xyz7", Role.UNCLAIMED, "192.168.99.1/24")
         assertEquals("xyz7", findOwnHotspot(before + odd, before)?.interfaceName)
         // The same interface with a new address counts as new.
-        val moved = net("rndis0", Role.UNCLAIMED, "192.168.77.1/24")
-        assertEquals("rndis0", findOwnHotspot(listOf(moved, net("eth5", Role.UNCLAIMED, "10.0.0.1/24")),
-            listOf(usb, net("eth5", Role.UNCLAIMED, "10.0.0.1/24")))?.interfaceName)
+        val moved = net("xyz7", Role.UNCLAIMED, "192.168.77.1/24")
+        assertEquals("192.168.77.1", findOwnHotspot(listOf(cable, moved), listOf(cable, odd))?.subnet?.address?.hostAddress)
+    }
+
+    @Test
+    fun `notices when the network is gone or another one`() {
+        val own = findExisting(listOf(mobile, hotspot))!!
+        for (open in listOf(true, false)) {
+            assertNull(endOf(own, listOf(mobile, hotspot, homeWifi), open))
+            assertEquals(ShareError.NETWORK_LOST, endOf(own, listOf(mobile, homeWifi), open))
+        }
+        // The hotspot goes off, and the phone joins a Wi-Fi where it gets the same address.
+        val joined = hotspot.copy(role = Role.JOINED, network = 101)
+        assertEquals(ShareError.NETWORK_CHANGED, endOf(own, listOf(mobile, joined), open = true))
+        assertNull(endOf(own, listOf(mobile, joined), open = false))
+        // The phone moves from one joined Wi-Fi to another.
+        val first = findExisting(listOf(mobile, homeWifi.copy(network = 102)))!!
+        assertNull(endOf(first, listOf(homeWifi.copy(network = 102)), open = true))
+        assertEquals(ShareError.NETWORK_CHANGED, endOf(first, listOf(homeWifi.copy(network = 103)), open = true))
+        assertNull(endOf(first, listOf(homeWifi.copy(network = 103)), open = false))
     }
 
     @Test

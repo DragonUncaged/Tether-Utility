@@ -8,17 +8,33 @@ and use PowerShell opened as administrator where they say `sudo`.
 |---|---|
 | `connect` | Connect until Ctrl-C. |
 | `restore` | Put the network settings back after a crash, a kill or a restart. |
-| `status` | Show whether you are connected and whether anything needs restoring. |
+| `status` | Show whether you are connected, whether the phone still answers, and whether anything needs restoring. |
 | `help` | Show all options. |
 | `scan`, `probe`, `config`, `qr` | For troubleshooting. `help` explains them. |
 
 `connect` and `restore` end with 0 when all is well, 1 when something failed, 2 for
 wrong usage and 3 when network settings are still waiting to be restored.
 
-## Giving the details another way
+## Other apps than Chrome
+
+`connect --mode local` opens a port that takes both HTTP and SOCKS5. In Firefox, open
+Settings → Network Settings → Manual proxy configuration, fill in SOCKS Host, and choose
+SOCKS v5 and "Proxy DNS when using SOCKS v5". To try the port in a terminal:
 
 ```sh
-./tether.sh connect --mode local --host 192.168.43.1 --port 1080 --user tu-abcde  # asks for the password only
+curl -x socks5h://127.0.0.1:2080 https://example.com/
+```
+
+If port 2080 is taken, pick another one with `--local-port`.
+
+## Giving the details yourself
+
+`connect` finds the phone and asks for a username and password only if the phone wants
+them. You can also give them:
+
+```sh
+./tether.sh connect --mode local --host 192.168.43.1              # do not look for the phone
+./tether.sh connect --mode local --host 192.168.43.1 --user anna  # asks for the password only
 ./tether.sh connect --mode local --qr            # paste the app's pairing text
 ./tether.sh connect --mode local --qr < file     # read it from a file or a pipe
 ```

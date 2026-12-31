@@ -15,14 +15,34 @@ enum class Role {
     /** The Wi-Fi or Ethernet network this phone has joined. */
     JOINED,
 
-    /** Belongs to no network the phone is a client of: a hotspot, or USB tethering. */
+    /** Belongs to no network the phone is a client of, as a hotspot does. */
     UNCLAIMED,
 }
 
-data class Interface(val name: String, val role: Role, val subnets: List<Subnet>)
+data class Interface(
+    val name: String,
+    val role: Role,
+    val subnets: List<Subnet>,
+    /** Android's number for a [Role.JOINED] network. Every time the phone joins one, it is a new number. */
+    val network: Long? = null,
+)
 
 /** Where the proxy listens: an address, and the network the computers are in. */
-data class SharePoint(val interfaceName: String, val subnet: Subnet)
+data class SharePoint(val interfaceName: String, val role: Role, val subnet: Subnet, val network: Long? = null)
+
+/**
+ * Why sharing over [point] has to end now, or null. Another network can come with the
+ * very same address. With a login that does no harm, but without one ([open]) the
+ * proxy would be there for people the user never meant to share with.
+ */
+fun endOf(point: SharePoint, now: List<Interface>, open: Boolean): ShareError? {
+    val there = now.find { it.name == point.interfaceName && point.subnet in it.subnets }
+    return when {
+        there == null -> ShareError.NETWORK_LOST
+        open && (there.role != point.role || there.network != point.network) -> ShareError.NETWORK_CHANGED
+        else -> null
+    }
+}
 
 /**
  * The interface of the hotspot the app has just started. [before] holds the
@@ -50,17 +70,22 @@ private fun sharePoints(interfaces: List<Interface>): List<SharePoint> = interfa
     .flatMap { i ->
         // A shared network always has private IPv4 addresses. Insisting on that
         // keeps the proxy off anything that faces the internet.
-        i.subnets.filter { it.address is Inet4Address && it.address.isSiteLocalAddress }.map { SharePoint(i.name, it) }
+        i.subnets.filter { it.address is Inet4Address && it.address.isSiteLocalAddress }
+            .map { SharePoint(i.name, i.role, it, i.network) }
     }
 
 private val HOTSPOT_NAME = Regex("^(ap|swlan|softap|wlan|wifi|br)")
 
-/** Mobile data and tunnels by name, in case Android does not list them as networks. */
-private val NEVER = Regex("^(rmnet|r_rmnet|ccmni|pdp|ppp|clat|v4-|tun|ipsec|dummy|lo$)")
+/**
+ * Mobile data and tunnels by name, in case Android does not list them as networks,
+ * and USB tethering: a computer that joins the Wi-Fi cannot reach that address.
+ */
+private val NEVER = Regex("^(rmnet|r_rmnet|ccmni|pdp|ppp|clat|v4-|tun|ipsec|dummy|lo$|rndis|usb|ncm)")
 
 /** Reads the phone's interfaces as they are now. */
 fun currentInterfaces(connectivity: ConnectivityManager): List<Interface> {
     val roles = HashMap<String, Role>()
+    val joined = HashMap<String, Long>()
     @Suppress("DEPRECATION") // the replacement needs a callback that runs all the time
     for (network in connectivity.allNetworks) {
         val name = connectivity.getLinkProperties(network)?.interfaceName ?: continue
@@ -71,6 +96,7 @@ fun currentInterfaces(connectivity: ConnectivityManager): List<Interface> {
             roles[name] = Role.UPSTREAM
         } else if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
             roles.putIfAbsent(name, Role.JOINED)
+            joined[name] = network.networkHandle
         }
     }
     val interfaces = try {
@@ -82,7 +108,7 @@ fun currentInterfaces(connectivity: ConnectivityManager): List<Interface> {
         try {
             if (!i.isUp || i.isLoopback) return@mapNotNull null
             val subnets = i.interfaceAddresses.map { Subnet(it.address, it.networkPrefixLength.toInt()) }
-            Interface(i.name, roles[i.name] ?: Role.UNCLAIMED, subnets)
+            Interface(i.name, roles[i.name] ?: Role.UNCLAIMED, subnets, joined[i.name])
         } catch (_: SocketException) {
             null // it disappeared in the meantime
         }

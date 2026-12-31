@@ -42,8 +42,9 @@ class Socks5ServerTest {
         peers: (InetAddress) -> Boolean = { true },
         resolve: (String) -> List<InetAddress> = { throw UnknownHostException(it) },
         threads: ExecutorService = Executors.newCachedThreadPool(),
+        credentials: Credentials? = Credentials(USER, PASS),
     ): Socks5Server {
-        val s = Socks5Server(LOOPBACK, Credentials(USER, PASS), targets, peers, resolve, limits, threads = threads)
+        val s = Socks5Server(LOOPBACK, credentials, targets, peers, resolve, limits, threads = threads)
         s.start(0)
         cleanup.addFirst(s::stop)
         return s
@@ -149,6 +150,40 @@ class Socks5ServerTest {
             assertTrue(c.isClosed())
         }
         assertEquals(0, s.stats().devices)
+    }
+
+    @Test
+    fun `needs no login when it has none`() {
+        val s = server(credentials = null)
+        val port = echo()
+        for (methods in listOf(intArrayOf(5, 1, 0), intArrayOf(5, 2, 2, 0))) {
+            val c = connect(s)
+            c.send(*methods)
+            assertEquals(listOf(5, 0), c.read(2))
+            assertEquals(REP_SUCCEEDED, c.ask(1, LOOPBACK, port))
+            c.send("hello".toByteArray())
+            assertEquals("hello", c.text(5))
+        }
+        // This one insists on logging in.
+        val c = connect(s)
+        c.send(5, 1, 2)
+        assertEquals(listOf(5, 0xFF), c.read(2))
+        assertTrue(c.isClosed())
+    }
+
+    @Test
+    fun `keeps its limits without a login`() {
+        val s = server(Limits(handshakeTimeout = 300), targets = { false }, credentials = null)
+        val refused = connect(s)
+        refused.send(5, 1, 0)
+        assertEquals(listOf(5, 0), refused.read(2))
+        assertEquals(REP_NOT_ALLOWED, refused.ask(1, LOOPBACK, 80))
+        val silent = connect(s)
+        silent.send(5, 1, 0)
+        assertEquals(listOf(5, 0), silent.read(2))
+        assertTrue(silent.isClosed())
+        val stranger = connect(server(peers = { false }, credentials = null))
+        assertTrue(stranger.isClosed())
     }
 
     @Test
@@ -291,6 +326,18 @@ class Socks5ServerTest {
     }
 
     @Test
+    fun `closes a connection whose client stops reading`() {
+        val endless = target { s ->
+            val block = ByteArray(64 * 1024)
+            while (true) s.getOutputStream().write(block)
+        }
+        val s = server(Limits(idleTimeout = 400))
+        val c = connect(s).apply { login(); ask(1, LOOPBACK, endless) }
+        c.socket.shutdownOutput()
+        eventually { s.stats().connections == 0 }
+    }
+
+    @Test
     fun `caps connections and strangers separately`() {
         val s = server(Limits(connections = 3, handshakes = 2))
         val hold = target { it.getInputStream().read() }
@@ -390,6 +437,25 @@ class Socks5ServerTest {
     }
 
     @Test
+    fun `asks the policy about a name again for every datagram`() {
+        val echo = udpEcho()
+        var local = false // the phone moves to a network that has this address
+        val lookups = AtomicInteger()
+        val c = connect(server(targets = { !local }, resolve = { lookups.incrementAndGet(); listOf(LOOPBACK) }))
+        c.login()
+        c.ask(3, LOOPBACK, 0)
+        val port = echo.localPort
+        val message = byteArrayOf(0, 0, 0, 3, 4) + "echo".toByteArray() + (port shr 8).toByte() + port.toByte() + 7
+        val mine = udpSocket()
+        repeat(2) { assertEquals(7.toByte(), mine.exchange(c.boundPort, message)?.last()) }
+        assertEquals("the name is looked up once", 1, lookups.get())
+        local = true
+        assertEquals(null, mine.exchange(c.boundPort, message, 300))
+        local = false
+        assertEquals(7.toByte(), mine.exchange(c.boundPort, message)?.last())
+    }
+
+    @Test
     fun `closes an idle UDP association`() {
         val c = connect(server(Limits(udpIdleTimeout = 300)))
         c.login()
@@ -398,6 +464,22 @@ class Socks5ServerTest {
     }
 
     // ---- start and stop
+
+    @Test
+    fun `cleans up without a new thread`() {
+        var full = false
+        val s = server()
+        val waiting = connect(s)
+        val close = Reserved("test", { work ->
+            if (full) throw OutOfMemoryError("pthread_create failed")
+            Thread(work)
+        }) { s.stop() }
+        assertTrue(s.isRunning)
+        full = true
+        close.run()
+        assertTrue(waiting.isClosed())
+        eventually { !s.isRunning }
+    }
 
     @Test
     fun `running out of threads costs one connection, not the app`() {

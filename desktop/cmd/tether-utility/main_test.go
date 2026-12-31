@@ -7,36 +7,94 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
-
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/discovery"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/netguard"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/probe"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/proc"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/testdir"
 )
+
+// TestMain lets the test binary play an engine that just runs.
+func TestMain(m *testing.M) {
+	if os.Getenv("FAKE_ENGINE") != "" {
+		time.Sleep(time.Minute)
+		return
+	}
+	os.Exit(m.Run())
+}
 
 const pairing = `{"v":1,"t":"tether-utility","socks":{"h":"192.168.43.1","p":1081,"auth":{"user":"u","pass":"secret-pass"}}}`
 
-func fakeInput(stdin string, env map[string]string) *input {
+const openPairing = `{"v":1,"t":"tether-utility","socks":{"h":"192.168.43.1","p":1081}}`
+
+// network is what the fake input finds: phones by address, true for one that wants a login.
+type network struct {
+	gateway string
+	phones  map[string]bool
+}
+
+func (n network) input(stdin string, env map[string]string) *input {
+	found := func(host string, port int) (discovery.Found, bool) {
+		login, ok := n.phones[net.JoinHostPort(host, strconv.Itoa(port))]
+		return discovery.Found{Host: host, Port: port, Login: login}, ok
+	}
 	return &input{
-		in:      bufio.NewReader(strings.NewReader(stdin)),
-		secret:  func(string) (string, error) { return "typed-secret", nil },
-		getenv:  func(k string) string { return env[k] },
-		gateway: func() net.IP { return net.IPv4(192, 168, 43, 1) },
+		in:     bufio.NewReader(strings.NewReader(stdin)),
+		secret: func(string) (string, error) { return "typed-secret", nil },
+		getenv: func(k string) string { return env[k] },
 		lookup: func(h string) ([]net.IP, error) {
 			if h == "phone.test" {
 				return []net.IP{net.ParseIP("fe80::1"), net.IPv4(10, 0, 0, 7)}, nil
 			}
 			return nil, errors.New("no such host")
 		},
+		probe: func(host string, port int) probe.Result {
+			f, ok := found(host, port)
+			if !ok {
+				return probe.Result{Err: "dial: nobody there"}
+			}
+			return probe.Result{OK: true, AuthRequired: f.Login}
+		},
+		atGateway: func(ports []int) (discovery.Found, bool) {
+			for _, p := range ports {
+				if f, ok := found(n.gateway, p); ok {
+					return f, true
+				}
+			}
+			return discovery.Found{}, false
+		},
+		scan: func(port int) (discovery.Found, bool) {
+			for addr := range n.phones {
+				if host, p, _ := net.SplitHostPort(addr); p == strconv.Itoa(port) {
+					return found(host, port)
+				}
+			}
+			return discovery.Found{}, false
+		},
 	}
 }
 
 func TestResolve(t *testing.T) {
-	full := phoneFlags{host: "192.168.43.1", port: 1080, user: "u"}
+	const gw = "192.168.43.1"
+	at := func(addr string, login bool) network { return network{gw, map[string]bool{addr: login}} }
+	locked, open := at(gw+":1080", true), at(gw+":1080", false)
+	elsewhere := at("192.168.43.77:1080", false)
+	full := phoneFlags{host: gw, user: "u"}
+	pass := map[string]string{"TETHER_PASSWORD": "p"}
 	for name, c := range map[string]struct {
+		net      network
 		flags    phoneFlags
 		stdin    string
 		env      map[string]string
@@ -44,35 +102,56 @@ func TestResolve(t *testing.T) {
 		want     phone  // on success
 		err      string // part of the message otherwise
 	}{
-		"password from the environment": {flags: full, env: map[string]string{"TETHER_PASSWORD": "p"},
-			want: phone{"192.168.43.1", 1080, socks5.Auth{User: "u", Pass: "p"}}},
-		"password from a pipe": {flags: full, stdin: "p w\r\n",
-			want: phone{"192.168.43.1", 1080, socks5.Auth{User: "u", Pass: "p w"}}},
-		"password typed": {flags: full, terminal: true,
-			want: phone{"192.168.43.1", 1080, socks5.Auth{User: "u", Pass: "typed-secret"}}},
-		"everything typed": {flags: phoneFlags{port: 1080}, terminal: true, stdin: "\n1082\nu\n",
-			want: phone{"192.168.43.1", 1082, socks5.Auth{User: "u", Pass: "typed-secret"}}},
-		"a host name": {flags: phoneFlags{host: "phone.test", port: 1, user: "u"}, stdin: "p",
-			want: phone{"10.0.0.7", 1, socks5.Auth{User: "u", Pass: "p"}}},
-		"pairing text from a pipe": {flags: phoneFlags{qr: true, port: 1080}, stdin: pairing + "\n",
-			want: phone{"192.168.43.1", 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
-		"pairing text from the environment": {flags: phoneFlags{port: 1080}, env: map[string]string{"TETHER_QR": pairing},
-			want: phone{"192.168.43.1", 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
+		// Nothing to type.
+		"the gateway, no login":           {net: open, want: phone{host: gw, port: 1080}},
+		"the gateway, on a terminal":      {net: open, terminal: true, want: phone{host: gw, port: 1080}},
+		"the gateway, another port":       {net: at(gw+":1083", false), want: phone{host: gw, port: 1083}},
+		"the gateway, the port given":     {net: at(gw+":4000", false), flags: phoneFlags{port: 4000}, want: phone{host: gw, port: 4000}},
+		"the gateway, not the port given": {net: open, flags: phoneFlags{port: 4000}, err: "no sharing phone found"},
+		"a host, no login":                {net: open, flags: phoneFlags{host: gw}, want: phone{host: gw, port: 1080}},
+		"pairing text without a login":    {net: at(gw+":1081", false), flags: phoneFlags{qr: true}, stdin: openPairing, want: phone{host: gw, port: 1081}},
 
-		"no host":             {flags: phoneFlags{port: 1080, user: "u"}, stdin: "p", err: "--host is missing"},
-		"no user":             {flags: phoneFlags{port: 1080, host: "1.2.3.4"}, stdin: "p", err: "--user is missing"},
-		"no password":         {flags: full, err: "no password given"},
-		"both ways":           {flags: phoneFlags{qr: true, host: "1.2.3.4", port: 1080}, err: "not both"},
-		"port out of range":   {flags: phoneFlags{host: "1.2.3.4", port: 70000, user: "u"}, stdin: "p", err: "70000"},
-		"port is a word":      {flags: phoneFlags{port: 1080}, terminal: true, stdin: "1.2.3.4\nhttp\n", err: "not a port"},
-		"unknown host":        {flags: phoneFlags{host: "nope", port: 1080, user: "u"}, stdin: "p", err: "nope"},
-		"just a Wi-Fi QR":     {flags: phoneFlags{qr: true, port: 1080}, stdin: "WIFI:S:x;T:WPA;P:y;;", err: "not the pairing text"},
-		"damaged pairing":     {flags: phoneFlags{qr: true, port: 1080}, stdin: pairing[:50], err: ""},
-		"overlong pairing":    {flags: phoneFlags{qr: true, port: 1080}, stdin: pairing + strings.Repeat("x", 5000), err: ""},
-		"password over limit": {flags: full, stdin: strings.Repeat("p", 256), err: ""},
+		// A login that is not needed does no harm.
+		"needless login":         {net: open, flags: full, env: pass, want: phone{host: gw, port: 1080}},
+		"needless user":          {net: open, flags: full, terminal: true, want: phone{host: gw, port: 1080}},
+		"needless pairing login": {net: at(gw+":1081", false), flags: phoneFlags{qr: true}, stdin: pairing, want: phone{host: gw, port: 1081}},
+
+		// Any other device must be confirmed.
+		"elsewhere, yes":           {net: elsewhere, terminal: true, stdin: "Yes\n", want: phone{host: "192.168.43.77", port: 1080}},
+		"elsewhere, no":            {net: elsewhere, terminal: true, stdin: "no\n", err: "not connected"},
+		"elsewhere, just enter":    {net: elsewhere, terminal: true, stdin: "\n", err: "not connected"},
+		"elsewhere, no one to ask": {net: elsewhere, stdin: "yes\n", err: "--host 192.168.43.77"},
+		"nobody":                   {net: network{gateway: gw}, terminal: true, err: "no sharing phone found"},
+
+		"the gateway, with a login": {net: locked, terminal: true, stdin: "u\n",
+			want: phone{gw, 1080, socks5.Auth{User: "u", Pass: "typed-secret"}}},
+		"password from the environment": {net: locked, flags: full, env: pass,
+			want: phone{gw, 1080, socks5.Auth{User: "u", Pass: "p"}}},
+		"password from a pipe": {net: locked, flags: full, stdin: "p w\r\n",
+			want: phone{gw, 1080, socks5.Auth{User: "u", Pass: "p w"}}},
+		"password typed": {net: locked, flags: full, terminal: true,
+			want: phone{gw, 1080, socks5.Auth{User: "u", Pass: "typed-secret"}}},
+		"a host name": {net: at("10.0.0.7:1", true), flags: phoneFlags{host: "phone.test", port: 1, user: "u"}, stdin: "p",
+			want: phone{"10.0.0.7", 1, socks5.Auth{User: "u", Pass: "p"}}},
+		"pairing text from a pipe": {net: at(gw+":1081", true), flags: phoneFlags{qr: true}, stdin: pairing + "\n",
+			want: phone{gw, 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
+		"pairing text from the environment": {net: at(gw+":1081", true), env: map[string]string{"TETHER_QR": pairing},
+			want: phone{gw, 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
+
+		"old pairing text":    {net: at(gw+":1081", true), flags: phoneFlags{qr: true}, stdin: openPairing, err: "this pairing text has none"},
+		"phone gone":          {net: network{gateway: gw}, flags: full, stdin: "p", err: "does not answer"},
+		"no user":             {net: locked, stdin: "p", err: "--user is missing"},
+		"no password":         {net: locked, flags: full, err: "no password was given"},
+		"both ways":           {net: open, flags: phoneFlags{qr: true, host: "1.2.3.4"}, err: "not both"},
+		"port out of range":   {net: open, flags: phoneFlags{host: "1.2.3.4", port: 70000}, err: "70000"},
+		"unknown host":        {net: open, flags: phoneFlags{host: "nope"}, err: "nope"},
+		"just a Wi-Fi QR":     {net: open, flags: phoneFlags{qr: true}, stdin: "WIFI:S:x;T:WPA;P:y;;", err: "not the pairing text"},
+		"damaged pairing":     {net: open, flags: phoneFlags{qr: true}, stdin: pairing[:50]},
+		"overlong pairing":    {net: open, flags: phoneFlags{qr: true}, stdin: pairing + strings.Repeat("x", 5000)},
+		"password over limit": {net: locked, flags: full, stdin: strings.Repeat("p", 256)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			in := fakeInput(c.stdin, c.env)
+			in := c.net.input(c.stdin, c.env)
 			in.terminal = c.terminal
 			got, err := c.flags.resolve(in)
 			if c.want != (phone{}) {
@@ -123,9 +202,67 @@ func capture(t *testing.T, stdin string, args ...string) (int, string) {
 	return code, string(b)
 }
 
+// printed decodes what a command printed.
+func printed[T any](t *testing.T, stdin string, args ...string) (v T) {
+	t.Helper()
+	code, out := capture(t, stdin, args...)
+	if err := json.Unmarshal([]byte(out), &v); code != exitOK || err != nil {
+		t.Fatalf("exit %d, %v:\n%s", code, err, out)
+	}
+	if strings.Contains(out, "secret-pass") {
+		t.Error("the password was printed")
+	}
+	return v
+}
+
+func TestQRCommand(t *testing.T) {
+	type auth struct{ User, Pass string }
+	type socks struct {
+		H    string
+		P    int
+		Auth auth
+	}
+	got := printed[struct{ Socks socks }](t, pairing, "qr")
+	if want := (socks{"192.168.43.1", 1081, auth{"u", hidden}}); got.Socks != want {
+		t.Errorf("got %+v, want %+v", got.Socks, want)
+	}
+}
+
+func TestConfigCommand(t *testing.T) {
+	type outbound struct {
+		Type, Tag, Server, Username, Password string
+		Port                                  int `json:"server_port"`
+	}
+	type rule struct {
+		CIDR     []string `json:"ip_cidr"`
+		Outbound string
+	}
+	got := printed[struct {
+		Outbounds []outbound
+		Route     struct {
+			Final string
+			Rules []rule
+		}
+	}](t, "", "config", "--host", "192.168.43.1", "--port", "1081", "--user", "u")
+	want := outbound{"socks", "phone", "192.168.43.1", "u", hidden, 1081}
+	if len(got.Outbounds) == 0 || got.Outbounds[0] != want || got.Route.Final != "phone" {
+		t.Errorf("traffic goes to %+v, final %q; want %+v", got.Outbounds, got.Route.Final, want)
+	}
+	// Only the phone itself is reached directly.
+	var direct []string
+	for _, r := range got.Route.Rules {
+		if r.Outbound == "direct" {
+			direct = append(direct, r.CIDR...)
+		}
+	}
+	if !reflect.DeepEqual(direct, []string{"192.168.43.1/32"}) {
+		t.Errorf("reached directly: %q", direct)
+	}
+}
+
 func TestCommands(t *testing.T) {
-	t.Setenv("TETHER_STATE_DIR", t.TempDir())
-	t.Setenv("TETHER_CACHE_DIR", t.TempDir())
+	t.Setenv("TETHER_STATE_DIR", testdir.New(t))
+	t.Setenv("TETHER_CACHE_DIR", testdir.New(t))
 	t.Setenv("TETHER_QR", "")
 	t.Setenv("TETHER_PASSWORD", "")
 	for name, c := range map[string]struct {
@@ -143,9 +280,8 @@ func TestCommands(t *testing.T) {
 		"status":             {[]string{"status"}, "", exitOK, "Not connected."},
 		"nothing to restore": {[]string{"restore"}, "", exitOK, "Nothing to restore."},
 		"probe without host": {[]string{"probe"}, "", exitUsage, "--host"},
-		"qr":                 {[]string{"qr"}, pairing, exitOK, `"192.168.43.1"`},
-		"not a pairing text": {[]string{"qr"}, "192.168.43.1:1080", exitFailed, "no proxy password"},
-		"config":             {[]string{"config", "--host", "192.168.43.1"}, "", exitOK, `"192.168.43.1/32"`},
+		"not a pairing text": {[]string{"qr"}, "192.168.43.1:1080", exitFailed, "not the app's pairing text"},
+		"config, no login":   {[]string{"config", "--host", "192.168.43.1"}, "", exitOK, "192.168.43.1"},
 		"config for IPv6":    {[]string{"config", "--host", "fd00::1"}, "", exitFailed, "IPv4"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -169,16 +305,165 @@ func TestExtraArgumentIsNotEchoed(t *testing.T) {
 }
 
 func TestDamagedState(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("TETHER_STATE_DIR", dir)
-	t.Setenv("TETHER_CACHE_DIR", t.TempDir())
-	if err := os.WriteFile(filepath.Join(dir, "network-restore.json"), []byte("{"), 0o600); err != nil {
+	for _, name := range []string{"network-restore.json", "session.json"} {
+		dir := testdir.New(t)
+		t.Setenv("TETHER_STATE_DIR", dir)
+		t.Setenv("TETHER_CACHE_DIR", testdir.New(t))
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, cmd := range []string{"status", "restore"} {
+			if code, out := capture(t, "", cmd); code == exitOK || !strings.Contains(out, "damaged") {
+				t.Errorf("%s with a damaged %s: exit %d: %s", cmd, name, code, out)
+			}
+		}
+	}
+}
+
+// fakeEngine starts a process that a session record can point to.
+func fakeEngine(t *testing.T) session {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, cmd := range []string{"status", "restore"} {
-		if code, out := capture(t, "", cmd); code == exitOK || !strings.Contains(out, "damaged") {
-			t.Errorf("%s: exit %d: %s", cmd, code, out)
+	if real, err := filepath.EvalSymlinks(self); err == nil {
+		self = real
+	}
+	cmd := exec.Command(self)
+	cmd.Env = append(os.Environ(), "FAKE_ENGINE=1")
+	proc.Isolate(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { cmd.Wait(); close(done) }()
+	t.Cleanup(func() { cmd.Process.Kill(); <-done })
+	s := session{Host: "127.0.0.1", Port: 1, PID: os.Getpid(), EnginePID: cmd.Process.Pid, Engine: self, Since: time.Unix(1, 0)}
+	for range 100 { // until the system knows its name
+		if s.engineRunning() {
+			return s
 		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the fake engine is not recognised")
+	return s
+}
+
+func TestStatusAsksThePhone(t *testing.T) {
+	state, cache := testdir.New(t), testdir.New(t)
+	t.Setenv("TETHER_STATE_DIR", state)
+	t.Setenv("TETHER_CACHE_DIR", cache)
+	phone, err := socks5test.Start(socks5test.ModeOK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer phone.Close()
+	s := fakeEngine(t)
+	s.Host, s.Port = phone.HostPort()
+	s.LocalPort = 2080
+	check := func(when string, want ...string) {
+		t.Helper()
+		code, out := capture(t, "", "status")
+		if code != exitOK || strings.Count(out, "\n") != 2 || strings.Contains(out, "Not connected") {
+			t.Errorf("%s: exit %d, want a line for each of the two connections:\n%s", when, code, out)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			for _, w := range want {
+				if !strings.Contains(line, w) {
+					t.Errorf("%s: %q does not say %q", when, line, w)
+				}
+			}
+			if want[0] != "Connected:" && strings.Contains(line, "Connected:") {
+				t.Errorf("%s: %q", when, line)
+			}
+		}
+	}
+	write := func() {
+		t.Helper()
+		if err := errors.Join(s.write(tunnelSessionPath()), s.write(filepath.Join(cache, "sessions", "1.json"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	check("while the engine starts", "Starting:")
+	s.Ready = true
+	write()
+	check("when it is up", "Connected:", "uses the phone at")
+	s.Refused = true
+	write()
+	check("when sharing was restarted", "No connection:", "new username or password")
+	s.Refused = false
+	s.NoLogin = true
+	write()
+	check("when the phone wants a login now", "No connection:", "now wants a login")
+	open, err := socks5test.Start(socks5test.ModeOpen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer open.Close()
+	locked := s
+	s.Host, s.Port = open.HostPort()
+	write()
+	check("without a login", "Connected:", "uses the phone at")
+	s.NoLogin = false
+	write()
+	check("when the phone takes no login any more", "No connection:", "no longer takes a login")
+	s = locked
+	s.NoLogin = false
+	write()
+	phone.Close()
+	check("when the phone has stopped sharing", "No connection:", "does not answer")
+}
+
+func TestRestoreTunnel(t *testing.T) {
+	t.Setenv("TETHER_CACHE_DIR", testdir.New(t))
+	setup := func() {
+		t.Helper()
+		t.Setenv("TETHER_STATE_DIR", testdir.New(t))
+		// Another start of the computer and no adapters: nothing is really changed.
+		if err := stateStore().Save(netguard.State{Version: 1, Platform: runtime.GOOS, BootID: "another"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	none := func(string, ...string) (string, error) { return "", nil }
+
+	setup()
+	s := fakeEngine(t)
+	if err := s.write(tunnelSessionPath()); err != nil {
+		t.Fatal(err)
+	}
+	code := restoreTunnel("", func(name string, args ...string) (string, error) {
+		if s.engineRunning() {
+			t.Errorf("%s runs while the engine is still there", name)
+		}
+		return "", nil
+	})
+	if st, err := stateStore().Pending(); code != exitOK || st != nil || err != nil || s.engineRunning() {
+		t.Errorf("exit %d, saved: %v, %v, engine running: %v", code, st, err, s.engineRunning())
+	}
+
+	// Nobody can tell which engine to stop, so the settings have to stay saved.
+	setup()
+	if err := os.WriteFile(tunnelSessionPath(), []byte(`{"enginePid":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code = restoreTunnel("", none)
+	if st, err := stateStore().Pending(); code != exitFailed || st == nil || err != nil {
+		t.Errorf("with a damaged session record: exit %d, saved: %v, %v", code, st, err)
+	}
+	if _, err := os.Stat(tunnelSessionPath()); err != nil {
+		t.Errorf("the damaged record: %v", err)
+	}
+
+	setup()
+	lock, err := proc.TryLock(lockPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+	if code := restoreTunnel("", none); code != exitFailed {
+		t.Errorf("while a connection runs: exit %d", code)
 	}
 }
 
@@ -194,7 +479,7 @@ func TestForgetLink(t *testing.T) {
 
 func TestSessionHoldsNoLogin(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a", "session.json")
-	want := session{Mode: "local", Host: "192.168.43.1", Port: 1080, LocalPort: 2080, PID: 1, EnginePID: 2, Engine: "/x", Since: time.Unix(1, 0).UTC()}
+	want := session{Mode: "local", Host: "192.168.43.1", Port: 1080, LocalPort: 2080, PID: 1, EnginePID: 2, Engine: "/x", Since: time.Unix(1, 0).UTC(), NoLogin: true, Ready: true, Refused: true}
 	if err := want.write(path); err != nil {
 		t.Fatal(err)
 	}
@@ -202,10 +487,19 @@ func TestSessionHoldsNoLogin(t *testing.T) {
 	if err != nil || *got != want {
 		t.Errorf("got %+v, %v", got, err)
 	}
-	b, _ := json.Marshal(want)
-	for _, word := range []string{"user", "pass", "auth"} {
-		if strings.Contains(strings.ToLower(string(b)), word) {
-			t.Errorf("the record has a field about %q: %s", word, b)
+	var fields map[string]any
+	b, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(b, &fields)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A new field belongs in this list only if everybody may read it.
+	allowed := []string{"mode", "host", "port", "localPort", "pid", "enginePid", "engine", "since", "noLogin", "ready", "refused"}
+	for name := range fields {
+		if !slices.Contains(allowed, name) {
+			t.Errorf("the record has a field %q", name)
 		}
 	}
 	if none, err := readSession(path + "x"); none != nil || err != nil {

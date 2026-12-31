@@ -38,6 +38,7 @@ type State struct {
 // Link is one network interface's original settings.
 type Link struct {
 	Name    string   `json:"name"`              // wlan0, en0, or the Windows adapter name
+	Index   int      `json:"index,omitempty"`   // Linux: the interface's number, never reused before a restart
 	Service string   `json:"service,omitempty"` // macOS network service, such as "Wi-Fi"
 	GUID    string   `json:"guid,omitempty"`    // Windows adapter id, which survives a rename
 	DNS     []string `json:"dns,omitempty"`     // servers set by hand; empty means automatic
@@ -59,11 +60,13 @@ type ResolvConf struct {
 // Guard is one operating system's implementation.
 type Guard interface {
 	// Snapshot reads the current settings of the named interfaces. It changes
-	// nothing, and fails if it meets a setting it would not know how to restore.
+	// nothing, and fails if it meets something it would not know how to restore.
 	Snapshot(ifaces []string) (State, error)
 	// Apply points DNS at the tunnel, turns IPv6 off, and reads both back.
 	Apply(st State, dns string) error
-	// Restore puts st back and reads it back. It can be repeated safely.
+	// Restore puts st back and reads it back. It can be repeated safely. Where it
+	// cannot tell whether an adapter is still the same one, it writes nothing to
+	// it and returns an error.
 	Restore(st State) error
 }
 

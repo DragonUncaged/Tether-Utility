@@ -4,20 +4,25 @@ import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -28,9 +33,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -52,12 +59,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.qrModules
+import com.dragonuncaged.tetherutility.share.LoginSetting
 import com.dragonuncaged.tetherutility.share.Method
 import com.dragonuncaged.tetherutility.share.ShareError
 import com.dragonuncaged.tetherutility.share.ShareState
@@ -80,6 +91,8 @@ fun AppTheme(content: @Composable () -> Unit) {
 @Composable
 fun ShareScreen(
     state: ShareState,
+    login: LoginSetting,
+    onLogin: (LoginSetting) -> Unit,
     onStart: (Method) -> Unit,
     onStop: () -> Unit,
     onCopy: (String) -> Unit,
@@ -92,7 +105,7 @@ fun ShareScreen(
             Surface(tonalElevation = 2.dp) {
                 val button = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)
                 if (state is ShareState.Stopped) {
-                    Button(onClick = { onStart(method) }, button) { Text(stringResource(R.string.start)) }
+                    Button(onClick = { onStart(method) }, button, enabled = login.isUsable) { Text(stringResource(R.string.start)) }
                 } else {
                     val red = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)
                     Button(onStop, button, colors = red) { Text(stringResource(R.string.stop)) }
@@ -101,12 +114,12 @@ fun ShareScreen(
         },
     ) { padding ->
         Column(
-            Modifier.fillMaxWidth().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxWidth().padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             Arrangement.spacedBy(16.dp),
             Alignment.CenterHorizontally,
         ) {
             when (state) {
-                is ShareState.Stopped -> Stopped(state, method, { method = it }, onSettings)
+                is ShareState.Stopped -> Stopped(state, method, { method = it }, login, onLogin, onSettings)
                 is ShareState.Starting -> Starting(state)
                 is ShareState.Sharing -> Sharing(state, onCopy)
             }
@@ -119,6 +132,8 @@ private fun Stopped(
     state: ShareState.Stopped,
     method: Method,
     onMethod: (Method) -> Unit,
+    login: LoginSetting,
+    onLogin: (LoginSetting) -> Unit,
     onSettings: (ShareError) -> Unit,
 ) {
     state.error?.let { ErrorCard(it, onSettings) }
@@ -133,6 +148,7 @@ private fun Stopped(
             }
         }
     }
+    Advanced(login, onLogin)
     Text(
         stringResource(R.string.carrier_note),
         Modifier.fillMaxWidth(),
@@ -161,6 +177,57 @@ private fun Choice(selected: Boolean, title: Int, detail: Int, onSelect: () -> U
 }
 
 @Composable
+private fun Advanced(login: LoginSetting, onLogin: (LoginSetting) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(login.required) }
+    Card(Modifier.fillMaxWidth()) {
+        val label = stringResource(if (open) R.string.collapse else R.string.expand)
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = label) { open = !open }.padding(16.dp),
+            Arrangement.SpaceBetween,
+        ) {
+            Text(stringResource(R.string.advanced), style = MaterialTheme.typography.titleMedium)
+            Text(if (open) "−" else "+", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium)
+        }
+        if (!open) return@Card
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().toggleable(login.required, role = Role.Switch) { onLogin(login.require(it)) },
+                Arrangement.spacedBy(12.dp),
+                Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.require_password))
+                    Text(
+                        stringResource(R.string.require_password_detail),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(login.required, onCheckedChange = null)
+            }
+            if (login.required) {
+                LoginField(R.string.username, login.user, KeyboardType.Text) { onLogin(login.copy(user = it)) }
+                LoginField(R.string.password, login.pass, KeyboardType.Password) { onLogin(login.copy(pass = it)) }
+                if (!login.isUsable) Text(stringResource(R.string.login_invalid), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+/** Shows what is typed, as the sharing screen does: somebody has to copy it. */
+@Composable
+private fun LoginField(label: Int, value: String, type: KeyboardType, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value,
+        onChange,
+        Modifier.fillMaxWidth(),
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type),
+    )
+}
+
+@Composable
 private fun ErrorCard(error: ShareError, onSettings: (ShareError) -> Unit) {
     val message = when (error) {
         ShareError.PERMISSION -> R.string.error_permission
@@ -170,12 +237,14 @@ private fun ErrorCard(error: ShareError, onSettings: (ShareError) -> Unit) {
         ShareError.HOTSPOT_STOPPED -> R.string.error_hotspot_stopped
         ShareError.NO_NETWORK -> R.string.error_no_network
         ShareError.NETWORK_LOST -> R.string.error_network_lost
+        ShareError.NETWORK_CHANGED -> R.string.error_network_changed
+        ShareError.LOGIN -> R.string.login_invalid
         ShareError.PROXY -> R.string.error_proxy
     }
     val settings = when (error) {
         ShareError.PERMISSION -> R.string.open_app_settings
         ShareError.LOCATION_OFF -> R.string.open_location_settings
-        ShareError.PROXY -> null
+        ShareError.PROXY, ShareError.LOGIN -> null
         else -> R.string.open_wifi_settings
     }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer)) {
@@ -209,6 +278,8 @@ private fun Sharing(state: ShareState.Sharing, onCopy: (String) -> Unit) {
             style = MaterialTheme.typography.bodySmall,
         )
     }
+    val auth = pairing.socks.auth
+    if (state.joined && auth == null) Text(stringResource(R.string.joined_note), Modifier.fillMaxWidth())
     val wifi = pairing.wifi
     if (wifi != null) {
         Section(stringResource(R.string.step_wifi)) {
@@ -222,15 +293,18 @@ private fun Sharing(state: ShareState.Sharing, onCopy: (String) -> Unit) {
     }
     val text = remember(pairing) { pairing.encode() }
     Section(stringResource(R.string.step_connect)) {
+        Text(stringResource(R.string.step_connect_detail))
         Detail(R.string.address, pairing.socks.host)
         Detail(R.string.port, pairing.socks.port.toString())
-        Detail(R.string.username, pairing.socks.auth.user)
-        Detail(R.string.password, pairing.socks.auth.pass)
+        if (auth != null) {
+            Detail(R.string.username, auth.user)
+            Detail(R.string.password, auth.pass)
+        }
         OutlinedButton({ onCopy(text) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.copy_pairing)) }
     }
     QrCode(text)
     Text(
-        stringResource(R.string.qr_note),
+        stringResource(if (wifi != null || auth != null) R.string.qr_note else R.string.qr_note_no_password),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,
     )

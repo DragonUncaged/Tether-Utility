@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/brand"
 )
@@ -20,7 +21,8 @@ import (
 // with the interface.
 //
 // The routing rules are the engine's and it removes them itself, unless it is
-// killed. Restore deletes what is left of them.
+// killed. Restore deletes what is left of them, and nothing else: Snapshot made
+// sure that their numbers were free.
 type linuxGuard struct {
 	root string // "/" except in tests
 	run  Runner
@@ -41,12 +43,28 @@ func (g *linuxGuard) bootID() string {
 
 func (g *linuxGuard) Snapshot(ifaces []string) (State, error) {
 	st := newState("linux")
-	st.BootID = g.bootID()
+	if st.BootID = g.bootID(); st.BootID == "" {
+		return State{}, errors.New("netguard: this system does not tell its boot ID, so the settings could not be restored safely")
+	}
+	for _, family := range []string{"-4", "-6"} {
+		rules, err := g.rulesInRange(family)
+		if err != nil {
+			return State{}, err
+		}
+		if len(rules) > 0 {
+			return State{}, fmt.Errorf("netguard: another program uses the routing rule numbers %d to %d (%q). Stop it, or use --mode local",
+				brand.LinuxRules, brand.LinuxRules+brand.LinuxRuleCount-1, strings.Join(rules[0], " "))
+		}
+	}
 	for _, name := range ifaces {
 		if name != filepath.Base(name) || name == "." || name == ".." {
 			return State{}, fmt.Errorf("netguard: odd interface name %q", name)
 		}
 		l := Link{Name: name}
+		var err error
+		if l.Index, err = g.index(name); err != nil {
+			return State{}, err
+		}
 		v, err := readTrim(g.ipv6Path(name))
 		switch {
 		case errors.Is(err, os.ErrNotExist): // a kernel without IPv6
@@ -63,10 +81,14 @@ func (g *linuxGuard) Snapshot(ifaces []string) (State, error) {
 				return State{}, err
 			}
 			l.Addrs6 = staticAddrs(out)
-			if out, err = g.run("ip", "-6", "route", "show", "dev", name); err != nil {
+			routes, unknown, err := g.routes6(name)
+			if err != nil {
 				return State{}, err
 			}
-			l.Routes6 = staticRoutes(out)
+			if unknown != "" {
+				return State{}, fmt.Errorf("netguard: the IPv6 route %q on %s could not be restored afterwards. Remove it, or use --mode local", unknown, name)
+			}
+			l.Routes6 = routes
 		}
 		st.Links = append(st.Links, l)
 	}
@@ -133,84 +155,164 @@ func (g *linuxGuard) Apply(st State, dns string) error {
 }
 
 func (g *linuxGuard) Restore(st State) error {
+	switch now := g.bootID(); {
+	case st.BootID == "" || now == "":
+		return errors.New("netguard: cannot tell whether the computer restarted since the settings were saved, so nothing was changed. Restore them by hand, as docs/troubleshooting.md describes")
+	case st.BootID != now:
+		// The restart undid the rules and the IPv6 switches. What is there now
+		// belongs to the new start, even under the same names.
+		return g.restoreResolv(st.ResolvConf)
+	}
 	errs := []error{g.removeRules("-4"), g.removeRules("-6")}
 	for _, l := range st.Links {
-		errs = append(errs, g.restoreIPv6(l, st.BootID != "" && st.BootID == g.bootID()))
+		errs = append(errs, g.restoreIPv6(l))
 	}
 	errs = append(errs, g.restoreResolv(st.ResolvConf))
 	return errors.Join(errs...)
 }
 
-// removeRules deletes the policy routing rules in the engine's number range.
+// rulesInRange lists the policy routing rules with the engine's numbers. The
+// first word of each is the number, the rest is what "ip rule del" takes.
+func (g *linuxGuard) rulesInRange(family string) ([][]string, error) {
+	out, err := g.run("ip", family, "rule", "show")
+	if err != nil {
+		if family == "-6" {
+			return nil, nil // a kernel without IPv6
+		}
+		return nil, err
+	}
+	var rules [][]string
+	for _, line := range strings.Split(out, "\n") {
+		number, rule, _ := strings.Cut(line, ":")
+		n, err := strconv.Atoi(strings.TrimSpace(number))
+		if err != nil || n < brand.LinuxRules || n >= brand.LinuxRules+brand.LinuxRuleCount {
+			continue
+		}
+		// "[detached]" says that the tunnel interface is gone.
+		words := slices.DeleteFunc(strings.Fields(rule), func(w string) bool { return strings.HasPrefix(w, "[") })
+		rules = append(rules, append([]string{strconv.Itoa(n)}, words...))
+	}
+	return rules, nil
+}
+
+// engineRule recognises the rules sing-box makes: they lead into its table, or
+// to the empty rule at the end of its list, or keep local networks reachable.
+func engineRule(rule []string) bool {
+	end := strconv.Itoa(brand.LinuxRules + 10)
+	what := strings.Join(rule[1:], " ")
+	for i, w := range rule[:len(rule)-1] {
+		if w == "lookup" && rule[i+1] == strconv.Itoa(brand.LinuxTable) || w == "goto" && rule[i+1] == end {
+			return true
+		}
+	}
+	return rule[0] == end && what == "from all nop" ||
+		what == "not from all dport 53 lookup main suppress_prefixlength 0"
+}
+
+// removeRules deletes the engine's routing rules. Each is named in full, because
+// a number alone may also match a rule somebody else has added since.
 func (g *linuxGuard) removeRules(family string) error {
-	for range 100 {
-		out, err := g.run("ip", family, "rule", "show")
-		if err != nil {
-			if family == "-6" {
-				return nil // a kernel without IPv6
-			}
-			return err
-		}
-		ours := ""
-		for _, line := range strings.Split(out, "\n") {
-			number, _, _ := strings.Cut(line, ":")
-			n, err := strconv.Atoi(strings.TrimSpace(number))
-			if err == nil && n >= brand.LinuxRules && n < brand.LinuxRules+brand.LinuxRuleCount {
-				ours = strconv.Itoa(n)
-				break
-			}
-		}
-		if ours == "" {
-			return nil
-		}
-		if _, err := g.run("ip", family, "rule", "del", "pref", ours); err != nil {
+	rules, err := g.rulesInRange(family)
+	if err != nil {
+		return err
+	}
+	for _, r := range slices.DeleteFunc(rules, func(r []string) bool { return !engineRule(r) }) {
+		if _, err := g.run("ip", append([]string{family, "rule", "del", "pref"}, r...)...); err != nil {
 			return err
 		}
 	}
-	return errors.New("netguard: the engine's routing rules do not go away")
+	if rules, err = g.rulesInRange(family); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(rules, engineRule) {
+		return errors.New("netguard: the engine's routing rules do not go away")
+	}
+	return nil
 }
 
-func (g *linuxGuard) restoreIPv6(l Link, sameBoot bool) error {
+func (g *linuxGuard) index(iface string) (int, error) {
+	s, err := readTrim(filepath.Join(g.root, "sys/class/net", iface, "ifindex"))
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(s)
+}
+
+// nameOf finds an interface by number, or returns "" when it is gone.
+func (g *linuxGuard) nameOf(index int) (string, error) {
+	entries, err := os.ReadDir(filepath.Join(g.root, "sys/class/net"))
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if n, err := g.index(e.Name()); err == nil && n == index {
+			return e.Name(), nil
+		}
+	}
+	return "", nil
+}
+
+func (g *linuxGuard) restoreIPv6(l Link) error {
 	if l.IPv6 == "" {
 		return nil
 	}
-	if _, err := os.Stat(g.ipv6Path(l.Name)); errors.Is(err, os.ErrNotExist) {
-		return nil // the interface is gone, and its setting with it
+	if l.Index == 0 {
+		return fmt.Errorf("netguard: cannot tell whether %s is still the same adapter, so it was left alone. Restart the computer and run restore again", l.Name)
 	}
-	if err := g.setIPv6(l.Name, l.IPv6); err != nil {
+	name, err := g.nameOf(l.Index)
+	if err != nil {
 		return err
 	}
-	// After a restart the system's own configuration has already set these up.
-	if l.IPv6 != "0" || !sameBoot {
+	if name == "" {
+		return nil // the interface is gone, and its setting with it
+	}
+	if err := g.setIPv6(name, l.IPv6); err != nil {
+		return err
+	}
+	if l.IPv6 != "0" {
 		return nil
 	}
+	// NetworkManager keeps IPv6 settings itself and does not notice that the
+	// kernel dropped them. Where it is not in charge this fails harmlessly.
+	_, _ = g.run("nmcli", "device", "reapply", name)
 	for _, a := range l.Addrs6 {
-		if _, err := g.run("ip", "-6", "addr", "replace", a, "dev", l.Name); err != nil {
+		if _, err := g.run("ip", "-6", "addr", "replace", a, "dev", name); err != nil {
 			return err
 		}
 	}
 	for _, r := range l.Routes6 {
-		args := append([]string{"-6", "route", "replace"}, strings.Fields(r)...)
-		if _, err := g.run("ip", append(args, "dev", l.Name)...); err != nil {
+		args := append(append([]string{"-6", "route", "replace"}, strings.Fields(r)...), "dev", name)
+		_, err := g.run("ip", args...)
+		// A route with a source address has to wait until the kernel has checked
+		// that nobody else uses that address.
+		for try := 0; err != nil && strings.Contains(r, " src ") && try < 20; try++ {
+			time.Sleep(addressCheck)
+			_, err = g.run("ip", args...)
+		}
+		if err != nil {
 			return err
 		}
 	}
-	// NetworkManager keeps IPv6 addresses itself and does not notice that the
-	// kernel dropped them. Where it is not in charge this fails harmlessly.
-	_, _ = g.run("nmcli", "device", "reapply", l.Name)
 
-	out, err := g.run("ip", "-6", "-o", "addr", "show", "dev", l.Name, "scope", "global")
+	out, err := g.run("ip", "-6", "-o", "addr", "show", "dev", name, "scope", "global")
 	if err != nil {
 		return err
 	}
-	have := staticAddrs(out)
-	for _, a := range l.Addrs6 {
-		if !slices.Contains(have, a) {
-			return fmt.Errorf("netguard: IPv6 address %s did not come back on %s", a, l.Name)
+	routes, _, err := g.routes6(name)
+	if err != nil {
+		return err
+	}
+	have := append(staticAddrs(out), routes...)
+	for _, want := range slices.Concat(l.Addrs6, l.Routes6) {
+		if !slices.Contains(have, want) {
+			return fmt.Errorf("netguard: the IPv6 setting %q did not come back on %s", want, name)
 		}
 	}
 	return nil
 }
+
+// addressCheck is the pause between two tries. Tests shorten it.
+var addressCheck = 250 * time.Millisecond
 
 func (g *linuxGuard) restoreResolv(rc *ResolvConf) error {
 	if rc == nil {
@@ -295,19 +397,77 @@ func staticAddrs(out string) []string {
 	return addrs
 }
 
+// routes6 returns the IPv6 routes somebody configured on iface, in all tables:
+// turning IPv6 off drops them from every one. unknown is the first route this
+// program would not know how to put back.
+func (g *linuxGuard) routes6(iface string) (routes []string, unknown string, err error) {
+	out, err := g.run("ip", "-6", "route", "show", "table", "all", "dev", iface)
+	if err != nil {
+		return nil, "", err
+	}
+	routes, unknown = staticRoutes(out)
+	return routes, unknown, nil
+}
+
 // staticRoutes picks the routes somebody configured out of `ip -6 route show`.
-func staticRoutes(out string) []string {
-	var routes []string
+// The others come back by themselves.
+func staticRoutes(out string) (routes []string, unknown string) {
+	refuse := func(route string) {
+		if unknown == "" {
+			unknown = route
+		}
+	}
+	head := "" // the last route that was not automatic
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
-		if len(f) == 0 || f[0] == "nexthop" || f[0] == "multicast" || f[0] == "fe80::/64" || slices.Contains(f, "expires") {
+		if len(f) == 0 {
+			continue
+		}
+		if f[0] == "nexthop" { // one more path of the route above
+			if head != "" {
+				refuse(head)
+			}
+			continue
+		}
+		head = ""
+		if f[0] == "multicast" || f[0] == "fe80::/64" || slices.Contains(f, "expires") {
 			continue
 		}
 		if i := slices.Index(f, "proto"); i >= 0 && i+1 < len(f) && (f[i+1] == "kernel" || f[i+1] == "ra") {
 			continue
 		}
-		f = slices.DeleteFunc(f, func(s string) bool { return s == "linkdown" || s == "dead" })
-		routes = append(routes, strings.Join(f, " "))
+		f = slices.DeleteFunc(f, func(s string) bool { return slices.Contains(routeState, s) })
+		head = strings.Join(f, " ")
+		if !replayable(f) {
+			refuse(head)
+			continue
+		}
+		routes = append(routes, head)
 	}
-	return routes
+	return routes, unknown
+}
+
+var (
+	// routeState is what "ip route show" adds about the moment.
+	routeState = []string{"linkdown", "dead", "offload", "trap", "rt_offload", "rt_trap"}
+	// routeOptions are followed by one value, and "ip route replace" takes both
+	// just as they are shown.
+	routeOptions = []string{"via", "from", "src", "table", "proto", "metric", "pref", "mtu", "advmss", "hoplimit", "initcwnd", "initrwnd"}
+)
+
+// replayable reports whether "ip route replace" takes a route as it is shown.
+func replayable(f []string) bool {
+	if f[0] == "local" || f[0] == "anycast" {
+		f = f[1:]
+	}
+	for i := 1; i < len(f); i++ {
+		switch {
+		case f[i] == "onlink":
+		case slices.Contains(routeOptions, f[i]) && i+1 < len(f):
+			i++
+		default:
+			return false
+		}
+	}
+	return len(f) > 0
 }

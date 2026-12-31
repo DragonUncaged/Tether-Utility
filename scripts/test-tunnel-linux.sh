@@ -21,7 +21,7 @@ go build -o "$work/tether-utility" ./cmd/tether-utility
 go test -c -o "$work/e2e.test" ./e2e
 
 run() {
-    # shellcheck disable=SC2086 # several options in one variable
+    # shellcheck disable=SC2016,SC2086 # $1 is for the inner shell; several options in one variable
     "$tool" run --rm $access -v "$work:/t:ro" \
         -e TETHER_E2E=tunnel -e TETHER_E2E_CLI=/t/tether-utility \
         docker.io/library/debian:13-slim sh -ec '
@@ -30,11 +30,14 @@ run() {
             exec /t/e2e.test -test.v -test.timeout 5m -test.run "$1"' sh "$1"
 }
 
-# Two halves side by side, each in a network of its own.
-run 'TestTunnel/no_fallback' >"$work/loss.log" 2>&1 &
-loss=$!
+# Three parts side by side, each in a network of its own.
+run 'TestTunnel/no_fallback_when_the_phone' >"$work/phone.log" 2>&1 &
+phone=$!
+run 'TestTunnel/no_fallback_when_the_Wi-Fi' >"$work/wifi.log" 2>&1 &
+wifi=$!
 code=0
-run 'TestTunnel/(everything|a_closed|an_engine|restore|a_wrong)' || code=1
-wait $loss || code=1
-cat "$work/loss.log"
+run 'TestTunnel/(everything|a_|an_|restore)' || code=1
+wait $phone || code=1
+wait $wifi || code=1
+cat "$work/phone.log" "$work/wifi.log"
 exit $code

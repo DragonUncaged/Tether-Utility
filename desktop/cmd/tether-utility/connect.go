@@ -43,6 +43,9 @@ func cmdConnect(args []string) int {
 	if code := parse(fs, args); code >= 0 {
 		return code
 	}
+	if err := trustDirs(); err != nil {
+		return fail(err)
+	}
 	m := engine.Mode(*mode)
 	if m != engine.ModeTunnel && m != engine.ModeLocal {
 		fmt.Fprintf(os.Stderr, "connect: --mode must be tunnel or local, not %q.\n", *mode)
@@ -88,7 +91,6 @@ type connection struct {
 }
 
 func (c *connection) run(ctx context.Context) int {
-	say("Checking the phone at %s...", net.JoinHostPort(c.ph.host, strconv.Itoa(c.ph.port)))
 	if err := socks5.CheckAuth(ctx, c.ph.host, c.ph.port, c.ph.auth, 5*time.Second); err != nil {
 		return failOrCancelled(ctx, err)
 	}
@@ -144,11 +146,15 @@ func (c *connection) runLocal(ctx context.Context, bin string, cfg []byte) int {
 	}
 	record := filepath.Join(dir, "sessions", strconv.Itoa(os.Getpid())+".json")
 	defer os.Remove(record)
-	p, err := engine.Start(ctx, bin, cfg, c.record(bin, record), c.verbose)
+	n := c.note(bin, record)
+	p, err := engine.Start(ctx, bin, cfg, n.started, c.verbose)
 	if err != nil {
 		return failOrCancelled(ctx, err)
 	}
 	defer p.Stop()
+	if err := n.ready(); err != nil {
+		return fail(err)
+	}
 
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(c.localPort))
 	say("")
@@ -156,7 +162,7 @@ func (c *connection) runLocal(ctx context.Context, bin string, cfg []byte) int {
 	say("use the phone. Nothing else on this computer changes. Press Ctrl-C to stop.")
 	c.verify(ctx, &url.URL{Scheme: "http", Host: addr})
 
-	err = c.watch(ctx, p)
+	err = c.watch(ctx, p, n)
 	p.Stop()
 	if err != nil {
 		return fail(err)
@@ -193,6 +199,7 @@ func (c *connection) runTunnel(ctx context.Context, bin string, cfg []byte, ifac
 	if ctx.Err() != nil {
 		say("")
 	}
+	proc.IgnoreInterrupts()
 	say("Putting the network settings back...")
 	if rerr := guard.Restore(st); rerr != nil {
 		if err != nil {
@@ -223,28 +230,52 @@ func (c *connection) tunnel(ctx context.Context, bin string, cfg []byte, guard n
 	if err := guard.Apply(st, engine.TunnelDNS); err != nil {
 		return err
 	}
-	p, err := engine.Start(ctx, bin, cfg, c.record(bin, tunnelSessionPath()), c.verbose)
+	n := c.note(bin, tunnelSessionPath())
+	p, err := engine.Start(ctx, bin, cfg, n.started, c.verbose)
 	if err != nil {
 		return err
 	}
 	defer p.Stop()
+	if err := n.ready(); err != nil {
+		return err
+	}
 	say("")
 	say("Connected. This whole computer now uses the phone. Press Ctrl-C to stop.")
 	c.verify(ctx, nil)
-	return c.watch(ctx, p)
+	return c.watch(ctx, p, n)
 }
 
-// record returns a function that notes the running engine in a file.
-func (c *connection) record(bin, path string) func(pid int) error {
-	return func(pid int) error {
-		s := session{
-			Mode: string(c.mode), Host: c.ph.host, Port: c.ph.port,
-			PID: os.Getpid(), EnginePID: pid, Engine: bin, Since: time.Now().UTC().Truncate(time.Second),
-		}
-		if c.mode == engine.ModeLocal {
-			s.LocalPort = c.localPort
-		}
-		return s.write(path)
+// note keeps the record of this connection up to date.
+type note struct {
+	path string
+	s    session
+}
+
+func (c *connection) note(bin, path string) *note {
+	s := session{
+		Mode: string(c.mode), Host: c.ph.host, Port: c.ph.port,
+		NoLogin: c.ph.auth == (socks5.Auth{}), PID: os.Getpid(), Engine: bin, Since: time.Now().UTC().Truncate(time.Second),
+	}
+	if c.mode == engine.ModeLocal {
+		s.LocalPort = c.localPort
+	}
+	return &note{path, s}
+}
+
+func (n *note) started(pid int) error {
+	n.s.EnginePID = pid
+	return n.s.write(n.path)
+}
+
+func (n *note) ready() error {
+	n.s.Ready = true
+	return n.s.write(n.path)
+}
+
+func (n *note) refused(now bool) {
+	if n.s.Refused != now {
+		n.s.Refused = now
+		_ = n.s.write(n.path) // only "status" is the worse for it
 	}
 }
 
@@ -277,7 +308,7 @@ func (c *connection) verify(ctx context.Context, proxy *url.URL) {
 
 // watch waits for Ctrl-C (nil) or for the engine to die (an error), and reports
 // when the phone goes away and comes back.
-func (c *connection) watch(ctx context.Context, p *engine.Process) error {
+func (c *connection) watch(ctx context.Context, p *engine.Process, n *note) error {
 	tick := time.NewTicker(healthEvery)
 	defer tick.Stop()
 	misses, lost := 0, false
@@ -297,10 +328,15 @@ func (c *connection) watch(ctx context.Context, p *engine.Process) error {
 				say("The phone is back.")
 			}
 			misses, lost = 0, false
-		case lost:
-		case errors.Is(err, socks5.ErrAuthRejected):
+			n.refused(false)
+		case errors.Is(err, socks5.ErrAuthRejected) && !n.s.Refused:
 			lost = true
-			say("The phone now has a different password, because sharing was restarted. Press Ctrl-C and connect again.")
+			n.refused(true)
+			say("The phone now has a different username or password. Press Ctrl-C and connect again.")
+		case errors.Is(err, socks5.ErrLoginWanted) && !lost, errors.Is(err, socks5.ErrNoLoginWanted) && !lost:
+			lost = true
+			say("No connection: %s. Press Ctrl-C and connect again.", loginChanged(errors.Is(err, socks5.ErrLoginWanted)))
+		case lost:
 		default:
 			if misses++; misses < 2 {
 				continue

@@ -1,11 +1,8 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
-	"os"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
@@ -86,6 +83,18 @@ func TestLocalConfigListensOnLoopbackOnly(t *testing.T) {
 	}
 }
 
+// The engine offers only a login when it has one, which a phone without one refuses.
+func TestNoLogin(t *testing.T) {
+	for _, mode := range []Mode{ModeTunnel, ModeLocal} {
+		o := options(mode, "linux")
+		o.Auth = socks5.Auth{}
+		phone := first(build(t, o), "outbounds")
+		if _, user := phone["username"]; user || phone["password"] != nil {
+			t.Errorf("%s: %v", mode, phone)
+		}
+	}
+}
+
 func TestBuildRejects(t *testing.T) {
 	for name, change := range map[string]func(*Options){
 		"host name":            func(o *Options) { o.Host = "example.com" },
@@ -103,38 +112,5 @@ func TestBuildRejects(t *testing.T) {
 		if _, err := Build(o); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
-	}
-}
-
-// TestConfigsAgainstRealEngine runs the pinned sing-box over every config we can
-// produce. CI and scripts/test.sh set TETHER_TEST_ENGINE.
-func TestConfigsAgainstRealEngine(t *testing.T) {
-	bin := os.Getenv("TETHER_TEST_ENGINE")
-	if bin == "" {
-		t.Skip("TETHER_TEST_ENGINE is not set")
-	}
-	for _, mode := range []Mode{ModeTunnel, ModeLocal} {
-		for _, platform := range []string{"linux", "darwin", "windows"} {
-			for _, uplink := range []string{"", "wlan0"} {
-				o := options(mode, platform)
-				o.Uplink = uplink
-				cfg, err := Build(o)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Run(string(mode)+"/"+platform+"/"+uplink, func(t *testing.T) {
-					t.Parallel()
-					if err := Check(context.Background(), bin, cfg); err != nil {
-						t.Error(err)
-					}
-				})
-			}
-		}
-	}
-	if err := Check(context.Background(), bin, []byte(`{"inbounds":[{"type":"nonsense"}]}`)); err == nil {
-		t.Error("the engine accepted nonsense, so the checks above prove nothing")
-	}
-	if out := strings.TrimSpace(engineVersion(t, bin)); !strings.Contains(out, Version) {
-		t.Errorf("engine is %q, pinned is %s", out, Version)
 	}
 }
