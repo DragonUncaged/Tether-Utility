@@ -9,7 +9,6 @@ scripts/test.sh                # all checks that change no network settings, sid
 scripts/test.sh go shell       # only some: go, vet, e2e, shell, readme, android, ios
 scripts/test-tunnel-linux.sh   # whole-computer mode, in disposable Linux containers
 scripts/test-android-emulator.sh   # one phone connected to another, on two emulators
-scripts/package.sh && scripts/check-readme.py --run dist   # the downloads, used as the README says, on a Mac
 ```
 
 The first needs Go and Python 3. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
@@ -24,6 +23,12 @@ free. The script makes its own emulators, waits until they have mobile data and 
 connecting one a working Wi-Fi, and deletes them afterwards. Now and then a new Android 15
 emulator is without one of the two. Then the script turns airplane mode on and off, or joins
 the Wi-Fi again, and says so.
+
+On a Mac, this builds the downloads and uses the one for the Mac as the README says:
+
+```sh
+scripts/package.sh && scripts/check-readme.py --run dist
+```
 
 You can try the command without a phone. In `desktop/`:
 

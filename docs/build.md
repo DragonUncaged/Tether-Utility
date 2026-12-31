@@ -174,13 +174,18 @@ This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
    ```
 
    Merge this into `main` first, and publish soon after: until then the new links lead nowhere.
-2. Take the merged `main`, with nothing changed in it. The app and the packages both come from this one commit. Build the app
-   and look for paths of your computer in it:
+2. Take the merged `main`, with nothing changed in it. The app and the packages both come from this one commit:
 
    ```sh
    git checkout main
    git pull --ff-only
-   git status --short     # must show nothing
+   git status --short
+   ```
+
+   The last command must show nothing. If it lists files, stop and put them away first. Then build the app and look for paths
+   of your computer in it:
+
+   ```sh
    (cd android && ./gradlew assembleDebug)
    scripts/check-apk.py android/app/build/outputs/apk/debug/app-debug.apk
    ```
