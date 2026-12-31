@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The product name. Every other place in the app uses this one. -->
+    <string name="app_name">Tether Utility</string>
+
+    <string name="turn_on_hotspot">Turn on your phone\'s hotspot</string>
+    <string name="turn_on_hotspot_detail">Come back here when it is on.</string>
+    <string name="open_hotspot_settings">Open hotspot settings</string>
+    <string name="ready_hotspot">Your phone\'s hotspot is on</string>
+    <string name="ready_wifi">Your phone is on Wi-Fi</string>
+    <string name="start">Start sharing</string>
+    <string name="stop">Stop sharing</string>
+    <string name="starting">Starting…</string>
+    <string name="advanced">Advanced</string>
+    <string name="expand">Show</string>
+    <string name="collapse">Hide</string>
+    <string name="require_password">Require a password</string>
+    <string name="require_password_detail">The computer then has to log in. You can change the username and password.</string>
+    <string name="password_on">A password is required.</string>
+    <string name="login_invalid">Enter a username and a password of at most 63 characters each. Some letters and emoji count as more than one.</string>
+    <string name="carrier_note">Your carrier\'s terms still apply to the data you share.</string>
+    <string name="version">Version %1$s (%2$d)</string>
+
+    <string name="sharing_on">Sharing is on</string>
+    <string name="on_computer">Now on your computer</string>
+    <string name="join_hotspot">Join this phone\'s hotspot.</string>
+    <string name="join_wifi">Join the same Wi-Fi as this phone.</string>
+    <string name="run_command">Then open a terminal in the “desktop” folder of %1$s and run:</string>
+    <string name="mac_linux">Mac or Linux</string>
+    <string name="windows">Windows</string>
+    <string name="login_when_asked">When it asks for a login, type:</string>
+    <string name="connected">Connected</string>
+    <string name="devices">Devices</string>
+    <string name="data_used">Data used</string>
+    <string name="strangers_note">Anyone on this Wi-Fi can use the phone\'s internet through the app. To prevent that, stop sharing and turn on “Require a password” under Advanced.</string>
+    <string name="connection_details">Connection details</string>
+    <string name="address">Address</string>
+    <string name="port">Port</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="qr_description">QR code with the connection details</string>
+    <string name="qr_note">The code holds the username and password too. Show it only to people you share with.</string>
+    <string name="qr_note_no_password">The code holds the address and port.</string>
+    <string name="copy_pairing">Copy pairing text</string>
+    <string name="copied">Pairing text copied</string>
+
+    <string name="error_network_lost">The hotspot or Wi-Fi went off, so sharing has stopped.</string>
+    <string name="error_network_changed">The phone is now on another network, so sharing without a password has stopped. Start it again if you want to share here too.</string>
+    <string name="error_proxy">The app could not open a port to share through. Try again.</string>
+
+    <string name="channel_name">Sharing</string>
+    <string name="channel_description">Shown while this phone shares its connection</string>
+    <string name="notification_waiting">Waiting for a computer</string>
+    <plurals name="notification_devices">
+        <item quantity="one">%1$d device connected</item>
+        <item quantity="other">%1$d devices connected</item>
+    </plurals>
+</resources>

@@ -66,7 +66,7 @@ func TestLast(t *testing.T) {
 }
 
 func TestSaveLoadRoundTrip(t *testing.T) {
-	st := &Store{Path: filepath.Join(t.TempDir(), "tetherlinkutility", "settings.json")}
+	st := &Store{Path: filepath.Join(t.TempDir(), "tether-utility", "settings.json")}
 
 	// Missing file -> zero settings, no error.
 	loaded, err := st.Load()

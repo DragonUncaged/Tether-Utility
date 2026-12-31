@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://tetherlinkutility.example/schemas/event-frame.json",
-  "title": "TLU phone-event frame (optional feature, plan §8.4 item 6)",
-  "description": "Signed-then-sealed message between the phone app and the desktop app over the SOCKS5 control path (or a side channel). The desktop pins the phone's public key (PEM). Frames larger than 4 KB are dropped; a replay window of 64 is kept. UNIMPLEMENTED in the templates: the desktop's internal/phoneevent is a stub — design first, then implement both sides.",
+  "$id": "https://github.com/DragonUncaged/Tether-Utility/blob/main/schemas/event-frame.json",
+  "title": "Tether Utility phone events (an idea, not implemented)",
+  "description": "Signed-then-sealed message between the phone app and the desktop app over the SOCKS5 control path (or a side channel). The desktop pins the phone's public key (PEM). Frames larger than 4 KB are dropped; a replay window of 64 is kept. Neither side implements this.",
   "type": "object",
   "additionalProperties": false,
   "required": ["v", "type", "at", "seq", "payload"],
@@ -16,6 +16,6 @@
     "payload": { "type": "object", "description": "Type-specific. desktop_client_connected: {ip, hostname?}; device_limit: {limit, current}; remote_address_changed: {newHost, newPort}; hello: {machineId}." }
   },
   "x-envelope": {
-    "comment": "How the frame travels: base64(nonce || AEAD ciphertext) where the key is X25519(ephemeral, phone static) or a shared key derived at pairing; signature over the plaintext with the phone's Ed25519 key (PEM pinned by the desktop). Exact construction is TODO(agent) — see the vendor's internal/phoneevent (Sender/canonical/crypto/hello/machineid) in the plan §6.9."
+    "comment": "How the frame travels: base64(nonce || AEAD ciphertext) where the key is X25519(ephemeral, phone static) or a shared key derived at pairing; signature over the plaintext with the phone's Ed25519 key (PEM pinned by the desktop). Exact construction is still open."
   }
 }

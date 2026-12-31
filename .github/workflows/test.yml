@@ -1,0 +1,147 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: desktop/go.sum
+      - name: Vet
+        working-directory: desktop
+        run: go vet ./... && cd cmd/tether-utility-gui && go vet .
+      - name: Unit tests with race detection
+        working-directory: desktop
+        run: go test -race ./...
+      - name: Connect in local mode with the real engine
+        working-directory: desktop
+        run: go test -count=1 -v ./e2e
+        env:
+          TETHER_E2E: local
+
+  tunnel-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: desktop/go.sum
+      - name: Connect and restore in containers
+        run: scripts/test-tunnel-linux.sh
+
+  # Changes the runner's own network settings.
+  tunnel-experimental:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: desktop/go.sum
+      - name: Connect and restore on macOS
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: |
+          go build -o "$RUNNER_TEMP/tether-utility" ./cmd/tether-utility
+          go test -c -o "$RUNNER_TEMP/e2e.test" ./e2e
+          sudo TETHER_E2E=tunnel TETHER_E2E_CLI="$RUNNER_TEMP/tether-utility" "$RUNNER_TEMP/e2e.test" -test.v -test.run TestTunnel
+      - name: Connect and restore on Windows
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: go test -count=1 -v -run TestTunnel ./e2e
+        env:
+          TETHER_E2E: tunnel
+
+  scripts:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Parse tether.ps1 with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\desktop\tether.ps1", [ref]$null, [ref]$errors)
+          $errors
+          exit $errors.Count
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Force -Scope CurrentUser
+          Invoke-ScriptAnalyzer -Path desktop/tether.ps1 -Severity Error, Warning, Information -EnableExit
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck desktop/tether.sh scripts/*.sh
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Unit tests, lint and debug build
+        working-directory: android
+        run: ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tether-utility-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: android-reports
+          path: android/app/build/reports
+          retention-days: 7

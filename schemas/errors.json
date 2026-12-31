@@ -1,5 +1,5 @@
 {
-  "$comment": "UI error code catalog (plan §8.4 item 4). Go returns codes only; the frontend renders i18n['error.'+code]. Every code must have an i18n string in every language shipped (Appendix B).",
+  "$comment": "Error codes of the unfinished desktop GUI. Go returns codes only; the frontend renders i18n['error.'+code]. Every code must have an i18n string in every language shipped.",
   "version": 1,
   "errors": [
     { "code": "no_servers", "i18n": "error.no_servers", "stage": "start", "recoverable": true, "when": "Nothing saved and nothing typed: the connect button has no address to use." },

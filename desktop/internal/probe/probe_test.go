@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"example.com/tlu-desktop/internal/probe"
-	"example.com/tlu-desktop/internal/socks5test"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/probe"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
 )
 
 func TestProbeAcceptsSOCKS5(t *testing.T) {
@@ -28,20 +28,22 @@ func TestProbeAcceptsSOCKS5(t *testing.T) {
 	}
 }
 
-func TestProbeRejectsAuthRequired(t *testing.T) {
-	srv, err := socks5test.Start("auth")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
-	host, port := srv.HostPort()
-
-	res := probe.Probe(context.Background(), host, port, time.Second)
-	if res.OK {
-		t.Fatalf("server that answers 05 FF must not count as OK")
-	}
-	if !strings.Contains(res.Err, "auth") {
-		t.Errorf("error should mention auth, got %q", res.Err)
+func TestProbeTellsOpenServersApart(t *testing.T) {
+	for mode, want := range map[string]probe.Result{
+		"ok":     {OK: true, AuthRequired: true},
+		"open":   {OK: true},
+		"noauth": {},
+	} {
+		srv, err := socks5test.Start(mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, port := srv.HostPort()
+		res := probe.Probe(context.Background(), host, port, time.Second)
+		srv.Close()
+		if res.OK != want.OK || res.AuthRequired != want.AuthRequired {
+			t.Errorf("%s: got %+v", mode, res)
+		}
 	}
 }
 

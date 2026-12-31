@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/brand"
 )
 
-// MaxServers is the vendor's cap ("the app saves the server (your last 10)").
+// MaxServers is how many recently used phones are kept.
 const MaxServers = 10
 
 // Server is one saved sharing device.
@@ -28,7 +30,6 @@ type Settings struct {
 	Language    string   `json:"language,omitempty"`
 	Mode        string   `json:"mode,omitempty"`
 	KeepRunning bool     `json:"keepRunning,omitempty"`
-	Analytics   bool     `json:"analytics,omitempty"`
 	InstallID   string   `json:"installId,omitempty"`
 }
 
@@ -38,13 +39,13 @@ type Store struct {
 	mu   sync.Mutex
 }
 
-// DefaultPath is os.UserConfigDir()/tetherlinkutility/settings.json.
+// DefaultPath is <user config dir>/tether-utility/settings.json.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "tetherlinkutility", "settings.json"), nil
+	return filepath.Join(dir, brand.ID, "settings.json"), nil
 }
 
 // Load returns the stored settings or a zero Settings when the file is missing.

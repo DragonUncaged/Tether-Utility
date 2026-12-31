@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://tetherlinkutility.example/schemas/settings.schema.json",
-  "title": "TLU desktop settings.json",
-  "description": "Matches internal/settings/settings.go. Stored at <UserConfigDir>/tetherlinkutility/settings.json, written atomically (temp + rename), mode 0600.",
+  "$id": "https://github.com/DragonUncaged/Tether-Utility/blob/main/schemas/settings.schema.json",
+  "title": "Tether Utility desktop GUI settings.json",
+  "description": "Matches internal/settings/settings.go. Stored at <UserConfigDir>/tether-utility/settings.json, written atomically (temp + rename), mode 0600.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "servers"],
@@ -24,9 +24,8 @@
       }
     },
     "language": { "type": "string", "description": "Bcp47-ish UI language code, e.g. 'en' or 'tr'." },
-    "mode": { "enum": ["tunnel", "system", "local"] },
+    "mode": { "enum": ["tunnel", "local"] },
     "keepRunning": { "type": "boolean", "description": "Keep the app in the tray when the window closes." },
-    "analytics": { "type": "boolean", "description": "Opt-in aggregate analytics (off by default)." },
     "installId": { "type": "string", "description": "Random id generated on first run; never derived from hardware." }
   },
   "examples": [
@@ -37,8 +36,7 @@
       ],
       "language": "en",
       "mode": "tunnel",
-      "keepRunning": true,
-      "analytics": false
+      "keepRunning": true
     }
   ]
 }

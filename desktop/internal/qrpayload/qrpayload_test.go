@@ -1,153 +1,163 @@
 package qrpayload
 
 import (
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
-const specSample = `{
-  "v": 1,
-  "t": "tlu",
-  "name": "iPhone of Alex",
-  "wifi": { "s": "TLU-AB12CD", "p": "s3cr3t-pass", "sec": "WPA" },
-  "socks": { "h": "192.168.43.1", "p": 1080, "auth": null },
-  "quota": { "devices": 5 }
-}`
+var update = flag.Bool("update", false, "rewrite testdata/qr/from-desktop.json")
 
-func TestParseSpecSample(t *testing.T) {
-	p, err := Parse(specSample)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if p.Kind != KindTLU || p.V != 1 || p.Name != "iPhone of Alex" {
-		t.Fatalf("payload = %+v", p)
-	}
-	if p.Wifi == nil || p.Wifi.SSID != "TLU-AB12CD" || p.Wifi.Password != "s3cr3t-pass" || p.Wifi.Sec != "WPA" {
-		t.Errorf("wifi = %+v", p.Wifi)
-	}
-	if p.Socks == nil || p.Socks.Host != "192.168.43.1" || p.Socks.Port != 1080 || p.Socks.Auth != nil {
-		t.Errorf("socks = %+v", p.Socks)
-	}
-	if p.Quota == nil || p.Quota.Devices != 5 {
-		t.Errorf("quota = %+v", p.Quota)
+const fixtures = "../../../testdata/qr"
+
+// sample is written by both codecs (the Kotlin twin is PairingPayloadTest), so
+// each side's file can be read by the other side's test. The odd characters are
+// where two JSON writers are most likely to disagree.
+func sample() Payload {
+	return Payload{
+		V: 1, T: "tether-utility", Kind: KindPair,
+		Name:  `Zoë's "phone" <&> 📱`,
+		Wifi:  &Wifi{SSID: `Share\1234;"x"`, Password: `p/w:<&>'"\`, Sec: "WPA"},
+		Socks: &Socks{Host: "192.168.43.1", Port: 1080, Auth: &Auth{User: "tu-example", Pass: `Ex4mple/+"\<&>`}},
 	}
 }
 
-func TestParseMinimal(t *testing.T) {
-	// wifi optional, host may be omitted (joiner must then discover).
-	p, err := Parse(`{"v":1,"t":"tlu","socks":{"h":"","p":1080}}`)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if p.Wifi != nil {
-		t.Errorf("wifi should be nil")
-	}
-	if p.Socks == nil || p.Socks.Port != 1080 || p.Socks.Host != "" {
-		t.Errorf("socks = %+v", p.Socks)
-	}
+// open is the same without a login.
+func open() Payload {
+	p := sample()
+	p.Socks.Auth = nil
+	return p
 }
 
-func TestParseRejects(t *testing.T) {
-	bad := []struct {
-		name string
-		in   string
-	}{
-		{"empty", ""},
-		{"bad version", `{"v":2,"t":"tlu","socks":{"h":"10.0.0.1","p":1080}}`},
-		{"missing version", `{"t":"tlu","socks":{"h":"10.0.0.1","p":1080}}`},
-		{"bad type", `{"v":1,"t":"other","socks":{"h":"10.0.0.1","p":1080}}`},
-		{"missing socks", `{"v":1,"t":"tlu","name":"x"}`},
-		{"unknown field", `{"v":1,"t":"tlu","socks":{"h":"10.0.0.1","p":1080},"extra":1}`},
-		{"port zero", `{"v":1,"t":"tlu","socks":{"h":"10.0.0.1","p":0}}`},
-		{"port too big", `{"v":1,"t":"tlu","socks":{"h":"10.0.0.1","p":70000}}`},
-		{"bad host chars", `{"v":1,"t":"tlu","socks":{"h":"evil host!","p":1080}}`},
-		{"wifi without ssid", `{"v":1,"t":"tlu","wifi":{"s":"","p":"x"},"socks":{"h":"10.0.0.1","p":1080}}`},
-		{"not json at all", "hello world"},
-		{"host without port", "192.168.43.1"},
-		{"host port not a number", "192.168.43.1:abc"},
-		{"wifi without ssid (zxing)", "WIFI:T:WPA;P:onlypass;;"},
+func read(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(fixtures, name))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, c := range bad {
-		if _, err := Parse(c.in); err == nil {
-			t.Errorf("%s: expected an error for %q", c.name, c.in)
+	return string(b)
+}
+
+func TestEncodeMatchesFixture(t *testing.T) {
+	for name, p := range map[string]Payload{"from-desktop.json": sample(), "from-desktop-no-login.json": open()} {
+		text, err := Encode(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *update {
+			if err := os.WriteFile(filepath.Join(fixtures, name), []byte(text+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if want := strings.TrimSpace(read(t, name)); text != want {
+			t.Errorf("encoder output changed; run with -update if that is intended\n got %s\nwant %s", text, want)
 		}
 	}
 }
 
-func TestParseTooLarge(t *testing.T) {
-	big := `{"v":1,"t":"tlu","name":"` + strings.Repeat("a", MaxSize) + `","socks":{"h":"10.0.0.1","p":1080}}`
-	if _, err := Parse(big); err == nil {
-		t.Fatal("payload over MaxSize must be rejected before JSON parsing")
+func TestReadsBothCodecs(t *testing.T) {
+	for name, want := range map[string]Payload{
+		"from-desktop.json": sample(), "from-desktop-no-login.json": open(),
+		"from-phone.json": sample(), "from-phone-no-login.json": open(),
+	} {
+		got, err := Parse(read(t, name))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v", name, got)
+		}
 	}
 }
 
-func TestParseHostPortFallback(t *testing.T) {
-	p, err := Parse("192.168.43.1:1080")
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if p.Kind != KindHost || p.Socks == nil || p.Socks.Host != "192.168.43.1" || p.Socks.Port != 1080 {
-		t.Fatalf("payload = %+v", p)
-	}
-}
-
-func TestParseWIFIFallback(t *testing.T) {
-	p, err := Parse("WIFI:T:WPA;S:TLU-AB12CD;P:s3cr3t\\;pass;H:false;;")
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if p.Kind != KindWiFi || p.Wifi == nil {
-		t.Fatalf("payload = %+v", p)
-	}
-	if p.Wifi.SSID != "TLU-AB12CD" {
-		t.Errorf("SSID = %q", p.Wifi.SSID)
-	}
-	if p.Wifi.Password != "s3cr3t;pass" {
-		t.Errorf("password escaping not handled: %q", p.Wifi.Password)
-	}
-	if p.Socks != nil {
-		t.Errorf("WIFI format has no socks; got %+v", p.Socks)
-	}
-}
-
-func TestEncodeRoundTrip(t *testing.T) {
-	in := Payload{
-		Name:  "Pixel of Sam",
-		Wifi:  &Wifi{SSID: "TLU-1234", Password: "pw", Sec: "WPA"},
-		Socks: &Socks{Host: "192.168.43.1", Port: 1080},
-		Quota: &Quota{Devices: 1},
-	}
-	text, err := Encode(in)
+func TestSchemaExampleParses(t *testing.T) {
+	b, err := os.ReadFile("../../../schemas/qr-payload.v1.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, `"v":1`) || !strings.Contains(text, `"t":"tlu"`) {
-		t.Errorf("encoded payload missing v/t: %s", text)
-	}
-	out, err := Parse(text)
-	if err != nil {
-		t.Fatalf("re-parse: %v", err)
-	}
-	if out.Name != in.Name || out.Wifi.SSID != in.Wifi.SSID || out.Socks.Port != 1080 || out.Quota.Devices != 1 {
-		t.Errorf("round trip mismatch: %+v", out)
-	}
-}
-
-func TestEncodeRequiresSocks(t *testing.T) {
-	if _, err := Encode(Payload{Name: "x"}); err == nil {
-		t.Fatal("Encode without socks must fail")
-	}
-	if _, err := Encode(Payload{Socks: &Socks{Host: "10.0.0.1", Port: 0}}); err == nil {
-		t.Fatal("Encode with port 0 must fail")
-	}
-}
-
-func TestEncodeOmitsNilWifi(t *testing.T) {
-	text, err := Encode(Payload{Socks: &Socks{Host: "10.0.0.1", Port: 1080}})
-	if err != nil {
+	var schema struct{ Examples []json.RawMessage }
+	if err := json.Unmarshal(b, &schema); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(text, "wifi") {
-		t.Errorf("nil wifi should be omitted: %s", text)
+	if len(schema.Examples) == 0 {
+		t.Fatal("the schema has no examples")
 	}
+	for _, e := range schema.Examples {
+		if _, err := Parse(string(e)); err != nil {
+			t.Errorf("%v\n%s", err, e)
+		}
+	}
+}
+
+func TestParseRejects(t *testing.T) {
+	var cases []struct{ Name, Text string }
+	if err := json.Unmarshal([]byte(read(t, "invalid.json")), &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) < 20 {
+		t.Fatalf("only %d cases loaded", len(cases))
+	}
+	for _, c := range cases {
+		if p, err := Parse(c.Text); err == nil {
+			t.Errorf("%s: accepted as %+v", c.Name, p)
+		}
+	}
+	if _, err := Parse(strings.Repeat("a", MaxSize) + ":1080"); err == nil {
+		t.Error("a text over MaxSize was accepted")
+	}
+}
+
+func TestParseFallbacks(t *testing.T) {
+	p, err := Parse(" 192.168.43.1:1080\n")
+	if err != nil || p.Kind != KindHost || p.Socks.Host != "192.168.43.1" || p.Socks.Port != 1080 || p.Socks.Auth != nil {
+		t.Errorf("host:port gave %+v, %v", p, err)
+	}
+	p, err = Parse(`WIFI:T:WPA;S:Share_1234;P:example\;pass;H:false;;`)
+	if err != nil || p.Kind != KindWiFi || p.Wifi.SSID != "Share_1234" || p.Wifi.Password != "example;pass" || p.Socks != nil {
+		t.Errorf("WIFI: gave %+v, %v", p, err)
+	}
+}
+
+func TestEncodeRefusesWhatParseWould(t *testing.T) {
+	for name, change := range map[string]func(*Payload){
+		"no socks":   func(p *Payload) { p.Socks = nil },
+		"half auth":  func(p *Payload) { p.Socks.Auth.User = "" },
+		"port zero":  func(p *Payload) { p.Socks.Port = 0 },
+		"no host":    func(p *Payload) { p.Socks.Host = "" },
+		"empty ssid": func(p *Payload) { p.Wifi.SSID = "" },
+		"too long":   func(p *Payload) { p.Socks.Auth.Pass = strings.Repeat("x", 256) },
+	} {
+		p := sample()
+		change(&p)
+		if text, err := Encode(p); err == nil {
+			t.Errorf("%s: encoded as %s", name, text)
+		}
+	}
+}
+
+func FuzzParse(f *testing.F) {
+	text, err := Encode(sample())
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(text)
+	f.Add("192.168.43.1:1080")
+	f.Add(`WIFI:T:WPA;S:a\;b;P:c;;`)
+	f.Fuzz(func(t *testing.T, in string) {
+		p, err := Parse(in)
+		if err != nil || p.Kind != KindPair {
+			return
+		}
+		out, err := Encode(p)
+		if err != nil {
+			t.Skip() // a re-encoded text may exceed MaxSize through escaping
+		}
+		again, err := Parse(out)
+		if err != nil || !reflect.DeepEqual(p, again) {
+			t.Fatalf("round trip changed the payload: %+v, %+v, %v", p, again, err)
+		}
+	})
 }

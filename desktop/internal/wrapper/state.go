@@ -1,7 +1,7 @@
-// Package wrapper is the session state machine that sits between the UI and
-// the engine/helper. The UI is only allowed to render one of these states, and
-// every error the user sees is one of the ErrorCode values below (matching the
-// vendor's error.* i18n keys).
+// Package wrapper is the session state machine between the unfinished GUI and
+// the engine. The UI is only allowed to render one of these states, and every
+// error the user sees is one of the ErrorCode values below (the error.* keys of
+// schemas/errors.json).
 package wrapper
 
 import (
@@ -14,7 +14,6 @@ type Mode string
 
 const (
 	ModeTunnel Mode = "tunnel"
-	ModeSystem Mode = "system"
 	ModeLocal  Mode = "local"
 )
 
@@ -83,7 +82,7 @@ func (s *Session) BeginOpen(host string, port int, mode Mode) error {
 	if host == "" || port < 1 || port > 65535 {
 		return ErrBadAddress
 	}
-	if mode != ModeTunnel && mode != ModeSystem && mode != ModeLocal {
+	if mode != ModeTunnel && mode != ModeLocal {
 		return ErrBadTransition
 	}
 	s.State = StateOpening

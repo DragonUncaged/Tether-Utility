@@ -1,74 +1,80 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://tetherlinkutility.example/schemas/qr-payload.v1.json",
-  "title": "TLU pairing QR payload v1",
-  "description": "The JSON encoded in the pairing QR (and mirrored by internal/qrpayload/qrpayload.go and QrPayload.kt). Parsers MUST reject unknown fields and unknown versions. Non-JSON fallbacks (host:port, WIFI:...) are accepted by the join screens but are outside this schema.",
+  "$id": "https://github.com/DragonUncaged/Tether-Utility/schemas/qr-payload.v1.json",
+  "title": "Tether Utility pairing payload v1",
+  "description": "The JSON in the pairing QR code and in the app's \"Copy pairing text\". Written and read by desktop/internal/qrpayload and by PairingPayload.kt in the Android app; testdata/qr holds files that each side writes and the other side's tests read. Parsers must reject unknown fields and unknown versions. The desktop also accepts host:port and WIFI: strings, which are outside this schema.",
   "type": "object",
   "additionalProperties": false,
   "required": ["v", "t", "socks"],
   "properties": {
     "v": { "const": 1 },
-    "t": { "const": "tlu" },
+    "t": { "const": "tether-utility" },
     "name": {
       "type": "string",
       "maxLength": 64,
-      "description": "Device name shown on the joining side, e.g. 'iPhone of Alex'."
+      "description": "Name of the sharing phone, for display."
     },
     "wifi": {
       "type": "object",
       "additionalProperties": false,
       "required": ["s"],
-      "description": "Hotspot credentials. OPTIONAL: absent when the user did not save hotspot details and only the proxy is shared.",
+      "description": "Hotspot name and password. Absent when the phone shares over its own hotspot or current Wi-Fi, because an app cannot read those.",
       "properties": {
-        "s": { "type": "string", "minLength": 1, "maxLength": 32, "description": "SSID" },
-        "p": { "type": "string", "maxLength": 63, "description": "Passphrase (empty for open networks)" },
+        "s": { "type": "string", "minLength": 1, "maxLength": 32, "description": "Network name (SSID), at most 32 bytes." },
+        "p": { "type": "string", "maxLength": 63, "description": "Password. Empty for an open network." },
         "sec": { "enum": ["WPA", "WEP", "nopass"], "default": "WPA" }
       }
     },
     "socks": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["p"],
+      "required": ["h", "p"],
       "properties": {
         "h": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 253,
-          "description": "IPv4 address or hostname of the sharing phone. May be empty: 'the address this QR was reached from' (the joiner should prefer an explicit value and fall back to discovery)."
+          "description": "Address of the sharing phone on the network the computer joins."
         },
         "p": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "auth": {
-          "description": "null for no-auth (v1 default); an object enables RFC 1929 user/password (per-session token).",
-          "oneOf": [
-            { "type": "null" },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["user", "pass"],
-              "properties": {
-                "user": { "type": "string", "maxLength": 255 },
-                "pass": { "type": "string", "maxLength": 255 }
-              }
-            }
-          ]
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["user", "pass"],
+          "description": "RFC 1929 username and password, at most 255 bytes each. Absent when the proxy needs no login, which is the default. Present only with both, and never null.",
+          "properties": {
+            "user": { "type": "string", "minLength": 1, "maxLength": 255 },
+            "pass": { "type": "string", "minLength": 1, "maxLength": 255 }
+          }
         }
       }
     },
     "quota": {
       "type": "object",
       "additionalProperties": false,
+      "required": ["devices"],
+      "description": "Reserved for a device limit. The app does not send it.",
       "properties": {
-        "devices": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Advisory device limit (the phone enforces it)." }
+        "devices": { "type": "integer", "minimum": 1, "maximum": 64 }
       }
     }
   },
   "examples": [
     {
       "v": 1,
-      "t": "tlu",
-      "name": "iPhone of Alex",
-      "wifi": { "s": "TLU-AB12CD", "p": "s3cr3t-pass", "sec": "WPA" },
-      "socks": { "h": "192.168.43.1", "p": 1080, "auth": null },
-      "quota": { "devices": 5 }
+      "t": "tether-utility",
+      "socks": { "h": "192.168.43.1", "p": 1080 }
+    },
+    {
+      "v": 1,
+      "t": "tether-utility",
+      "name": "Alex's phone",
+      "wifi": { "s": "AndroidShare_1234", "p": "example-pass", "sec": "WPA" },
+      "socks": {
+        "h": "192.168.43.1",
+        "p": 1080,
+        "auth": { "user": "example-user", "pass": "example-pass" }
+      }
     }
   ]
 }

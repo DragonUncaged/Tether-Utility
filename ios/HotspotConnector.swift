@@ -4,9 +4,8 @@
 // CONNECTING device. It joins via NEHotspotConfigurationManager, which needs
 // the "Hotspot Configuration" entitlement (see Runner.entitlements).
 //
-// Important limit found in the plan §5.7: on iOS the hotspot join only works
-// while the app is in the foreground; the vendor's own guidance says to keep
-// the screen on while the tunnel is up. There is no background equivalent.
+// Important limit: on iOS the hotspot join only works while the app is in the
+// foreground. There is no background equivalent.
 //
 // TODO(agent):
 //   - NEHotspotConfigurationManager.applyConfiguration may return

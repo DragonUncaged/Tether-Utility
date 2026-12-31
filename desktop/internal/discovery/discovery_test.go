@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/tlu-desktop/internal/socks5test"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
 )
 
 func mustCIDR(t *testing.T, s string) *net.IPNet {
@@ -101,6 +101,42 @@ func TestScanFindsServer(t *testing.T) {
 	}
 	if found.Host != "127.0.0.1" || found.Port != port {
 		t.Errorf("found = %+v", found)
+	}
+}
+
+func TestTellsWhetherALoginIsNeeded(t *testing.T) {
+	here := net.IPv4(127, 0, 0, 1)
+	for mode, login := range map[string]bool{"open": false, "ok": true} {
+		srv, err := socks5test.Start(mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer srv.Close()
+		_, port := srv.HostPort()
+		if f, ok := Scan(t.Context(), []net.IP{here}, port, time.Second, 1); !ok || f.Login != login {
+			t.Errorf("%s: scan found %+v, %v", mode, f, ok)
+		}
+		if f, ok := AtGateway(t.Context(), here, []int{1, port}, time.Second); !ok || f.Login != login || f.Port != port {
+			t.Errorf("%s: at the gateway: %+v, %v", mode, f, ok)
+		}
+		if _, ok := AtGateway(t.Context(), here, []int{1}, time.Second); ok {
+			t.Error("found something on a closed port")
+		}
+		if _, ok := AtGateway(t.Context(), nil, []int{port}, time.Second); ok {
+			t.Error("found something without a gateway")
+		}
+	}
+}
+
+func TestParseRouteGet(t *testing.T) {
+	out := "   route to: default\ndestination: default\n       mask: default\n    gateway: 192.168.43.1\n  interface: en0\n"
+	if gw := parseRouteGet(out); gw.String() != "192.168.43.1" {
+		t.Errorf("gateway = %v", gw)
+	}
+	for _, bad := range []string{"", "gateway: link#5", "gateway: 0.0.0.0", "gateway: fe80::1"} {
+		if gw := parseRouteGet(bad); gw != nil {
+			t.Errorf("%q gave %v", bad, gw)
+		}
 	}
 }
 

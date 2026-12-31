@@ -1,4 +1,4 @@
-// PacketTunnelProvider.swift — the iOS connect-mode network extension (plan §5.7).
+// PacketTunnelProvider.swift — the iOS connect-mode network extension.
 //
 // An iOS app cannot open a TUN directly; it must ship a Packet Tunnel
 // Provider extension. The extension sets the tunnel's IP/DNS/routes and then
@@ -22,7 +22,7 @@ import Network
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
 
-    private let queue = DispatchQueue(label: "com.example.tlu.tunnel")
+    private let queue = DispatchQueue(label: "com.dragonuncaged.tetherutility.tunnel")
     private var engineStarted = false
 
     // MARK: - Lifecycle
@@ -100,7 +100,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // then call hev_socks5_tunnel_main_from_str(..., packetFlow) (a C call
         // that blocks: run it on self.queue).
         queue.async { self.engineStarted = true }
-        NSLog("TLU tunnel: settings applied, engine TODO (host=%@ port=%d)", host, port)
+        NSLog("Tether Utility tunnel: settings applied, engine TODO (host=%@ port=%d)", host, port)
     }
 
     private func stopEngine() {
