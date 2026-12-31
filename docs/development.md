@@ -83,7 +83,7 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot; with **Require a password** on, a wrong and a missing login and private addresses refused; with a limit of one device, a second one refused while the first goes on | pass |
-| Phone to phone | two linked Android 15 **emulators**: Android's own hotspot on one, joined by the other, which finds the phone with nothing typed or scanned. HTTP, HTTPS, DNS over UDP; losing the hotspot and joining it again; sharing stopped; **Require a password** on, with the QR code read by the camera. With the app in the background: the hotspot turned off, which ends sharing. All of this before the app stopped sharing over a joined Wi-Fi | pass |
+| Phone to phone | two linked Android 15 **emulators**: Android's own hotspot on one, joined by the other, which finds the phone with nothing typed or scanned. HTTP, HTTPS, DNS over UDP; losing the hotspot and joining it again; sharing stopped; **Require a password** on, with the QR code read by the camera. With the app in the background: the hotspot turned off, which ends sharing. All of this before the app stopped sharing over a joined Wi-Fi. Since then, on 31 December 2026: with Wi-Fi on and the hotspot off, the app asks for the hotspot and offers no way to share; and sharing ends when a Wi-Fi takes the hotspot's place | pass |
 | The VPN | Android 15 **emulator**, against a stand-in for the phone at the gateway: VPN refused, no phone there, no Wi-Fi, the phone on another port, a typed address, a phone with and without a login, wrong password, a password full of special characters, HTTP, HTTPS, DNS. No packet around the VPN except from Android and the system apps it exempts (see below), IPv6 included, also with mobile data on and the other phone or the Wi-Fi gone. Ending it from the app, the notification and Android's settings; "Block connections without VPN" with the app killed. An earlier version, with a typed address and always a login, also on Android 8.0 | pass |
 | The app at rest | Android 15 **emulator**, sharing in the background with no device connected, for 45 seconds: its threads ran 5 times, all of them Android's own housekeeping. Before the app waited for events it was 571 times. A device that has gone leaves the count after 90 seconds, in the background too | pass |
 | Release build | shrunk, signed with a debug key: both tests above on Android 15, with an earlier version. With this one they were cut short by a bad internet connection | pass, then incomplete |
@@ -186,9 +186,8 @@ through the app alone all worked.
 
 **Not tested:**
 
-- on an emulator or a phone: that the app shares over its own hotspot only. Unit tests cover the
-  choice of the network; the two steps for it in `TestAndroidPhones` have not run yet
-- the app on a phone that is on Wi-Fi and has its hotspot on at the same time
+- the app on a phone that is on Wi-Fi and has its hotspot on at the same time. An emulator cannot
+  have both on
 - the iPhone app as it is now, with the device limit, the licences, the version number, the choice of
   an Android phone and the Android app's wording: not built and not started anywhere yet
 - the iPhone app on an iPhone. An earlier version builds and starts in the simulator, which can do no more:
@@ -214,9 +213,10 @@ through the app alone all worked.
   makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
   or Bluetooth, and a second phone that is refused because of the device limit
 - a release signed with a key of your own, installed over an older one
-- on GitHub: the job `android-emulator`, with the two emulators. It has run there once and
-  failed: one emulator had no mobile data, another one no way out through its Wi-Fi. It has
-  not passed there yet, so a failure does not count yet; see the comment in the workflow.
+- on GitHub: the job `android-emulator` since the repairs in `scripts/test-android-emulator.sh`.
+  Both of its tests passed there before them, on the main branch on 31 December 2026. An earlier
+  run failed: one emulator had no mobile data, another one no way out through its Wi-Fi. The two
+  faults come and go, so a failure does not count yet; see the comment in the workflow.
 - these steps of the README: installing the app from the download page, the password prompt
   on somebody's own Mac, and everything for Windows, its admin prompt included
 - building the app in Android Studio
