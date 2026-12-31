@@ -10,15 +10,17 @@ class ConnectFormTest {
     private val good = ConnectForm("192.168.43.1", "1080", "tu-abcde", "secret")
 
     @Test
-    fun `an empty form lacks everything but the port`() {
-        assertEquals(setOf(Field.HOST), ConnectForm().problems())
-        assertNull(ConnectForm().pairing())
+    fun `an empty form means the phone whose hotspot this is`() {
+        assertEquals(Target(), ConnectForm().target())
+        assertEquals("the port is not asked for either", Target(), ConnectForm(port = "x").target())
+        val login = PairingPayload.Auth("u", "p")
+        assertEquals(Target(auth = login), ConnectForm(user = "u", pass = "p").target())
     }
 
     @Test
     fun `names the field that is wrong`() {
         assertEquals(emptySet<Field>(), good.problems())
-        for (host in listOf("", "192.168.43.1:1080", "http://x", "a b")) {
+        for (host in listOf("192.168.43.1:1080", "http://x", "a b")) {
             assertEquals(host, setOf(Field.HOST), good.copy(host = host).problems())
         }
         for (port in listOf("", "0", "65536", "-1", "x", "99999999999")) {
@@ -32,26 +34,26 @@ class ConnectFormTest {
     fun `a login has both parts or none`() {
         assertEquals(setOf(Field.USER), good.copy(user = "").problems())
         assertEquals(setOf(Field.PASS), good.copy(pass = "").problems())
-        assertNull(good.copy(user = " ", pass = "").pairing()!!.socks.auth)
+        assertNull(good.copy(user = " ", pass = "").target()!!.auth)
+        assertNull(good.copy(user = "").target())
     }
 
     @Test
     fun `forgives spaces around everything but the password`() {
-        val pairing = good.copy(host = " 192.168.43.1 ", port = " 1080", user = "tu-abcde ", pass = " x ").pairing()!!
-        assertEquals("192.168.43.1", pairing.socks.host)
-        assertEquals(1080, pairing.socks.port)
-        assertEquals(PairingPayload.Auth("tu-abcde", " x "), pairing.socks.auth)
+        val target = good.copy(host = " 192.168.43.1 ", port = " 1080", user = "tu-abcde ", pass = " x ").target()!!
+        assertEquals("192.168.43.1", target.host)
+        assertEquals(1080, target.port)
+        assertEquals(PairingPayload.Auth("tu-abcde", " x "), target.auth)
     }
 
     @Test
-    fun `a scanned code comes out as it went in`() {
+    fun `a scanned code says everything`() {
+        val wifi = PairingPayload.Wifi("AndroidShare_1", "password")
         for (auth in listOf(PairingPayload.Auth("u", "p"), null)) {
-            val scanned = PairingPayload.create(
-                "Pixel",
-                PairingPayload.Wifi("AndroidShare_1", "password"),
-                PairingPayload.Socks("192.168.49.1", 1081, auth),
-            )
-            assertEquals(scanned, ConnectForm.of(scanned).pairing())
+            for ((name, network) in listOf("Pixel" to wifi, null to null)) {
+                val code = PairingPayload.create(name, network, PairingPayload.Socks("192.168.49.1", 1081, auth))
+                assertEquals(Target("192.168.49.1", 1081, auth, name, network), ConnectForm.of(code).target())
+            }
         }
     }
 }

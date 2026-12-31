@@ -39,6 +39,17 @@ class LinksTest {
     }
 
     @Test
+    fun `looks for a hotspot at the gateway of the Wi-Fi`() {
+        fun Link<String>.at(gateway: String) = copy(gateway = InetAddress.getByName(gateway))
+        val links = listOf(mobile.at("10.1.2.1"), vpn, cable.at("192.168.42.1"), hotspot.at("192.168.43.1"))
+        assertEquals("hotspot", pickHotspot(links)?.network)
+        assertEquals("cable", pickHotspot(links.dropLast(1))?.network)
+        assertEquals("a Wi-Fi without a gateway leads nowhere", "cable", pickHotspot(listOf(home, links[2]))?.network)
+        assertEquals("home", pickHotspot(listOf(home))?.network)
+        assertNull(pickHotspot(listOf(links[0], vpn)))
+    }
+
+    @Test
     fun `tells addresses from names`() {
         for (address in listOf("192.168.43.1", "fe80::1", "::1")) assertTrue(address, isAddress(address))
         for (name in listOf("phone.local", "phone", "3com.example")) assertFalse(name, isAddress(name))

@@ -13,8 +13,8 @@ phone's hotspot there. If a cable or another network is connected too, give the 
 that the app shows with `--host`, and `--port` if it is not 1080. `./tether.sh probe --host ADDRESS` checks only this and sends no password.
 
 **"The other phone wants a username and password"** or **"does not ask for" them "any
-more"** (in the app). Somebody changed **Require a password** on the sharing phone. Scan
-its code again, or type what it shows.
+more"** (in the app). Somebody changed **Require a password** on the sharing phone. Type
+what it shows, or scan its code.
 
 **"The phone refused the username or password"**, or `status` says that the login is new,
 wanted or no longer taken. Somebody changed **Require a password** in the app. Connect
@@ -23,17 +23,17 @@ again, with what the app shows while it is sharing.
 **"The phone is now on another network"** (in the app). Sharing without a password does not
 move to another network by itself. Look which one the phone is on and start again.
 
-**The connecting phone does not join the Wi-Fi.** Android shows a window with the name
-of the Wi-Fi; choose it there. Before Android 10, or if that fails, join it in Android's
-Wi-Fi settings and tap **Connect** again. If Android says that the Wi-Fi has no
-internet, stay connected. That is normal here.
+**"No sharing phone found"** (in the app). Is sharing on? Is this phone on the other
+phone's hotspot? If Android says that this Wi-Fi has no internet, stay connected. If both
+phones are on somebody else's Wi-Fi, open **Connection details** and scan the code on the
+sharing phone.
 
 **"Android did not allow the VPN."** Tap **Connect** again and choose OK. If Android does
 not ask, another VPN app is set to "Always-on" in Android's VPN settings. Turn that off.
 
 **A connected phone says "No internet".** The sharing phone is out of reach or has
-stopped sharing. It continues by itself when the phone is back. If the app's own hotspot
-was started again, it has a new name and password: tap **Disconnect** and scan the new code.
+stopped sharing. It continues by itself when this phone is on the hotspot again and the
+other one shares.
 
 **Connected, but every site is refused.** The sharing phone may have a limit on devices.
 Disconnect another one and wait 30 seconds.

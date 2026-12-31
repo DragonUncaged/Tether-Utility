@@ -70,14 +70,20 @@
     <string name="licences">Licences</string>
     <string name="close">Close</string>
 
-    <string name="connect_intro">Use the internet of another phone that shares with this app. Everything on this phone goes through it.</string>
+    <string name="join_title">Join the other phone\'s hotspot</string>
+    <string name="join_detail">Start sharing on the other phone. Then join its hotspot in this phone\'s Wi-Fi settings and come back here.</string>
+    <string name="ready_title">Use the other phone\'s internet</string>
+    <string name="ready_detail">Is this phone on the other phone\'s hotspot? Then tap “Connect”. The app finds the other phone by itself.</string>
+    <string name="ready_address">Tap “Connect” to use the phone below.</string>
+    <string name="connection_details">Connection details</string>
+    <string name="details_note">Only needed if the app does not find the other phone by itself.</string>
+    <string name="login_title">Username and password</string>
     <string name="scan">Scan QR code</string>
     <string name="scan_help">Point the camera at the QR code on the sharing phone.</string>
-    <string name="scan_other_code">This is not the code of a sharing phone. It is at the bottom of the screen that says “Sharing is on”.</string>
-    <string name="camera_refused">Without the camera, paste the pairing text or type in what the other phone shows.</string>
+    <string name="scan_other_code">This is not the code of a sharing phone.</string>
+    <string name="camera_refused">Without the camera, paste the pairing text or type in the address.</string>
     <string name="paste">Paste text</string>
     <string name="paste_failed">The clipboard holds no pairing text. On the sharing phone, tap “Copy pairing text” and send it to this phone.</string>
-    <string name="type_it_in">What the other phone shows</string>
     <string name="other_phone">Other phone</string>
     <string name="will_join">This phone joins that Wi-Fi when you tap “Connect”. Android asks you to confirm.</string>
     <string name="wrong_address">Enter an address such as 192.168.43.1.</string>
@@ -86,7 +92,7 @@
     <string name="clear">Clear</string>
     <string name="connect">Connect</string>
     <string name="disconnect">Disconnect</string>
-    <string name="connect_note">Without a QR code or pairing text, join the other phone\'s Wi-Fi first. Android asks you to allow a VPN, which is how the app reaches the traffic of all your other apps. The traffic goes to the other phone and nowhere else.</string>
+    <string name="connect_note">Android asks once whether to allow a VPN. That is how the app reaches the traffic of your other apps. It goes to the other phone and nowhere else.</string>
     <string name="connecting">Connecting…</string>
     <string name="joining_wifi">Joining the other phone\'s Wi-Fi. Confirm it in the window Android shows.</string>
     <string name="connected">Connected</string>
@@ -94,8 +100,9 @@
     <string name="sent">Sent</string>
     <string name="received">Received</string>
     <string name="blocked">No internet: the connection to the other phone is broken</string>
+    <string name="blocked_not_found">The other phone does not answer. Is sharing on there, and is this phone on its hotspot?</string>
     <string name="blocked_detail">Nothing goes over this phone\'s own connection meanwhile. It continues by itself when the other phone is back. To use this phone\'s own internet again, tap “Disconnect”.</string>
-    <string name="blocked_new_code">Nothing goes over this phone\'s own connection meanwhile. Tap “Disconnect”, then connect with the other phone\'s new code.</string>
+    <string name="blocked_new_code">Nothing goes over this phone\'s own connection meanwhile. Tap “Disconnect”, then connect again.</string>
     <string name="rejoin">Join the Wi-Fi again</string>
     <string name="copy_wifi_password">Copy password</string>
     <string name="open_wifi_list">Wi-Fi settings</string>
@@ -107,6 +114,7 @@
     <string name="error_vpn_revoked">Another VPN app took over, or the VPN was turned off in Android\'s settings. This phone uses its own internet again.</string>
     <string name="error_not_on_wifi">This phone is not on the other phone\'s Wi-Fi. Join it, then tap “Connect”.</string>
     <string name="error_join_by_hand">This phone did not join the Wi-Fi by itself. Join it in the Wi-Fi settings, come back and tap “Connect”. If Android says that it has no internet, stay connected.</string>
+    <string name="error_not_found">No sharing phone found. Is sharing on there, and is this phone on its hotspot? If both phones are on somebody else\'s Wi-Fi, scan the code on the other phone instead.</string>
     <string name="error_no_answer">The other phone does not answer. Check that it is sharing, that this phone is on its Wi-Fi, and the address and port.</string>
     <string name="error_not_a_phone">Something answers at this address, but it is not a phone that shares with this app. Check the address and port.</string>
     <string name="error_wrong_password">The other phone refused the username or password. Enter them as it shows them, or scan its code.</string>

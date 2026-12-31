@@ -7,6 +7,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -21,8 +22,10 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestMultiple
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
@@ -32,6 +35,8 @@ import com.dragonuncaged.tetherutility.connect.ConnectError
 import com.dragonuncaged.tetherutility.connect.ConnectForm
 import com.dragonuncaged.tetherutility.connect.ConnectService
 import com.dragonuncaged.tetherutility.connect.ConnectState
+import com.dragonuncaged.tetherutility.connect.Target
+import com.dragonuncaged.tetherutility.connect.isNearOthers
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.share.LimitsForm
 import com.dragonuncaged.tetherutility.share.LoginSetting
@@ -40,11 +45,12 @@ import com.dragonuncaged.tetherutility.share.ShareError
 import com.dragonuncaged.tetherutility.share.ShareLimits
 import com.dragonuncaged.tetherutility.share.ShareService
 import com.dragonuncaged.tetherutility.share.ShareState
+import kotlinx.serialization.json.Json
 
 class MainActivity : ComponentActivity() {
     /** What to go on with once the user has answered Android's questions. */
     private var pendingMethod = Method.HOTSPOT
-    private var pendingPairing: PairingPayload? = null
+    private var pendingTarget: Target? = null
     private var login by mutableStateOf(LoginSetting())
 
     private var showScanner: () -> Unit = {}
@@ -73,7 +79,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingMethod = Method.entries[savedInstanceState?.getInt(PENDING_METHOD) ?: 0]
-        pendingPairing = savedInstanceState?.getString(PENDING_PAIRING)?.let(PairingPayload::parse)
+        pendingTarget = savedInstanceState?.getString(PENDING_TARGET)?.let(Json::decodeFromString)
         login = ShareService.loginStore(this).load()
         enableEdgeToEdge()
         setContent { AppTheme { App() } }
@@ -82,7 +88,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(PENDING_METHOD, pendingMethod.ordinal)
-        outState.putString(PENDING_PAIRING, pendingPairing?.encode())
+        outState.putString(PENDING_TARGET, pendingTarget?.let(Json::encodeToString))
     }
 
     @Composable
@@ -100,6 +106,7 @@ class MainActivity : ComponentActivity() {
             Screen.SCAN -> ScanPage(
                 onFound = {
                     form = ConnectForm.of(it)
+                    ConnectService.forgetPhone()
                     screen = Screen.CONNECT
                 },
                 onBack = { screen = Screen.CONNECT },
@@ -143,14 +150,18 @@ class MainActivity : ComponentActivity() {
     ) {
         var showProblems by rememberSaveable { mutableStateOf(false) }
         var pasteFailed by rememberSaveable { mutableStateOf(false) }
-        val action = if (state is ConnectState.Stopped) {
-            Action(R.string.connect) {
-                val pairing = form.pairing()
-                showProblems = pairing == null
-                if (pairing != null) connect(pairing)
+        val isNear by remember { getSystemService(ConnectivityManager::class.java).isNearOthers() }
+            .collectAsStateWithLifecycle(true)
+        val needsWifi = !isNear && form.wifi == null
+        LaunchedEffect(needsWifi) { if (needsWifi) ConnectService.forgetPhone() }
+        val action = when {
+            state !is ConnectState.Stopped -> Action(R.string.disconnect, ends = true) { ConnectService.stop(this) }
+            needsWifi -> Action(R.string.open_wifi_list) { open(Settings.ACTION_WIFI_SETTINGS) }
+            else -> Action(R.string.connect) {
+                val target = form.target()
+                showProblems = target == null
+                if (target != null) connect(target)
             }
-        } else {
-            Action(R.string.disconnect, ends = true) { ConnectService.stop(this) }
         }
         val actions = ConnectActions(
             scan = {
@@ -159,7 +170,10 @@ class MainActivity : ComponentActivity() {
             paste = {
                 val pasted = pairingFromClipboard()
                 pasteFailed = pasted == null
-                if (pasted != null) onForm(ConnectForm.of(pasted))
+                if (pasted != null) {
+                    onForm(ConnectForm.of(pasted))
+                    ConnectService.forgetPhone()
+                }
             },
             copy = ::copy,
             openWifiSettings = { open(Settings.ACTION_WIFI_SETTINGS) },
@@ -168,7 +182,7 @@ class MainActivity : ComponentActivity() {
         )
         TabsFrame(Screen.CONNECT, onScreen, action) {
             ConnectContent(
-                state, form,
+                state, needsWifi, form,
                 {
                     pasteFailed = false
                     onForm(it)
@@ -203,9 +217,9 @@ class MainActivity : ComponentActivity() {
 
     // ---- connecting
 
-    private fun connect(pairing: PairingPayload) {
+    private fun connect(target: Target) {
         if (ShareService.state.value !is ShareState.Stopped) return ConnectService.report(ConnectError.SHARING)
-        pendingPairing = pairing
+        pendingTarget = target
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
             askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
@@ -221,9 +235,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startConnecting() {
-        val pairing = pendingPairing ?: return
-        pendingPairing = null
-        ConnectService.start(this, pairing)
+        val target = pendingTarget ?: return
+        pendingTarget = null
+        ConnectService.start(this, target)
     }
 
     private fun pairingFromClipboard(): PairingPayload? {
@@ -273,7 +287,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val PENDING_METHOD = "method"
-        const val PENDING_PAIRING = "pairing"
+        const val PENDING_TARGET = "target"
         const val DEVICES = "devices"
         const val GIGABYTES = "gigabytes"
 

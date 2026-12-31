@@ -6,10 +6,14 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.dragonuncaged.tetherutility.proxy.Subnet
+import java.net.Inet4Address
 import java.net.InetAddress
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 
 /** A network this phone is part of. */
-data class Link<N>(val network: N, val type: Type, val subnets: List<Subnet>) {
+data class Link<N>(val network: N, val type: Type, val subnets: List<Subnet>, val gateway: InetAddress? = null) {
     enum class Type { WIFI, WIRED, OTHER }
 }
 
@@ -23,29 +27,40 @@ fun <N> pickLink(links: Collection<Link<N>>, phone: InetAddress?): Link<N>? {
         ?: usable.minByOrNull { it.type }
 }
 
+/** The network whose gateway may be the sharing phone, as it is on a hotspot. */
+fun <N> pickHotspot(links: Collection<Link<N>>): Link<N>? =
+    links.filter { it.type != Link.Type.OTHER }.minWithOrNull(compareBy({ it.gateway == null }, { it.type }))
+
 /** True for an IP address, false for a name. */
 fun isAddress(host: String) = ':' in host || host.all { it.isDigit() || it == '.' }
 
 /** Follows the networks of this phone from [open] to [close]. */
 class Links(private val connectivity: ConnectivityManager) {
     private val types = HashMap<Network, Link.Type>()
-    private val subnets = HashMap<Network, List<Subnet>>()
+    private val properties = HashMap<Network, LinkProperties>()
 
     @Synchronized
-    fun all(): List<Link<Network>> = types.map { (network, type) -> Link(network, type, subnets[network].orEmpty()) }
+    fun all(): List<Link<Network>> = types.map { (network, type) ->
+        val known = properties[network]
+        Link(
+            network,
+            type,
+            known?.linkAddresses.orEmpty().map { Subnet(it.address, it.prefixLength) },
+            known?.routes.orEmpty().filter { it.isDefaultRoute }.map { it.gateway }
+                .firstOrNull { it is Inet4Address && !it.isAnyLocalAddress },
+        )
+    }
 
     private val watcher = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
             synchronized(this@Links) { types[network] = capabilities.type() }
 
         override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
-            synchronized(this@Links) {
-                subnets[network] = properties.linkAddresses.map { Subnet(it.address, it.prefixLength) }
-            }
+            synchronized(this@Links) { this@Links.properties[network] = properties }
 
         override fun onLost(network: Network): Unit = synchronized(this@Links) {
             types.remove(network)
-            subnets.remove(network)
+            properties.remove(network)
         }
     }
 
@@ -78,4 +93,31 @@ class Links(private val connectivity: ConnectivityManager) {
             hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> Link.Type.WIRED
         else -> Link.Type.OTHER
     }
+}
+
+/** Whether this phone is on any network that another phone could share, as far as the screen cares. */
+fun ConnectivityManager.isNearOthers(): Flow<Boolean> = callbackFlow {
+    val near = HashSet<Network>()
+    val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            near += network
+            trySend(true)
+        }
+
+        override fun onLost(network: Network) {
+            near -= network
+            trySend(near.isNotEmpty())
+        }
+    }
+    trySend(false) // Android only reports the networks there are
+    registerNetworkCallback(
+        NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+            .addTransportType(NetworkCapabilities.TRANSPORT_BLUETOOTH)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build(),
+        callback,
+    )
+    awaitClose { unregisterNetworkCallback(callback) }
 }

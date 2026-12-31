@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -39,13 +40,15 @@ class ConnectActions(
 @Composable
 fun ConnectContent(
     state: ConnectState,
+    /** It is on no network where another phone could be. */
+    needsWifi: Boolean,
     form: ConnectForm,
     onForm: (ConnectForm) -> Unit,
     showProblems: Boolean,
     pasteFailed: Boolean,
     actions: ConnectActions,
 ) = when (state) {
-    is ConnectState.Stopped -> Stopped(state, form, onForm, showProblems, pasteFailed, actions)
+    is ConnectState.Stopped -> Stopped(state, needsWifi, form, onForm, showProblems, pasteFailed, actions)
     is ConnectState.Starting -> {
         LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(stringResource(if (state.joining) R.string.joining_wifi else R.string.connecting))
@@ -57,6 +60,7 @@ fun ConnectContent(
 @Composable
 private fun Stopped(
     state: ConnectState.Stopped,
+    needsWifi: Boolean,
     form: ConnectForm,
     onForm: (ConnectForm) -> Unit,
     showProblems: Boolean,
@@ -69,6 +73,10 @@ private fun Stopped(
         state.error?.let { error ->
             Problem(stringResource(message(error))) {
                 when (error) {
+                    ConnectError.NOT_FOUND -> Row {
+                        TextButton(actions.scan) { Text(stringResource(R.string.scan)) }
+                        TextButton(actions.openWifiSettings) { Text(stringResource(R.string.open_wifi_list)) }
+                    }
                     ConnectError.NO_NETWORK, ConnectError.NO_ANSWER ->
                         TextButton(actions.openWifiSettings) { Text(stringResource(R.string.open_wifi_list)) }
                     ConnectError.VPN_PERMISSION, ConnectError.VPN_FAILED ->
@@ -80,28 +88,36 @@ private fun Stopped(
             }
         }
     }
-    Text(stringResource(R.string.connect_intro))
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(actions.scan, Modifier.weight(1f)) { Text(stringResource(R.string.scan)) }
-        OutlinedButton(actions.paste, Modifier.weight(1f)) { Text(stringResource(R.string.paste)) }
-    }
-    if (pasteFailed) Problem(stringResource(R.string.paste_failed))
-    if (form.wifi != null) {
-        Section(form.name ?: stringResource(R.string.other_phone)) {
-            Detail(R.string.wifi_name, form.wifi.ssid)
-            Note(stringResource(R.string.will_join))
+    val problems = if (showProblems) form.problems() else emptySet()
+    // Asks for a login only if the other phone does.
+    if (!needsWifi && (form.hasLogin || state.error == ConnectError.LOGIN_WANTED)) {
+        Section(stringResource(R.string.login_title)) {
+            Input(R.string.username, form.user, Field.USER in problems, R.string.missing) { onForm(form.copy(user = it)) }
+            Input(R.string.password, form.pass, Field.PASS in problems, R.string.missing) { onForm(form.copy(pass = it)) }
         }
     }
-    val problems = if (showProblems) form.problems() else emptySet()
-    Section(stringResource(R.string.type_it_in)) {
+    val (title, detail) = when {
+        needsWifi -> R.string.join_title to R.string.join_detail
+        form.wifi != null -> R.string.ready_title to R.string.will_join
+        form.host.isNotBlank() -> R.string.ready_title to R.string.ready_address
+        else -> R.string.ready_title to R.string.ready_detail
+    }
+    // A problem already says what to do next.
+    if (needsWifi || state.error == null) {
+        Text(stringResource(title), Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(detail), Modifier.fillMaxWidth())
+    }
+    if (form.wifi != null) Detail(R.string.wifi_name, form.wifi.ssid)
+    Foldable(R.string.connection_details, startsOpen = form.host.isNotBlank(), staysOpen = Field.HOST in problems || Field.PORT in problems) {
+        Note(stringResource(R.string.details_note))
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(actions.scan, Modifier.weight(1f)) { Text(stringResource(R.string.scan)) }
+            OutlinedButton(actions.paste, Modifier.weight(1f)) { Text(stringResource(R.string.paste)) }
+        }
+        if (pasteFailed) Problem(stringResource(R.string.paste_failed))
         Input(R.string.address, form.host, Field.HOST in problems, R.string.wrong_address) { onForm(form.copy(host = it)) }
         Input(R.string.port, form.port, Field.PORT in problems, R.string.wrong_port, KeyboardType.Number) {
             onForm(form.copy(port = it))
-        }
-        // Asks for a login only if the other phone does.
-        if (form.hasLogin || state.error == ConnectError.LOGIN_WANTED) {
-            Input(R.string.username, form.user, Field.USER in problems, R.string.missing) { onForm(form.copy(user = it)) }
-            Input(R.string.password, form.pass, Field.PASS in problems, R.string.missing) { onForm(form.copy(pass = it)) }
         }
         if (form != ConnectForm()) {
             TextButton({ onForm(ConnectForm()) }) { Text(stringResource(R.string.clear)) }
@@ -148,7 +164,7 @@ private fun JoinByHand(wifi: PairingPayload.Wifi, actions: ConnectActions) {
 private fun Connected(state: ConnectState.Connected) {
     val context = LocalContext.current
     Section(stringResource(R.string.connected)) {
-        Detail(R.string.other_phone, state.phone)
+        state.phone?.let { Detail(R.string.other_phone, it) }
         Detail(R.string.sent, Formatter.formatShortFileSize(context, state.sent))
         Detail(R.string.received, Formatter.formatShortFileSize(context, state.received))
     }
@@ -158,10 +174,11 @@ private fun Connected(state: ConnectState.Connected) {
 @Composable
 private fun Blocked(state: ConnectState.Blocked, actions: ConnectActions) {
     Problem(stringResource(R.string.blocked)) {
-        Text(stringResource(message(state.reason)), Modifier.fillMaxWidth())
+        val reason = if (state.reason == ConnectError.NOT_FOUND) R.string.blocked_not_found else message(state.reason)
+        Text(stringResource(reason), Modifier.fillMaxWidth())
         if (state.canRejoin) TextButton(actions.rejoin) { Text(stringResource(R.string.rejoin)) }
     }
-    Detail(R.string.other_phone, state.phone)
+    state.phone?.let { Detail(R.string.other_phone, it) }
     val needsNewCode =
         state.reason in setOf(ConnectError.WRONG_PASSWORD, ConnectError.LOGIN_WANTED, ConnectError.LOGIN_NOT_WANTED)
     Text(stringResource(if (needsNewCode) R.string.blocked_new_code else R.string.blocked_detail))
@@ -174,6 +191,7 @@ private fun message(error: ConnectError): Int = when (error) {
     ConnectError.VPN_REVOKED -> R.string.error_vpn_revoked
     ConnectError.NO_NETWORK -> R.string.error_not_on_wifi
     ConnectError.JOIN_BY_HAND -> R.string.error_join_by_hand
+    ConnectError.NOT_FOUND -> R.string.error_not_found
     ConnectError.NO_ANSWER -> R.string.error_no_answer
     ConnectError.NOT_A_PHONE -> R.string.error_not_a_phone
     ConnectError.WRONG_PASSWORD -> R.string.error_wrong_password

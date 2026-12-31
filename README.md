@@ -85,10 +85,10 @@ sudo ./tether.sh connect
 
 ### Another Android phone
 
-1. Put the app on that phone too, as in step 1. Open it and choose **Connect**.
-2. Tap **Scan QR code** and scan the code from the bottom of the sharing phone's screen.
-3. If you use the phone's own hotspot, join it in the Wi-Fi settings first.
-4. Tap **Connect** and allow the VPN when Android asks.
+1. Put the app on that phone too, as in step 1.
+2. Join the sharing phone's hotspot in the Wi-Fi settings.
+3. Open the app and choose **Connect** at the top.
+4. Tap the **Connect** button and allow the VPN when Android asks.
 
 Everything on that phone now uses the sharing phone. Tap **Disconnect** to stop.
 

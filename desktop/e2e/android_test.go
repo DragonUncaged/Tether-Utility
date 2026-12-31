@@ -34,6 +34,23 @@ func (l *lockedBuffer) String() string {
 // A password with everything that could trip up the engine's settings file.
 const trickyPass = `p"w\ #:{}%'x`
 
+// What the "Connect" tab says while there is no connection.
+const idle = "tap “Connect”"
+
+// freePorts returns the ports from first to last that nothing listens on.
+func freePorts(t *testing.T, first, last int) (free []int) {
+	for port := first; port <= last; port++ {
+		if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			l.Close()
+			free = append(free, port)
+		}
+	}
+	if len(free) < last-first+1 {
+		t.Fatalf("ports %d to %d have to be free, or the app may find something else there", first, last)
+	}
+	return free
+}
+
 // TestAndroidConnect connects the real app on an emulator to a stand-in for the
 // sharing phone on this computer, which the emulator sees as 10.0.2.2.
 func TestAndroidConnect(t *testing.T) {
@@ -41,14 +58,18 @@ func TestAndroidConnect(t *testing.T) {
 	d := newDevice(t, "TETHER_ANDROID")
 	d.install(t)
 
-	options := socks5test.Options{User: "tu-test", Pass: trickyPass}
-	phone, err := socks5test.Listen(options)
-	if err != nil {
-		t.Fatal(err)
+	// This computer is the gateway of the emulator's Wi-Fi, as a phone is on its hotspot.
+	ports := freePorts(t, 1080, 1089)
+	listen := func(port int) *socks5test.Server {
+		s, err := socks5test.Listen(socks5test.Options{User: "tu-test", Pass: trickyPass, Addr: fmt.Sprintf("127.0.0.1:%d", port)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
+	port := ports[0]
+	phone := listen(port)
 	defer func() { phone.Close() }()
-	_, port := phone.HostPort()
-	options.Addr = fmt.Sprintf("127.0.0.1:%d", port)
 	asked := func(cmd byte, host string, port int) bool {
 		for _, r := range phone.Requests() {
 			if r.Cmd == cmd && (host == "" || r.Host == host) && (port == 0 || r.Port == port) {
@@ -61,7 +82,7 @@ func TestAndroidConnect(t *testing.T) {
 
 	d.open()
 	d.tab("Connect")
-	login := func(pass string) { d.fill("10.0.2.2", fmt.Sprint(port), "tu-test", pass) }
+	login := func(pass string) { d.fill("tu-test", pass) } // the first two fields then
 
 	step := func(name string, f func(t *testing.T)) {
 		if !t.Failed() {
@@ -71,9 +92,12 @@ func TestAndroidConnect(t *testing.T) {
 	}
 
 	step("a refused VPN permission is reported", func(t *testing.T) {
-		d.fill("10.0.2.2", fmt.Sprint(port))
-		if slices.Contains(d.texts(), "Username") {
-			t.Error("it asks for a login before the other phone wants one")
+		d.waitText(10*time.Second, idle)
+		d.screenshot("connect-start")
+		for _, s := range d.texts() {
+			if slices.Contains([]string{"Username", "Address", "Port"}, s) {
+				t.Errorf("it asks for %q, which nobody needs yet", s)
+			}
 		}
 		d.tap("Connect")
 		d.waitText(10*time.Second, "Connection request")
@@ -159,9 +183,7 @@ func TestAndroidConnect(t *testing.T) {
 	})
 
 	step("it continues when the other phone is back", func(t *testing.T) {
-		if phone, err = socks5test.Listen(options); err != nil {
-			t.Fatal(err)
-		}
+		phone = listen(ports[1]) // and it had to take another port
 		d.waitText(30*time.Second, "All apps on this phone")
 		ok(t, "http http://example.com/")
 	})
@@ -180,13 +202,26 @@ func TestAndroidConnect(t *testing.T) {
 
 	step("disconnecting gives everything back", func(t *testing.T) {
 		d.tap("Disconnect")
-		d.waitText(10*time.Second, "What the other phone shows", "Scan QR code")
+		d.waitText(10*time.Second, idle)
 		eventually(t, "the end of the VPN", 10*time.Second, func() bool { return !d.hasTunnel() })
 		before := len(phone.Requests())
 		ok(t, "http http://example.com/")
 		if len(phone.Requests()) != before {
 			t.Error("this still went through the other phone")
 		}
+	})
+
+	step("without a phone or a Wi-Fi it says what to do", func(t *testing.T) {
+		phone.Close()
+		d.tap("Connect")
+		d.waitText(30*time.Second, "No sharing phone found")
+		d.screenshot("connect-not-found")
+		d.shell("svc wifi disable")
+		d.waitText(20*time.Second, "Join the other phone's hotspot")
+		d.screenshot("connect-no-wifi")
+		d.shell("svc wifi enable")
+		d.waitText(60*time.Second, idle)
+		phone = listen(port)
 	})
 
 	step("the notification has a button to stop", func(t *testing.T) {
@@ -208,7 +243,9 @@ func TestAndroidConnect(t *testing.T) {
 		defer open.Close()
 		_, port := open.HostPort()
 		d.open()
-		d.fill("10.0.2.2", fmt.Sprint(port))
+		d.tap("Connection details")
+		d.fill("tu-test", "old", "10.0.2.2", fmt.Sprint(port))
+		d.screenshot("connect-details")
 		d.tap("Connect")
 		d.waitText(20*time.Second, "does not ask for a username and password any more")
 		d.tap("Remove them")
@@ -220,7 +257,8 @@ func TestAndroidConnect(t *testing.T) {
 			t.Error("nothing went through the other phone")
 		}
 		d.tap("Disconnect")
-		d.waitText(10*time.Second, "Scan QR code")
+		d.waitText(10*time.Second, idle)
+		d.tap("Clear")
 	})
 
 	// Without this setting, Android lets programs tie a connection to a network
@@ -241,7 +279,6 @@ func TestAndroidConnect(t *testing.T) {
 		fails(t, around)
 		d.open()
 		d.tab("Connect")
-		d.fill("10.0.2.2", fmt.Sprint(port))
 		d.tap("Connect")
 		d.waitText(20*time.Second, "The other phone wants a username and password")
 		login(trickyPass)
@@ -253,7 +290,7 @@ func TestAndroidConnect(t *testing.T) {
 		d.vpnSettings()
 		d.tap("Always-on VPN") // off again, which makes newer versions end the VPN
 		d.open()
-		if d.waitText(10*time.Second, "Scan QR code", "All apps on this phone") != "Scan QR code" {
+		if d.waitText(10*time.Second, idle, "All apps on this phone") != idle {
 			d.tap("Disconnect")
 		}
 		eventually(t, "the end of the VPN", 10*time.Second, func() bool { return !d.hasTunnel() })

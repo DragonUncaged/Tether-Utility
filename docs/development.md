@@ -88,12 +88,12 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 89 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 77 unit tests for the proxy, limits, the password setting, address rules, network choice, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
+| Android app | 80 unit tests for the proxy, limits, the password setting, address rules, network choice, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, another network with the same address, stop, the password setting on and off and after an app restart, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
-| Phone to phone | two linked Android 15 **emulators**: the app's own hotspot, the QR code read by the camera, without a login and with **Require a password** on, Android's Wi-Fi and VPN questions, refusing the Wi-Fi, HTTP, HTTPS, DNS over UDP, joining again after losing the Wi-Fi, a data limit that ends sharing | pass |
-| The VPN | Android 15 **emulator**, against a stand-in for the phone: VPN refused, a phone with and without a login, wrong password, a password full of special characters, HTTP, HTTPS, DNS. No app's packet around the VPN, IPv6 included, also with mobile data on and the other phone or the Wi-Fi gone. Ending it from the app, the notification and Android's settings; "Block connections without VPN" with the app killed. An earlier version, which always had a login, also on Android 8.0 | pass |
+| Phone to phone | two linked Android 15 **emulators**: Android's own hotspot on one, joined by the other, which finds the phone with nothing typed or scanned. HTTP, HTTPS, DNS over UDP; losing the hotspot and joining it again; a data limit that ends sharing; **Require a password** on, with the QR code read by the camera | pass |
+| The VPN | Android 15 **emulator**, against a stand-in for the phone at the gateway: VPN refused, no phone there, no Wi-Fi, the phone on another port, a typed address, a phone with and without a login, wrong password, a password full of special characters, HTTP, HTTPS, DNS. No app's packet around the VPN, IPv6 included, also with mobile data on and the other phone or the Wi-Fi gone. Ending it from the app, the notification and Android's settings; "Block connections without VPN" with the app killed. An earlier version, with a typed address and always a login, also on Android 8.0 | pass |
 | Release build | shrunk, signed with a debug key: both tests above on Android 15 | pass |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
@@ -122,6 +122,8 @@ through the app alone all worked.
 - phone to phone on real phones: camera, Wi-Fi, screen off, battery saving, and what phone
   makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
   or Bluetooth, and one device more than the limit (unit tests only)
+- joining the Wi-Fi of a code that has one with Android's own dialog: only an earlier version
+  was tested. The app does not make such codes for Android's own hotspot
 - a release signed with a key of your own, installed over an older one
 - the GitHub Actions workflow in `.github/workflows/test.yml`. It includes the Windows
   checks and the Android emulators, and has not run yet. A failure of the emulators does
@@ -150,8 +152,8 @@ through the app alone all worked.
    `Get-NetAdapterBinding -ComponentID ms_tcpip6`, and killing it in Task Manager.
 8. While connected, open a DNS leak test page: it may show only resolvers reached
    through the phone.
-9. Two Android phones, one on mobile data: follow "Another Android phone" in the README,
-   with both ways of sharing.
+9. Two Android phones, one on mobile data: follow "Another Android phone" in the README.
+   Does the app find the other phone?
 10. Then tap **Stop sharing**. The other phone, with its own mobile data on, must say "No
     internet", and nothing may load until you tap **Disconnect**.
 11. Connected, with the screens of both phones off for 30 minutes: is it still connected?

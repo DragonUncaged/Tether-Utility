@@ -30,6 +30,9 @@ only exists inside that phone. An engine in the app,
 [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel), turns what the other
 apps send into connections to the sharing phone's proxy.
 
+- The app looks for the sharing phone at the gateway of the Wi-Fi, which is where it is on
+  its own hotspot. If both phones are on somebody else's Wi-Fi it is not there. Then open
+  **Connection details** and scan the code on the sharing phone, or type its address.
 - All apps go through it: TCP, UDP and name lookups, which ask 8.8.8.8 and 1.1.1.1
   through the sharing phone. Only the app itself is left out, because its connection to
   the sharing phone cannot go through itself.
@@ -64,7 +67,7 @@ in, and the app remembers them.
 | | |
 |---|---|
 | Sharing phone | Android 8.0 or newer. An iPhone cannot share this way; `ios/` is an unfinished sketch of the receiving side. |
-| Connecting phone | Android 8.0 or newer. Joining the Wi-Fi from the app needs Android 10; before that you join it in the settings. |
+| Connecting phone | Android 8.0 or newer. |
 | macOS | Apple silicon and Intel |
 | Linux | x86-64 and ARM64, with or without systemd-resolved |
 | Windows | 10 and 11, x64 and ARM64 |
@@ -115,7 +118,8 @@ The app is a debug build: there is no signed release yet. The command has no dow
   and other private addresses are refused.
 - A connecting phone sends the password only over Wi-Fi, a cable or Bluetooth, never over
   mobile data, and keeps it in memory only. It cannot tell phones apart: on another Wi-Fi
-  it would use a proxy that answers at the same address. Tap **Disconnect** when you leave.
+  it would use a proxy that answers at the gateway or the same address. Tap **Disconnect**
+  when you leave.
 - The app does not log or store which sites are used. The computer keeps sing-box's
   warnings in memory only.
 - The command does not write the password to disk or put it in process arguments.
