@@ -92,8 +92,7 @@ password does not show while you type.
 - The first time, it also downloads 26 MB that it needs, over the phone if there is no other internet.
 - **To stop,** press **Ctrl-C** in that window. This puts the network settings back. Then tap **Stop sharing** on the
   phone and turn the hotspot off.
-- **Next time** you only need the folder and the one line with `connect`. The app calls it the "desktop" folder. It is
-  the folder you just unpacked.
+- **Next time** you only need the folder and the one line with `connect`.
 
 ## Connect another Android phone
 

@@ -141,7 +141,7 @@ struct ShareView: View {
             if device == .android {
                 Text("Then open Tether Utility there and tap “Use another phone's internet”.")
             } else {
-                Text("Then open a terminal in the “desktop” folder of Tether Utility and run:")
+                Text("Then open a terminal in the Tether Utility folder on your computer and run:")
                 Text(verbatim: device == .windows ? DesktopCommand.windows : DesktopCommand.macLinux)
                     .font(.callout.monospaced())
                     .textSelection(.enabled)

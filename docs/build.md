@@ -172,10 +172,14 @@ This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
    scripts/check-readme.py
    ```
 
-   Merge that last, right before you publish: until then the new links lead nowhere.
-2. Check out the commit that you release, with nothing changed in it. Build the app and look for paths of your computer in it:
+   Merge this into `main` first, and publish soon after: until then the new links lead nowhere.
+2. Take the merged `main`, with nothing changed in it. The app and the packages both come from this one commit. Build the app
+   and look for paths of your computer in it:
 
    ```sh
+   git checkout main
+   git pull --ff-only
+   git status --short     # must show nothing
    (cd android && ./gradlew assembleDebug)
    scripts/check-apk.py android/app/build/outputs/apk/debug/app-debug.apk
    ```
@@ -199,7 +203,7 @@ This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
    (cd dist && shasum -a 256 tether-utility-* >SHA256SUMS)
    ```
 
-5. Publish. This is public at once. The tag has a `v`, and `--prerelease` marks it as a test build:
+5. Publish the app and the packages together, once. This is public at once. The tag has a `v`, and `--prerelease` marks it as a test build:
 
    ```sh
    gh release create v0.1.0 --target "$(git rev-parse HEAD)" --prerelease --title "Tether Utility 0.1.0" dist/*

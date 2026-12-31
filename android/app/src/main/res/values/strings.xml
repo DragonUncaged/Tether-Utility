@@ -28,7 +28,7 @@
     <string name="sharing_on">Sharing is on</string>
     <string name="on_other_device">Now on the other device</string>
     <string name="join_hotspot">Join this phone\'s hotspot.</string>
-    <string name="run_command">Then open a terminal in the “desktop” folder of %1$s and run:</string>
+    <string name="run_command">Then open a terminal in the %1$s folder on your computer and run:</string>
     <string name="mac_linux">Mac or Linux</string>
     <string name="windows">Windows</string>
     <string name="android_phone">Android phone</string>
