@@ -155,15 +155,16 @@ func (s *Server) untrack(c net.Conn) {
 }
 
 func (s *Server) handle(c *net.TCPConn) {
-	if s.o.Mode == ModeGarbage {
-		c.Write([]byte("HTTP/1.1 400 Bad Request\r\n\r\n"))
-		return
-	}
+	// Read before any answer: closing with unread data resets the connection, and
+	// Windows then throws away the answer too.
 	ver, methods, ok := readPrefixed(c)
 	if !ok || ver != 5 {
 		return
 	}
 	switch s.o.Mode {
+	case ModeGarbage:
+		c.Write([]byte("HTTP/1.1 400 Bad Request\r\n\r\n"))
+		return
 	case ModeSilent:
 		io.Copy(io.Discard, c)
 		return
