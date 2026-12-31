@@ -1,129 +1,183 @@
 import SwiftUI
 import TetherKit
 
-/// What has been scanned, pasted or typed. Kept in memory only.
-private struct Entry {
-    var ssid = ""
-    var wifiPassword = ""
-    var security = "WPA"
-    var host = ""
-    var port = "1080"
-    /// Most phones that share want no login. Those that do say so in their code.
-    var hasLogin = false
-    var user = ""
-    var pass = ""
-
-    var wifi: Pairing.Wifi? {
-        ssid.isEmpty ? nil : .init(ssid: ssid, password: wifiPassword, security: wifiPassword.isEmpty ? "nopass" : security)
-    }
-
-    var details: ConnectDetails? {
-        let host = host.trimmingCharacters(in: .whitespaces)
-        guard IPAddress(host)?.isIPv4 == true, let port = Int(port), (1...65535).contains(port),
-              !hasLogin || !(user.isEmpty || pass.isEmpty) else { return nil }
-        return ConnectDetails(host: host, port: port, login: hasLogin ? Credentials(user: user, pass: pass) : nil)
-    }
-
-    /// Fills in what `text` contains. True when that is everything.
-    mutating func fill(from text: String) throws -> Bool {
-        switch try PairingText(text) {
-        case let .pairing(pairing):
-            (host, port) = (pairing.host, String(pairing.port))
-            hasLogin = pairing.login != nil
-            (user, pass) = (pairing.login?.user ?? "", pairing.login?.pass ?? "")
-            fill(pairing.wifi ?? .init(ssid: ""))
-            return true
-        case let .address(host, port): (self.host, self.port, hasLogin) = (host, String(port), false)
-        case let .wifi(wifi): fill(wifi)
-        }
-        return false
-    }
-
-    private mutating func fill(_ wifi: Pairing.Wifi) {
-        (ssid, wifiPassword, security) = (wifi.ssid, wifi.password, wifi.security)
-    }
-}
-
+/// Connects this iPhone to a phone that shares. Whatever is typed or scanned here is
+/// kept in memory only.
 struct ConnectView: View {
     @Environment(Tunnel.self) private var tunnel
-    @State private var form = Entry()
+    @Environment(Nearby.self) private var nearby
+    /// Where the last attempt went.
+    @State private var target: ConnectDetails?
+    /// From a code of a phone whose hotspot this iPhone still has to join.
+    @State private var waiting: ConnectDetails?
     @State private var joining: Task<Void, Never>?
     @State private var problem: String?
     @State private var scanning = false
+    @State private var showsDetails = false
+    @State private var typed = Typed()
+
+    private struct Typed {
+        var host = ""
+        var port = String(usualPorts.lowerBound)
+        var user = ""
+        var pass = ""
+
+        var address: ConnectDetails? {
+            let host = host.trimmingCharacters(in: .whitespaces)
+            guard IPAddress(host)?.isIPv4 == true, let port = Int(port), (1...65535).contains(port) else { return nil }
+            return ConnectDetails(host: host, port: port)
+        }
+
+        var login: Credentials? { user.isEmpty || pass.isEmpty ? nil : Credentials(user: user, pass: pass) }
+    }
+
+    private var screen: ConnectScreen {
+        ConnectScreen(
+            phase: tunnel.phase, mode: tunnel.mode, status: tunnel.status, joining: joining != nil,
+            router: nearby.router, elsewhere: waiting != nil, target: target, failure: tunnel.reason
+        )
+    }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if tunnel.isBusy(with: .connect) || joining != nil { progress } else { entry }
-            }
-            .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("Connect")
-            .onChange(of: tunnel.reason) { if tunnel.reason == .loginWanted { form.hasLogin = true } }
+        Page(headline: headline) { content } action: { action }
+            .onChange(of: nearby.router) { networkChanged() }
             .sheet(isPresented: $scanning) {
                 ScannerView { text in
                     scanning = false
                     use(text)
                 }
             }
+    }
+
+    private var headline: String {
+        switch screen {
+        case .looking: ""
+        case .joinHotspot: String(localized: "Join the other phone's hotspot")
+        case .ready: String(localized: "This iPhone is on Wi-Fi")
+        case .login: String(localized: "The other phone wants a password")
+        case .busy(.joining): String(localized: "Joining the Wi-Fi…")
+        case .busy(.connecting): String(localized: "Connecting…")
+        case .busy(.disconnecting): String(localized: "Disconnecting…")
+        case .connected: String(localized: "Connected")
+        case .offline: String(localized: "This iPhone is offline")
+        case .sharing: String(localized: "This iPhone is sharing")
         }
     }
 
-    // MARK: Before
-
-    @ViewBuilder private var entry: some View {
-        Section {
-            Button { scanning = true } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
-            PasteButton(payloadType: String.self) { texts in
-                Task { @MainActor in if let text = texts.first { use(text) } }
+    @ViewBuilder private var content: some View {
+        switch screen {
+        case .looking: EmptyView()
+        case .joinHotspot:
+            error
+            Section {
+                Text("Start sharing in Tether Utility on the other phone.")
+                Text("Then open the Settings app on this iPhone, tap Wi-Fi and join that phone's hotspot.")
+                Text("Come back here when it has joined.")
             }
-        } header: {
-            Text("From the phone that shares")
-        } footer: {
-            Text("Start sharing in Tether Utility on the other phone. All of this iPhone's internet traffic then goes through that phone.")
-        }
-        if let message = problem ?? tunnel.failure {
-            Section { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
-        }
-        if tunnel.isBusy(with: .share) {
-            Section { Text("Stop sharing first. An iPhone can either share or connect.") }
-        }
-        Section {
-            field("Wi-Fi name", $form.ssid)
-            field("Wi-Fi password", $form.wifiPassword)
-        } header: {
-            Text("Or type it in")
-        } footer: {
-            Text("Leave both empty if this iPhone is on the phone's Wi-Fi already.")
-        }
-        Section {
-            field("Address", $form.host, keyboard: .numbersAndPunctuation)
-            field("Port", $form.port, keyboard: .numberPad)
-            Toggle("The phone requires a password", isOn: $form.hasLogin)
-            if form.hasLogin {
-                field("Username", $form.user)
-                field("Password", $form.pass)
+            otherWays
+        case .ready:
+            error
+            Section {
+                Text("If it is the hotspot of the phone that shares, connect now. All of this iPhone's internet then goes through that phone.")
             }
-        }
-        Section {
-            Button("Connect", action: connect).disabled(form.details == nil || tunnel.state != .off)
+            otherWays
+        case let .login(_, refused): login(refused)
+        case .busy: Waiting()
+        case let .connected(bytes):
+            Section { LabeledContent("Data used", value: dataUsed(bytes)) } footer: {
+                Text("Disconnect before you update this app, or this iPhone may stay offline until it restarts.")
+            }
+            connectionDetails
+        case let .offline(failure):
+            Section {
+                Text(explanation(of: failure))
+                Text("Nothing goes around the other phone. To use this iPhone's own internet, disconnect.")
+            }
+            connectionDetails
+        case .sharing:
+            Section { Text("An iPhone can either share or connect. Stop sharing first, on the Share tab.") }
         }
     }
 
-    private func field(_ title: LocalizedStringKey, _ text: Binding<String>, keyboard: UIKeyboardType = .asciiCapable) -> some View {
-        LabeledContent(title) {
-            TextField(title, text: text, prompt: Text(verbatim: ""))
-                .multilineTextAlignment(.trailing)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(keyboard)
+    @ViewBuilder private var action: some View {
+        switch screen {
+        case .looking, .joinHotspot, .sharing, .busy(.disconnecting): EmptyView()
+        case let .ready(router):
+            BigButton(title: "Connect") { connect(to: ConnectDetails(host: router.description)) }
+        case let .login(details, _):
+            BigButton(title: "Connect") {
+                var details = details
+                details.login = typed.login
+                connect(to: details)
+            }
+            .disabled(typed.login == nil)
+        case .busy: BigButton(title: "Cancel", ends: true, action: stop)
+        case .connected, .offline: BigButton(title: "Disconnect", ends: true, action: stop)
         }
     }
+
+    // MARK: Parts
+
+    @ViewBuilder private var error: some View {
+        if let text = problem ?? tunnel.failure { Problem(text: text) }
+    }
+
+    @ViewBuilder private func login(_ refused: Bool) -> some View {
+        if refused { error }
+        Section {
+            Text("Type what the other phone shows while it is sharing.")
+            Field(title: "Username", text: $typed.user, keyboard: .asciiCapable)
+            Field(title: "Password", text: $typed.pass, keyboard: .asciiCapable)
+        }
+        Section { Button("Back") { tunnel.dismissFailure() } }
+    }
+
+    /// For a phone that shares over a Wi-Fi it has joined, where it is not the router.
+    private var otherWays: some View {
+        Section {
+            DisclosureGroup("Connection details", isExpanded: $showsDetails) {
+                Text("If the phone is not found, open Connection details on it too. Scan its code, or type what it shows.")
+                Button { scanning = true } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
+                PasteButton(payloadType: String.self) { texts in
+                    Task { @MainActor in if let text = texts.first { use(text) } }
+                }
+                Field(title: "Address", text: $typed.host, keyboard: .numbersAndPunctuation)
+                Field(title: "Port", text: $typed.port, keyboard: .numberPad)
+                Button("Connect to this address") { if let details = typed.address { connect(to: details) } }
+                    .disabled(typed.address == nil)
+            }
+        }
+    }
+
+    @ViewBuilder private var connectionDetails: some View {
+        if case let .connected(status) = tunnel.status {
+            Section {
+                DisclosureGroup("Connection details", isExpanded: $showsDetails) {
+                    LabeledContent("Address", value: status.host)
+                    LabeledContent("Port", value: String(status.port))
+                }
+            }
+        }
+    }
+
+    private func explanation(of failure: TunnelFailure) -> String {
+        failure == .phoneUnreachable
+            ? String(localized: "The other phone does not answer. Check that it is near and still sharing. This goes on by itself when it answers again.")
+            : failure.explanation
+    }
+
+    // MARK: Doing it
 
     private func use(_ text: String) {
         problem = nil
         tunnel.dismissFailure()
         do {
-            if try form.fill(from: text) { connect() }
+            switch try PairingText(text) {
+            case let .pairing(pairing):
+                connect(to: ConnectDetails(host: pairing.host, port: pairing.port, login: pairing.login), over: pairing.wifi)
+            case let .address(host, port): connect(to: ConnectDetails(host: host, port: port))
+            case let .wifi(wifi): join(wifi) // from the phone's own settings: its hotspot, and no more
+            }
         } catch PairingError.unknownVersion {
             problem = String(localized: "This code is from a newer version of Tether Utility. Update this app.")
         } catch {
@@ -131,15 +185,31 @@ struct ConnectView: View {
         }
     }
 
-    private func connect() {
-        guard let details = form.details, tunnel.state == .off, joining == nil else { return }
+    private func connect(to details: ConnectDetails, over wifi: Pairing.Wifi? = nil) {
+        guard tunnel.phase == .off, joining == nil else { return }
         problem = nil
+        waiting = nil
+        tunnel.dismissFailure()
+        guard wifi != nil || Hotspot.isOnNetwork(of: details.host) else {
+            waiting = details // goes on in networkChanged
+            return
+        }
+        (target, typed.user, typed.pass) = (details, details.login?.user ?? "", details.login?.pass ?? "")
+        run {
+            if let wifi { try await Hotspot.join(wifi, phone: details.host) }
+            try Task.checkCancellation()
+            await tunnel.start(.connect(details))
+        }
+    }
+
+    private func join(_ wifi: Pairing.Wifi) { run { try await Hotspot.join(wifi) } }
+
+    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+        guard joining == nil else { return }
         joining = Task {
             defer { joining = nil }
             do {
-                if let wifi = form.wifi { try await Hotspot.join(wifi, phone: details.host) }
-                try Task.checkCancellation()
-                await tunnel.start(.connect(details))
+                try await work()
                 try Task.checkCancellation()
             } catch is CancellationError {
                 await Hotspot.leave()
@@ -149,38 +219,15 @@ struct ConnectView: View {
         }
     }
 
-    // MARK: Connecting and connected
-
-    @ViewBuilder private var progress: some View {
-        Section {
-            if tunnel.state == .on {
-                Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                if case let .connected(traffic, problem) = tunnel.status {
-                    LabeledContent("Data used", value: dataUsed(up: traffic.bytesUp, down: traffic.bytesDown))
-                    if let problem {
-                        Label(problem.explanation, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-                        Text("Until the phone answers again, this iPhone is offline. Nothing goes around the tunnel.")
-                    }
-                }
-            } else {
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text(tunnel.state == .off ? "Joining the Wi-Fi…" : tunnel.state == .stopping ? "Disconnecting…" : "Connecting…")
-                }
-            }
-        } footer: {
-            Text("Your phone plan's terms still apply. Disconnect before you update this app, or iOS may stay offline until it restarts.")
-        }
-        Section {
-            Button("Disconnect", role: .destructive) {
-                joining?.cancel()
-                tunnel.stop()
-            }
-            .disabled(tunnel.state == .stopping)
-        }
+    /// Joined another Wi-Fi: maybe the one of the phone whose code was scanned.
+    private func networkChanged() {
+        guard case .at = nearby.router, let details = waiting else { return }
+        waiting = nil
+        if Hotspot.isOnNetwork(of: details.host) { connect(to: details) }
     }
-}
 
-func dataUsed(up: Int64, down: Int64) -> String {
-    String(localized: "\(up.formatted(.byteCount(style: .file))) up, \(down.formatted(.byteCount(style: .file))) down")
+    private func stop() {
+        joining?.cancel()
+        tunnel.stop()
+    }
 }

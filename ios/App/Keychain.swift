@@ -8,7 +8,8 @@ enum Keychain {
     static func read(_ name: String) throws -> Data? {
         var found: CFTypeRef?
         let status = SecItemCopyMatching(item(name).merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
-        if status == errSecItemNotFound { return nil }
+        // The second is for an app that nobody signed, as in the simulator. It cannot have saved anything.
+        if status == errSecItemNotFound || status == errSecMissingEntitlement { return nil }
         guard status == errSecSuccess, let data = found as? Data else { throw Failure(status: status) }
         return data
     }

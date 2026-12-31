@@ -73,8 +73,8 @@ struct SocksServerTests {
                 let c = try s.connect()
                 c.send(greeting)
                 #expect(try c.read(2) == [5, 0])
-                #expect(s.stats.devices == 1)
                 #expect(try c.ask(1, loopback, echo.port).code == 0)
+                #expect(s.stats.devices == 1)
                 c.send([1, 2])
                 #expect(try c.read(2) == [1, 2])
             }
@@ -351,12 +351,44 @@ struct SocksServerTests {
         var d = Devices()
         let (a, b) = (IPAddress("172.20.10.2")!, IPAddress("172.20.10.3")!)
         d.opened(a, now: 0); d.opened(a, now: 0); d.opened(b, now: 0)
+        #expect(d.count(now: 0, linger: 100) == 0) // nobody has asked for anything yet
+        d.requested(a); d.requested(b)
         #expect(d.count(now: 0, linger: 100) == 2)
         d.closed(a, now: 0); d.closed(b, now: 0)
         #expect(d.count(now: 101, linger: 100) == 1) // a still has a connection
         d.closed(a, now: 101)
         #expect(d.count(now: 150, linger: 100) == 1) // and lingers after its last one
         #expect(d.count(now: 300, linger: 100) == 0)
+    }
+
+    @Test func aDeviceThatOnlyLooksForThePhoneDoesNotCountAndOneThatChecksOnItStays() async throws {
+        try await blocking {
+            let echo = TestServer.echo()
+            let s = try Running(limits { $0.deviceLinger = 0.4 }, login: nil)
+            func greet() throws {
+                let c = try s.connect()
+                c.send([5, 1, 0])
+                #expect(try c.read(2) == [5, 0])
+                c.close()
+            }
+            try greet()
+            #expect(eventually { s.stats.connections == 0 })
+            #expect(s.stats.devices == 0)
+
+            let used = try s.connect()
+            used.send([5, 1, 0])
+            _ = try used.read(2)
+            _ = try used.ask(1, loopback, echo.port)
+            #expect(s.stats.devices == 1)
+            used.close()
+            // The desktop command says hello every few seconds, also when nothing is loaded.
+            for _ in 0..<8 {
+                usleep(100_000)
+                try greet()
+                #expect(s.stats.devices == 1)
+            }
+            #expect(eventually { s.stats.devices == 0 })
+        }
     }
 
     // MARK: UDP

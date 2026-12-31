@@ -32,11 +32,59 @@ public struct ConnectDetails: Codable, Equatable, Sendable {
     public var port: Int
     /// Nil when the phone wants none.
     public var login: Credentials?
+    /// Nobody said which port it is, so it is one of `usualPorts`.
+    private var isPortUnknown = false
 
     public init(host: String, port: Int, login: Credentials? = nil) {
         self.host = host
         self.port = port
         self.login = login
+    }
+
+    /// A phone that shares on one of `usualPorts`.
+    public init(host: String, login: Credentials? = nil) {
+        self.init(host: host, port: usualPorts.lowerBound, login: login)
+        isPortUnknown = true
+    }
+
+    /// Finds the phone's port if need be, and drops a login that it does not want. What
+    /// comes back works. Blocks for as long as `check` does, or twice that.
+    public func reach(over interface: UInt32, timeout: TimeInterval = 5) -> Result<ConnectDetails, TunnelFailure> {
+        reach(over: interface, timeout: timeout, ports: Array(usualPorts))
+    }
+
+    func reach(over interface: UInt32, timeout: TimeInterval, ports: [Int]) -> Result<ConnectDetails, TunnelFailure> {
+        guard isPortUnknown else { return known(over: interface, timeout: timeout) }
+        let tries = ports.map { ConnectDetails(host: host, port: $0, login: login) }
+        let answers = Answers()
+        DispatchQueue.concurrentPerform(iterations: tries.count) { i in
+            answers[i] = tries[i].known(over: interface, timeout: timeout)
+        }
+        let all = tries.indices.compactMap { answers[$0] }
+        // A phone that wants another login is a phone. Anything else is worth less.
+        for rank in [[nil, .loginWanted, .loginRefused], [.notAProxy]] as [[TunnelFailure?]] {
+            if let found = all.first(where: { rank.contains($0.failure) }) { return found }
+        }
+        return all[0]
+    }
+
+    private func known(over interface: UInt32, timeout: TimeInterval) -> Result<ConnectDetails, TunnelFailure> {
+        var details = self
+        details.isPortUnknown = false
+        guard let failure = check(over: interface, timeout: timeout) else { return .success(details) }
+        guard failure == .loginNotWanted else { return .failure(failure) }
+        details.login = nil // the phone has dropped it since
+        return details.known(over: interface, timeout: timeout)
+    }
+
+    private final class Answers: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [Int: Result<ConnectDetails, TunnelFailure>] = [:]
+
+        subscript(i: Int) -> Result<ConnectDetails, TunnelFailure>? {
+            get { lock.withLock { all[i] } }
+            set { lock.withLock { all[i] = newValue } }
+        }
     }
 
     /// Connects to the phone's proxy once and logs in if there is a login, over the interface with the index
@@ -87,4 +135,8 @@ public struct ConnectDetails: Codable, Equatable, Sendable {
         let answer = ask([Socks.loginVersion, UInt8(user.count)] + user + [UInt8(pass.count)] + pass)
         return answer == [Socks.loginVersion, 0] ? nil : .loginRefused
     }
+}
+
+private extension Result {
+    var failure: Failure? { if case let .failure(failure) = self { failure } else { nil } }
 }

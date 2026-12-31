@@ -50,12 +50,15 @@ look through it before you share it.
 
 ## On an iPhone
 
-**"This iPhone could not join the sharing phone's Wi-Fi."** Join it in the Settings app,
-leave the two Wi-Fi fields in the app empty, and connect.
+**"No sharing phone answers."** Is the iPhone on that phone's hotspot, and does the phone
+still say "Sharing is on"? If it shares over a Wi-Fi instead of its hotspot, open
+**Connection details** on both phones and scan the code.
 
-**"The sharing phone requires a password"**, **"refused the username or password"** or **"no
-longer takes a password"**. Somebody changed **Require a password** on that phone. Scan the
-code again, or type what the phone shows.
+**"This iPhone could not join the sharing phone's Wi-Fi."** Join it in the Settings app and
+tap **Connect**.
+
+**"The other phone wants a password"**, or it refused the one you typed. Somebody turned on
+**Require a password** on that phone. Type what it shows while it is sharing.
 
 **The iPhone is offline while connected.** That is on purpose when the sharing phone does
 not answer. Bring it back, or tap **Disconnect**. If the app is gone, turn the VPN off in
@@ -68,9 +71,9 @@ on during an update. Restart the iPhone, and disconnect before the next update.
 Apple does not let use VPN and hotspot features. If the name is taken, choose another
 `APP_BUNDLE_ID` in `ios/Config/Signing.xcconfig`.
 
-**Sharing from the iPhone stays at "Waiting for the first device".** Open Personal Hotspot
-in the Settings app, stay on that screen, and join from the other device. If it is joined
-and nothing changes, your iOS version does not allow it. This part is
+**The computer cannot find a sharing iPhone.** Open Personal Hotspot in the Settings app,
+stay on that screen, and join from the computer. If it has joined and the command still
+finds nothing, your iOS version may not allow it. This part is
 [an experiment](how-it-works.md#sharing-from-an-iphone).
 
 ## Restoring the network by hand

@@ -56,9 +56,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 let failure = engine == nil ? TunnelFailure.engineFailed : nil
                 // Waits for the phone, so not on the queue.
                 DispatchQueue.global().async {
-                    let problem = failure ?? connection.details.check(over: connection.link.index, timeout: 3)
-                    let status = TunnelStatus.connected(traffic: traffic, problem: problem)
-                    completionHandler?(try? JSONEncoder().encode(status))
+                    let details = connection.details
+                    let problem = failure ?? details.check(over: connection.link.index, timeout: 3)
+                    let status = ConnectionStatus(host: details.host, port: details.port, traffic: traffic, problem: problem)
+                    completionHandler?(try? JSONEncoder().encode(TunnelStatus.connected(status)))
                 }
             } else {
                 completionHandler?(nil)
@@ -68,16 +69,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     // MARK: Connecting to a sharing phone
 
-    private func connect(_ details: ConnectDetails, _ done: @escaping @Sendable ((any Error)?) -> Void) {
-        guard let phone = IPAddress(details.host), let link = Link.toPhone(phone, Interface.current()) else {
+    private func connect(_ wanted: ConnectDetails, _ done: @escaping @Sendable ((any Error)?) -> Void) {
+        guard let phone = IPAddress(wanted.host), let link = Link.toPhone(phone, Interface.current()) else {
             return done(TunnelFailure.notOnPhonesNetwork)
         }
         // Before anything changes, so that a typing mistake does not cost the connection.
-        switch details.check(over: link.index) {
-        case nil: break
-        case .loginNotWanted: // the phone has dropped it since; then connect without
-            return connect(ConnectDetails(host: details.host, port: details.port), done)
-        case let failure?: return done(failure)
+        let details: ConnectDetails
+        switch wanted.reach(over: link.index) {
+        case let .success(found): details = found
+        case let .failure(failure): return done(failure)
         }
 
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: details.host)
@@ -152,7 +152,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         setTunnelNetworkSettings(settings) { [self] error in
             queue.async { [self] in
                 if let error { return done(error) }
-                let session = ShareSession(port: 1080, login: login)
+                let session = ShareSession(port: usualPorts.lowerBound, login: login)
                 session.start()
                 self.session = session
                 done(nil)

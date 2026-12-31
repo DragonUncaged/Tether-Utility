@@ -143,6 +143,8 @@ public final class SocksServer: @unchecked Sendable {
 
     func deviceOpened(_ address: IPAddress) { lock.withLock { devices.opened(address, now: monotonicTime()) } }
 
+    func deviceRequested(_ address: IPAddress) { lock.withLock { devices.requested(address) } }
+
     func ended(_ connection: SocksConnection, loggedIn: Bool) {
         guard connections.removeValue(forKey: ObjectIdentifier(connection)) != nil else { return }
         lock.withLock {
@@ -210,22 +212,35 @@ public final class SocksServer: @unchecked Sendable {
     }
 }
 
-/// Counts the distinct devices that use the proxy. A device stays in the count for
-/// a while after its last connection, because browsers open and close them all the time.
+/// Counts the distinct devices that use the proxy. A device counts from its first
+/// request on: a computer that is only looking for the phone connects too, but asks for
+/// nothing. It stays in the count for a while after its last connection of any kind,
+/// because browsers open and close them all the time.
 struct Devices {
-    private var entries: [IPAddress: (open: Int, seen: TimeInterval)] = [:]
-
-    mutating func opened(_ address: IPAddress, now: TimeInterval) {
-        entries[address] = ((entries[address]?.open ?? 0) + 1, now)
+    private struct Entry {
+        var open = 0
+        var seen: TimeInterval = 0
+        var used = false
     }
 
+    private var entries: [IPAddress: Entry] = [:]
+
+    mutating func opened(_ address: IPAddress, now: TimeInterval) {
+        entries[address, default: Entry()].open += 1
+        entries[address]?.seen = now
+    }
+
+    /// Comes between `opened` and `closed`.
+    mutating func requested(_ address: IPAddress) { entries[address]?.used = true }
+
     mutating func closed(_ address: IPAddress, now: TimeInterval) {
-        if let entry = entries[address] { entries[address] = (entry.open - 1, now) }
+        entries[address]?.open -= 1
+        entries[address]?.seen = now
     }
 
     mutating func count(now: TimeInterval, linger: TimeInterval) -> Int {
         entries = entries.filter { $0.value.open > 0 || now - $0.value.seen <= linger }
-        return entries.count
+        return entries.values.filter(\.used).count
     }
 }
 

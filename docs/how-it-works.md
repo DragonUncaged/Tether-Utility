@@ -47,11 +47,16 @@ iPhone yet. This is what it is made to do.
 
 ### Connecting to a sharing phone
 
-The app reads the QR code, joins the phone's Wi-Fi and starts a VPN. The code has the
-Wi-Fi's name and password only with **Create a hotspot**. An Android app cannot read those
-of the phone's own hotspot, so join that one in the Settings app first. "VPN" is only what
-iOS calls it: there is no VPN server, and the traffic goes to the sharing phone. An app
-extension takes every packet and gives it to
+You join the phone's hotspot in the Settings app, because no app can read its name and
+password. On a hotspot the phone is the router of the Wi-Fi, and iOS tells the app the
+router's address. So **Connect** finds the phone with nothing to scan or type, on the ports
+1080 to 1089 like the desktop command. If the phone shares over a Wi-Fi it has joined, it is
+not the router. Then scan the QR code, which is under **Connection details** on both phones.
+A code that has a Wi-Fi name and password, as another program may write it, makes the
+iPhone join by itself. So does the code in Android's own hotspot settings.
+
+The app then starts a VPN. That is only what iOS calls it: there is no VPN server, and the
+traffic goes to the sharing phone. An app extension takes every packet and gives it to
 [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel), which carries it through
 the proxy, with a login if the phone wants one.
 
@@ -77,9 +82,8 @@ the proxy, with a login if the phone wants one.
 
 This is an experiment. Two things stand in the way, and both are Apple's:
 
-- **The hotspot.** Apps can neither turn on Personal Hotspot nor read its name and
-  password. You turn it on in the Settings app, and type name and password into the app if
-  you want them in the QR code.
+- **The hotspot.** Apps can neither turn on Personal Hotspot, nor tell whether it is on, nor
+  read its name and password. You turn it on in the Settings app.
 - **The proxy.** Only a VPN extension may run in the background for long, and Apple says
   not to put a proxy server into one
   ([TN3120](https://developer.apple.com/documentation/technotes/tn3120-expected-use-cases-for-network-extension-packet-tunnel-providers)).
@@ -87,11 +91,10 @@ This is an experiment. Two things stand in the way, and both are Apple's:
   But Apple gives no help with it, can refuse such an app, and can break it with any
   update. Reports differ on whether devices on the hotspot can reach such a proxy at all.
 
-The app has it so that it can be tried, and says "Experimental" on the screen. The proxy
+The app has it so that it can be tried, and says on the screen that it is an experiment. The proxy
 has the same rules as the Android app: no login unless you turn on **Require a password**
 under **Advanced**, the same limits, only the public internet, no record of what is visited.
-That setting, its login, and the hotspot's name and password are kept in the iPhone's
-keychain. The proxy listens only on the hotspot's own network, never on mobile data or
+That setting and its login are kept in the iPhone's keychain. The proxy listens only on the hotspot's own network, never on mobile data or
 Wi-Fi. iOS starts the hotspot's network when the first device joins, so until then the app
 shows the address iPhones have always used, 172.20.10.1.
 

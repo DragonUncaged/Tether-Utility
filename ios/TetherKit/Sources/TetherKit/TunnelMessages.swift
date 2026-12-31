@@ -20,10 +20,21 @@ public enum TunnelRequest: Codable, Equatable, Sendable {
 
 /// What the extension is doing. The app asks for it while it is on screen.
 public enum TunnelStatus: Equatable, Codable, Sendable {
-    /// `problem` is what is wrong right now, if anything. The tunnel stays up all the
-    /// same, so that nothing goes around it.
-    case connected(traffic: TunnelEngine.Traffic, problem: TunnelFailure?)
+    case connected(ConnectionStatus)
     case sharing(ShareStatus)
+}
+
+public struct ConnectionStatus: Equatable, Codable, Sendable {
+    public var host: String
+    public var port: Int
+    public var traffic: TunnelEngine.Traffic
+    /// What is wrong right now, if anything. The tunnel stays up all the same, so that
+    /// nothing goes around it.
+    public var problem: TunnelFailure?
+
+    public init(host: String, port: Int, traffic: TunnelEngine.Traffic, problem: TunnelFailure?) {
+        (self.host, self.port, self.traffic, self.problem) = (host, port, traffic, problem)
+    }
 }
 
 /// How the app and the extension name things to each other.

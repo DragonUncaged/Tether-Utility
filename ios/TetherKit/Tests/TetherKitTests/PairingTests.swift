@@ -7,7 +7,7 @@ import Testing
 private let repository = URL(fileURLWithPath: #filePath)
     .appendingPathComponent("../../../../..").standardizedFileURL
 
-private func fixture(_ path: String) throws -> Data {
+func fixture(_ path: String) throws -> Data {
     try Data(contentsOf: repository.appendingPathComponent(path))
 }
 

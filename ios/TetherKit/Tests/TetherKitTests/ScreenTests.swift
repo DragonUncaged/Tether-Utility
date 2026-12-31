@@ -1,0 +1,169 @@
+import Foundation
+import Testing
+@testable import TetherKit
+
+struct ConnectScreenTests {
+    private let router = IPAddress("192.168.43.1")!
+    private let target = ConnectDetails(host: "192.168.43.1")
+
+    private func screen(
+        _ phase: TunnelPhase = .off, mode: TunnelMode = .connect, status: TunnelStatus? = nil, joining: Bool = false,
+        router: Router = .none, elsewhere: Bool = false, target: ConnectDetails? = nil, failure: TunnelFailure? = nil
+    ) -> ConnectScreen {
+        ConnectScreen(
+            phase: phase, mode: mode, status: status, joining: joining, router: router,
+            elsewhere: elsewhere, target: target, failure: failure
+        )
+    }
+
+    private func connected(_ problem: TunnelFailure? = nil) -> TunnelStatus {
+        var traffic = TunnelEngine.Traffic()
+        (traffic.bytesUp, traffic.bytesDown) = (30, 12)
+        return .connected(ConnectionStatus(host: "192.168.43.1", port: 1080, traffic: traffic, problem: problem))
+    }
+
+    @Test func asksForTheHotspotOnlyWithoutWifi() {
+        #expect(screen(router: .unknown) == .looking)
+        #expect(screen(router: .none) == .joinHotspot)
+        #expect(screen(router: .at(router)) == .ready(router))
+        #expect(screen(router: .at(router), elsewhere: true) == .joinHotspot)
+    }
+
+    @Test func asksForALoginOnlyWhenThePhoneDoes() {
+        for failure in TunnelFailure.allCases {
+            let shown = screen(router: .at(router), target: target, failure: failure)
+            switch failure {
+            case .loginWanted: #expect(shown == .login(target, refused: false))
+            case .loginRefused: #expect(shown == .login(target, refused: true))
+            default: #expect(shown == .ready(router))
+            }
+        }
+        // Without a target there would be nothing to log in to.
+        #expect(screen(router: .at(router), failure: .loginWanted) == .ready(router))
+    }
+
+    @Test func saysWhatTheTunnelDoes() {
+        #expect(screen(joining: true, router: .at(router)) == .busy(.joining))
+        #expect(screen(.starting, joining: true) == .busy(.connecting))
+        #expect(screen(.on) == .connected(bytes: 0))
+        #expect(screen(.on, status: connected()) == .connected(bytes: 42))
+        #expect(screen(.on, status: connected(.phoneUnreachable)) == .offline(.phoneUnreachable))
+        #expect(screen(.stopping, status: connected()) == .busy(.disconnecting))
+    }
+
+    @Test func standsAsideWhileThisPhoneShares() {
+        for phase in [.starting, .on, .stopping] as [TunnelPhase] {
+            #expect(screen(phase, mode: .share, router: .at(router)) == .sharing)
+        }
+        #expect(screen(.off, mode: .share, router: .at(router)) == .ready(router))
+    }
+}
+
+struct ShareScreenTests {
+    private let login = Credentials(user: "user", pass: "pass")
+
+    private func sharing(_ phase: ShareStatus.Phase = .sharing, login: Credentials? = nil, devices: Int = 0) -> TunnelStatus {
+        var stats = ShareStats()
+        (stats.devices, stats.bytesUp, stats.bytesDown) = (devices, 30, 12)
+        return .sharing(ShareStatus(phase: phase, host: "172.20.10.1", port: 1080, login: login, stats: stats))
+    }
+
+    private func screen(_ phase: TunnelPhase, _ status: TunnelStatus? = nil, mode: TunnelMode = .share) -> ShareScreen {
+        ShareScreen(phase: phase, mode: mode, status: status)
+    }
+
+    @Test func followsTheTunnel() {
+        #expect(screen(.off) == .start)
+        #expect(screen(.starting) == .starting)
+        #expect(screen(.on) == .starting) // until the extension has said how it is doing
+        #expect(screen(.stopping, sharing()) == .stopping)
+        #expect(screen(.on, sharing(.portTaken)) == .portTaken(1080))
+    }
+
+    @Test func givesTheLoginOnlyWhenOneIsNeeded() {
+        #expect(screen(.on, sharing()) == .instructions(login: nil, waiting: false))
+        #expect(screen(.on, sharing(login: login)) == .instructions(login: login, waiting: false))
+        #expect(screen(.on, sharing(.waitingForHotspot)) == .instructions(login: nil, waiting: true))
+    }
+
+    @Test func aComputerThatUsesThePhoneReplacesTheInstructionsUntilItIsGone() {
+        #expect(screen(.on, sharing(devices: 2)) == .connected(devices: 2, bytes: 42))
+        #expect(screen(.on, sharing(devices: 0)) == .instructions(login: nil, waiting: false))
+    }
+
+    @Test func standsAsideWhileThisPhoneIsConnected() {
+        for phase in [.starting, .on, .stopping] as [TunnelPhase] {
+            #expect(screen(phase, mode: .connect) == .connecting)
+        }
+        #expect(screen(.off, mode: .connect) == .start)
+    }
+
+    @Test func showsTheCommandsOfTheREADME() throws {
+        let lines = String(decoding: try fixture("README.md"), as: UTF8.self)
+            .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(lines.contains(DesktopCommand.macLinux))
+        #expect(lines.contains(DesktopCommand.windows))
+    }
+}
+
+struct ReachTests {
+    private let interface = if_nametoindex("lo0")
+
+    private func phone(login: Credentials? = nil) throws -> SocksServer {
+        let server = SocksServer(credentials: login, targets: .internetOnly { [] })
+        try server.start(address: loopback, port: 0)
+        return server
+    }
+
+    /// Looks on a port where nobody listens, on one that is no proxy, and on `port`.
+    private func reach(_ port: Int, _ login: Credentials? = nil) -> Result<ConnectDetails, TunnelFailure> {
+        let other = TestServer { s in
+            _ = try s.read(3)
+            s.send(Array("HTTP/1.1 400 Bad Request".utf8))
+        }
+        return withExtendedLifetime(other) {
+            ConnectDetails(host: "127.0.0.1", login: login).reach(over: interface, timeout: 5, ports: [1, other.port, port])
+        }
+    }
+
+    @Test func findsThePortWithNothingTyped() async throws {
+        try await blocking {
+            let (login, wrong) = (Credentials(user: "u", pass: "p"), Credentials(user: "u", pass: "x"))
+            let open = try phone()
+            defer { open.stop() }
+            let found = ConnectDetails(host: "127.0.0.1", port: open.port)
+            #expect(reach(open.port) == .success(found))
+            #expect(reach(open.port, login) == .success(found)) // the phone has dropped its login since
+
+            let closed = try phone(login: login)
+            defer { closed.stop() }
+            #expect(reach(closed.port) == .failure(.loginWanted))
+            #expect(reach(closed.port, wrong) == .failure(.loginRefused))
+            #expect(reach(closed.port, login) == .success(.init(host: "127.0.0.1", port: closed.port, login: login)))
+        }
+    }
+
+    @Test func saysWhatItFoundInstead() async throws {
+        try await blocking {
+            let gone = try phone()
+            let port = gone.port
+            gone.stop()
+            #expect(reach(port) == .failure(.notAProxy))
+            // macOS says nothing at all on a port that is taken but not listened on.
+            let silent = TestSocket(fd: socket(AF_INET, SOCK_STREAM, 0))
+            _ = Endpoint(loopback, 0).withSockaddr { bind(silent.fd, $0, $1) }
+            let nobody = ConnectDetails(host: "127.0.0.1").reach(over: interface, timeout: 1, ports: [port, silent.port])
+            #expect(nobody == .failure(.phoneUnreachable))
+        }
+    }
+
+    @Test func takesAGivenPortOnly() async throws {
+        try await blocking {
+            let (server, gone) = (try phone(), try phone())
+            defer { server.stop() }
+            let other = ConnectDetails(host: "127.0.0.1", port: gone.port)
+            gone.stop()
+            #expect(other.reach(over: interface, timeout: 5, ports: [server.port]) == .failure(.phoneUnreachable))
+        }
+    }
+}

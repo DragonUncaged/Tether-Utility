@@ -3,9 +3,9 @@ import TetherKit
 
 /// Joins the Wi-Fi of the sharing phone.
 enum Hotspot {
-    /// Asks iOS to join, which asks the user. Returns once this iPhone has an address
-    /// on the network that `phone` is on, or throws the reason why not.
-    static func join(_ wifi: Pairing.Wifi, phone: String) async throws {
+    /// Asks iOS to join, which asks the user. With `phone`, returns once this iPhone has
+    /// an address on the network that the phone is on, or throws the reason why not.
+    static func join(_ wifi: Pairing.Wifi, phone: String? = nil) async throws {
         let configuration = wifi.security == "nopass"
             ? NEHotspotConfiguration(ssid: wifi.ssid)
             : NEHotspotConfiguration(ssid: wifi.ssid, passphrase: wifi.password, isWEP: wifi.security == "WEP")
@@ -19,6 +19,7 @@ enum Hotspot {
             default: throw JoinError.failed
             }
         }
+        guard let phone else { return }
         // iOS reports success before it has joined, and also when it could not.
         for _ in 0..<40 {
             if isOnNetwork(of: phone) { return }

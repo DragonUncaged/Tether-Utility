@@ -1,4 +1,5 @@
 import Darwin
+import Network
 
 /// One of this device's network interfaces, as it is now.
 public struct Interface: Equatable, Sendable {
@@ -75,6 +76,19 @@ extension Link {
             }
         }
         return nil
+    }
+
+    /// Where a sharing phone would be: the router of the Wi-Fi this device has joined.
+    /// On a phone's hotspot that is the phone itself. Nil without Wi-Fi.
+    public static func router(of wifi: NWPath, _ interfaces: [Interface]) -> IPAddress? {
+        router(among: wifi.gateways.compactMap { gateway in
+            guard case let .hostPort(.ipv4(address), _) = gateway else { return nil }
+            return IPAddress(bytes: Array(address.rawValue))
+        }, interfaces)
+    }
+
+    static func router(among gateways: [IPAddress], _ interfaces: [Interface]) -> IPAddress? {
+        gateways.first { $0.isIPv4 && toPhone($0, interfaces) != nil }
     }
 
     /// The Wi-Fi or cable network that `phone` is on. The tunnel may talk to the

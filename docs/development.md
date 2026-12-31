@@ -42,7 +42,7 @@ and `desktop/internal/brand/brand.go`. On iOS it is in the texts and in both `In
 ### The iPhone app
 
 Open `ios/TetherUtility.xcodeproj` with Xcode 16 or newer. The steps are in the
-[README](../README.md#build-it-yourself). More detail:
+[Build it yourself](build.md#iphone-app). More detail:
 
 - **Membership.** The app needs the capabilities Network Extensions, Hotspot and App
   Groups. Apple gives the first two only to paid members of the Apple Developer Program or
@@ -84,10 +84,12 @@ The iPhone app, on 31 December 2026 on the same Mac:
 
 | What | How | Result |
 |---|---|---|
-| Package | 59 tests: pairing against `testdata/qr`, address rules, the proxy server and the password setting, with a login and without; also with the thread sanitizer | pass |
+| Package | 73 tests: pairing against `testdata/qr`, address rules, which screen is shown when, finding the phone's port, the proxy server and the password setting, with a login and without; also with the thread sanitizer | pass |
 | Tunnel | 12 tests with the real engine, built for macOS, and hand-made packets: DNS, TCP, UDP, IPv6, phone gone and back, wrong interface, restarts, 256 connections (13 MB); with a login and without, against the stand-in for the phone and the app's own proxy | pass |
 | Proxy server | on macOS, with the desktop command in `--mode local`, with a login and without: real HTTPS sites, 30 requests at once, a 10 MB download, private addresses refused | pass |
 | App and extension | type-checked against the Mac Catalyst parts of the macOS 26.5 SDK; project file read by `plutil` and the `xcodeproj` library | no errors |
+| Screens | drawn on the Mac with made-up states, light and dark, and looked at. Not on an iPhone, not with large text | two faults found and fixed |
+| Finding the phone | the app's code for it reads the right router address from macOS | pass |
 
 **The real phone.** One Android phone with its own hotspot, and a Mac with `--mode
 local`, twice.
@@ -172,19 +174,21 @@ through the app alone all worked.
 
 Do them on every iOS version you care about, and write down which.
 
-1. Follow the README from the start. Does it build, install and open?
-2. Android phone sharing with its own hotspot, the iPhone joined to it: scan the code. Does
-   the iPhone ask for the VPN once, for no login, and say "Connected"? Do sites load, and
-   does "Data used" rise on both phones? Then with **Create a hotspot** and the iPhone on
-   mobile data: does it join by itself?
+1. Follow [Build it yourself](build.md#iphone-app) from the start. Does it build, install and open?
+2. Android phone sharing with its own hotspot. Open the app before the iPhone has joined, then
+   join in Settings and come back. Does the screen change by itself? Does **Connect** find the
+   phone with nothing scanned or typed, ask for the VPN once and for no login, and say
+   "Connected"? Do sites load, and does "Data used" rise on both phones? Then the same by
+   scanning, with both phones on one Wi-Fi and the hotspot off. Last, scan the code in
+   Android's own hotspot settings: does the iPhone join?
 3. While connected, open a page that shows your IP address and one that tests for DNS and
    IPv6 leaks. Only the Android phone's carrier may appear.
 4. Stop sharing on the Android phone. Within ten seconds the app must say so, and nothing
    may load, with mobile data on. Turn the hotspot off as well: still nothing. Disconnect:
    the iPhone is online again.
-5. **Require a password** on in the Android app: does scanning still need no typing? Then
-   type the details: wrong password, no password, wrong port, not on the Wi-Fi, "Don't
-   Join", "Don't Allow": does each give a message that helps?
+5. **Require a password** on in the Android app: does **Connect** ask for it, and does scanning
+   need no typing? Then a wrong password, a wrong port, a Wi-Fi without a sharing phone,
+   "Don't Join", "Don't Allow": does each give a message that helps?
 6. Start the VPN from iOS's settings, after connecting and after sharing: it must refuse,
    and the app must say why.
 7. Watch a video for 30 minutes with the screen off for some of it, and run a speed test. In Xcode,

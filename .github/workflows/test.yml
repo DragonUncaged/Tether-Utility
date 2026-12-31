@@ -157,6 +157,7 @@ jobs:
         with:
           go-version: stable
           cache-dependency-path: desktop/go.sum
+      - run: xcodebuild -version -sdk iphoneos
       - name: Test the package with the real engine on macOS
         run: scripts/test.sh ios
       - name: Pick a simulator

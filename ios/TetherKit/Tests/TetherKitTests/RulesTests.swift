@@ -69,6 +69,18 @@ struct InterfaceTests {
         #expect(Link.toPhone(phone, [interface("en0", 3, "192.168.43.1/24")]) == nil) // that is this device
     }
 
+    @Test func looksForThePhoneAtTheRouterOfTheWifi() {
+        let mine = [interface("pdp_ip0", 2, "10.64.1.2/32"), interface("en0", 3, "192.168.43.7/24")]
+        func router(_ gateways: String...) -> String? {
+            Link.router(among: gateways.map { IPAddress($0)! }, mine)?.description
+        }
+        #expect(router("192.168.43.1") == "192.168.43.1")
+        #expect(router("fe80::1", "10.64.1.1", "192.168.43.1") == "192.168.43.1")
+        #expect(router("192.168.43.7") == nil) // that is this device
+        #expect(router("fe80::1") == nil)
+        #expect(router() == nil)
+    }
+
     @Test func readsThisComputersInterfaces() {
         let loopback = Interface.current().first { $0.name == "lo0" }
         #expect(loopback?.subnets.contains(Subnet("127.0.0.1/8")) == true)

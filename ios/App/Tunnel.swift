@@ -6,9 +6,7 @@ import TetherKit
 /// There is one VPN configuration, which does one of the two things at a time.
 @MainActor @Observable
 final class Tunnel {
-    enum State { case off, starting, on, stopping }
-
-    private(set) var state = State.off
+    private(set) var phase = TunnelPhase.off
     /// What it does, or did last.
     private(set) var mode = TunnelMode.connect
     private(set) var status: TunnelStatus?
@@ -26,16 +24,14 @@ final class Tunnel {
         manager = try? await NETunnelProviderManager.loadAllFromPreferences().first
         while !Task.isCancelled {
             update()
-            if state == .on { ask() }
+            if phase == .on { ask() }
             try? await Task.sleep(for: .seconds(1))
         }
     }
 
-    func isBusy(with mode: TunnelMode) -> Bool { state != .off && self.mode == mode }
-
     func start(_ request: TunnelRequest) async {
-        guard state == .off else { return }
-        state = .starting
+        guard phase == .off else { return }
+        phase = .starting
         preparing = true
         defer { preparing = false }
         mode = request.mode
@@ -55,9 +51,9 @@ final class Tunnel {
                 try? await Task.sleep(for: .milliseconds(100))
             }
         } catch is CancellationError {
-            state = .off
+            phase = .off
         } catch {
-            state = .off
+            phase = .off
             (reason, failure) = (TunnelFailure(error), Self.explain(error))
         }
     }
@@ -97,14 +93,14 @@ final class Tunnel {
            let saved = settings.providerConfiguration?[TunnelKeys.mode] as? String {
             mode = TunnelMode(rawValue: saved) ?? mode
         }
-        let before = state
-        state = switch manager.connection.status {
+        let before = phase
+        phase = switch manager.connection.status {
         case .connected, .reasserting: .on
         case .connecting: .starting
         case .disconnecting: .stopping
         default: .off
         }
-        guard state == .off else { return }
+        guard phase == .off else { return }
         status = nil
         if before == .starting { explainFailure(of: manager) }
         if before == .on || before == .stopping, mode == .connect { Task { await Hotspot.leave() } }
@@ -127,7 +123,7 @@ final class Tunnel {
         guard let session = manager?.connection as? NETunnelProviderSession else { return }
         try? session.sendProviderMessage(Data([1])) { answer in
             guard let answer, let status = try? JSONDecoder().decode(TunnelStatus.self, from: answer) else { return }
-            Task { @MainActor in if self.state == .on { self.status = status } }
+            Task { @MainActor in if self.phase == .on { self.status = status } }
         }
     }
 
@@ -148,17 +144,17 @@ extension TunnelFailure {
         case .notOnPhonesNetwork:
             String(localized: "This iPhone is not on the sharing phone's Wi-Fi. Join its hotspot and try again.")
         case .phoneUnreachable:
-            String(localized: "The sharing phone does not answer. Check that it is still sharing and that this iPhone is on its Wi-Fi.")
+            String(localized: "No sharing phone answers. Check that it is still sharing and that this iPhone has joined its hotspot. If it shares over another Wi-Fi, scan its QR code under Connection details.")
         case .notAProxy:
-            String(localized: "Something answered, but it is not Tether Utility. Check the address and the port.")
+            String(localized: "Something answered, but it is not Tether Utility. Check that this iPhone has joined the hotspot of the phone that shares, or scan its QR code under Connection details.")
         case .loginRefused:
-            String(localized: "The sharing phone refused the username or password. Scan the code again, or type what the phone shows.")
+            String(localized: "The sharing phone refused the username or password. Type what it shows while it is sharing.")
         case .engineFailed:
             String(localized: "The tunnel stopped working. Disconnect and connect again.")
         case .loginWanted:
-            String(localized: "The sharing phone requires a password. Scan the code again, or type what the phone shows.")
+            String(localized: "The sharing phone now requires a password. Disconnect and connect again.")
         case .loginNotWanted:
-            String(localized: "The sharing phone no longer takes a password. Disconnect and scan the code again.")
+            String(localized: "The sharing phone no longer takes a password. Disconnect and connect again.")
         }
     }
 }

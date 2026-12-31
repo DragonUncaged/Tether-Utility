@@ -3,56 +3,86 @@ import SwiftUI
 import TetherKit
 import UniformTypeIdentifiers
 
+/// Shares this iPhone's connection. The texts are the Android app's where the
+/// situation is the same.
 struct ShareView: View {
     @Environment(Tunnel.self) private var tunnel
-    @State private var hotspot = SavedHotspot.load()
     @State private var login = LoginSetting { try Keychain.read("login") }
     @State private var showsAdvanced = false
+    @State private var showsDetails = false
+    @State private var windows = false
     @State private var copied = false
 
+    private var screen: ShareScreen { ShareScreen(phase: tunnel.phase, mode: tunnel.mode, status: tunnel.status) }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                if tunnel.isBusy(with: .share) { sharing } else { start }
+        Page(headline: headline) { content } action: { action }
+    }
+
+    private var headline: String {
+        switch screen {
+        case .start: String(localized: "Turn on Personal Hotspot")
+        case .starting: String(localized: "Starting…")
+        case .stopping: String(localized: "Stopping…")
+        case .instructions: String(localized: "Sharing is on")
+        case .connected: String(localized: "Connected")
+        case .portTaken: String(localized: "Sharing does not work yet")
+        case .connecting: String(localized: "This iPhone uses another phone")
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch screen {
+        case .start: start
+        case .starting, .stopping: Waiting()
+        case let .instructions(login, waiting):
+            instructions(login, waiting)
+            connectionDetails(showsLogin: false)
+        case let .connected(devices, bytes):
+            Section {
+                LabeledContent("Devices", value: String(devices))
+                LabeledContent("Data used", value: dataUsed(bytes))
             }
-            .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("Share")
-            .onAppear { if login.required { showsAdvanced = true } }
+            connectionDetails(showsLogin: true)
+        case let .portTaken(port):
+            Problem(text: String(localized: "Another app uses port \(String(port)). Close it, and this goes on by itself."))
+        case .connecting:
+            Section { Text("An iPhone can either share or connect. Disconnect first, on the Connect tab.") }
+        }
+    }
+
+    @ViewBuilder private var action: some View {
+        switch screen {
+        case .start:
+            BigButton(title: "Start sharing") {
+                let request = TunnelRequest.share(login: login.credentials)
+                Task { await tunnel.start(request) }
+            }
+            .disabled(!login.isUsable)
+        case .stopping, .connecting: EmptyView()
+        default: BigButton(title: "Stop sharing", ends: true) { tunnel.stop() }
         }
     }
 
     // MARK: Before
 
     @ViewBuilder private var start: some View {
+        if let failure = tunnel.failure { Problem(text: failure) }
         Section {
-            Label("Experimental", systemImage: "flask")
-            Text("Apple does not support what this needs, and it may not work on your iPhone or stop working with an iOS update. An Android phone shares more reliably.")
+            Text("In the Settings app, open Personal Hotspot and turn on Allow Others to Join. Then come back here and start sharing.")
+        } footer: {
+            Text("Sharing from an iPhone is an experiment. Apple does not support it, and it may not work on yours. An Android phone shares more reliably.")
         }
         Section {
-            Text("Turn on Personal Hotspot in the Settings app and choose Allow Others to Join. Apps cannot do this for you.")
-            LabeledContent("Hotspot name") { TextField("Hotspot name", text: $hotspot.ssid, prompt: Text(verbatim: "")).plainInput() }
-            LabeledContent("Wi-Fi password") { TextField("Wi-Fi password", text: $hotspot.password, prompt: Text(verbatim: "")).plainInput() }
-        } header: {
-            Text("1. Personal Hotspot")
-        } footer: {
-            Text("The hotspot has your iPhone's name, which is in Settings under General, About. With both filled in, the QR code holds them too and the other device can join by itself. They are kept in this iPhone's keychain.")
-        }
-        Section { DisclosureGroup("Advanced", isExpanded: $showsAdvanced) { advanced } }
-        Section {
-            Button("Start sharing") {
-                hotspot.save()
-                let request = TunnelRequest.share(login: login.credentials)
-                Task { await tunnel.start(request) }
+            // With an unusable login the start button is off, and only the inside tells why.
+            DisclosureGroup(isExpanded: Binding { showsAdvanced || !login.isUsable } set: { showsAdvanced = $0 }) {
+                advanced
+            } label: {
+                Text("Advanced")
+                if login.required, login.isUsable, !showsAdvanced { Text("A password is required.") }
             }
-            .disabled(tunnel.state != .off || !login.isUsable)
-            if tunnel.isBusy(with: .connect) { Text("Disconnect first. An iPhone can either share or connect.") }
-            if let failure = tunnel.failure {
-                Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-            }
-        } header: {
-            Text("2. Share")
         } footer: {
-            Text("iOS shows this as a VPN, because only a VPN may keep running in the background. This iPhone's own traffic does not go through it. Your phone plan's terms still apply to the data you share.")
+            Text("iOS shows sharing as a VPN, but this iPhone's own traffic does not go through it. Your carrier's terms still apply to the data you share.")
         }
     }
 
@@ -62,15 +92,8 @@ struct ShareView: View {
             Text("The computer then has to log in. You can change the username and password.")
         }
         if login.required {
-            // Shown as typed, as on the sharing screen: somebody has to copy it.
-            LabeledContent("Username") {
-                TextField("Username", text: Binding { login.user } set: { text in change { $0.user = text } }, prompt: Text(verbatim: ""))
-                    .plainInput()
-            }
-            LabeledContent("Password") {
-                TextField("Password", text: Binding { login.pass } set: { text in change { $0.pass = text } }, prompt: Text(verbatim: ""))
-                    .plainInput()
-            }
+            Field(title: "Username", text: Binding { login.user } set: { text in change { $0.user = text } })
+            Field(title: "Password", text: Binding { login.pass } set: { text in change { $0.pass = text } })
             if !login.isUsable {
                 Text("Enter a username and a password of at most 63 characters each. Some letters and emoji count as more than one.")
                     .foregroundStyle(.red)
@@ -87,61 +110,56 @@ struct ShareView: View {
 
     // MARK: Sharing
 
-    @ViewBuilder private var sharing: some View {
-        if tunnel.state == .on, case let .sharing(status) = tunnel.status {
-            Section { state(status) }
-            Section {
-                code(pairing(status))
-            } footer: {
-                if status.login != nil || hotspot.wifi != nil {
-                    Text("The code holds all of the details below, passwords included. Show it only to people you share with.")
-                } else {
-                    Text("The code holds the address and port.")
-                }
-            }
-            Section {
-                if let wifi = pairing(status).wifi {
-                    LabeledContent("Wi-Fi name", value: wifi.ssid)
-                    LabeledContent("Wi-Fi password", value: wifi.password)
-                }
-                LabeledContent("Address", value: status.host)
-                LabeledContent("Port", value: String(status.port))
-                if let login = status.login {
-                    LabeledContent("Username", value: login.user)
-                    LabeledContent("Password", value: login.pass)
-                }
-                Button(copied ? "Pairing text copied" : "Copy pairing text") { copy(pairing(status)) }
-            } footer: {
-                Text("Run the desktop command on the computer. It finds this iPhone by itself. If it asks, compare the address.")
-            }
-            .textSelection(.enabled)
-            Section {
-                LabeledContent("Devices", value: String(status.stats.devices))
-                LabeledContent("Data used", value: dataUsed(up: status.stats.bytesUp, down: status.stats.bytesDown))
-            }
-        } else {
-            Section {
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text(tunnel.state == .stopping ? "Stopping…" : "Starting…")
-                }
-            }
-        }
+    /// One path from top to bottom: join, type, and only if needed log in.
+    private func instructions(_ login: Credentials?, _ waiting: Bool) -> some View {
         Section {
-            Button("Stop sharing", role: .destructive) { tunnel.stop() }.disabled(tunnel.state == .stopping)
+            Text("Join this iPhone's hotspot.")
+            Text("Then open a terminal in the “desktop” folder of Tether Utility and run:")
+            Picker("Computer", selection: $windows) {
+                Text("Mac or Linux").tag(false)
+                Text("Windows").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Text(verbatim: windows ? DesktopCommand.windows : DesktopCommand.macLinux)
+                .font(.callout.monospaced())
+                .textSelection(.enabled)
+            if let login {
+                Text("When it asks for a login, type:")
+                details(of: login)
+            }
+        } header: {
+            Text("Now on your computer")
+        } footer: {
+            if waiting {
+                Text("If the computer does not see the hotspot, open Personal Hotspot in the Settings app and stay on that screen.")
+            }
         }
     }
 
-    @ViewBuilder private func state(_ status: ShareStatus) -> some View {
-        switch status.phase {
-        case .sharing:
-            Label("Sharing is on", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-        case .waitingForHotspot:
-            Label("Waiting for the first device", systemImage: "hourglass")
-            Text("Join this iPhone's hotspot on the other device. iOS only starts it then. If nothing happens, open Personal Hotspot in the Settings app and stay on that screen.")
-        case .portTaken:
-            Label("Another app uses port \(String(status.port)). Close it to go on.", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
+    @ViewBuilder private func details(of login: Credentials) -> some View {
+        LabeledContent("Username", value: login.user).textSelection(.enabled)
+        LabeledContent("Password", value: login.pass).textSelection(.enabled)
+    }
+
+    /// While the instructions are there, they show the login.
+    @ViewBuilder private func connectionDetails(showsLogin: Bool) -> some View {
+        if case let .sharing(status) = tunnel.status {
+            let pairing = Pairing(name: "iPhone", host: status.host, port: status.port, login: status.login)
+            Section {
+                DisclosureGroup("Connection details", isExpanded: $showsDetails) {
+                    LabeledContent("Address", value: status.host).textSelection(.enabled)
+                    LabeledContent("Port", value: String(status.port)).textSelection(.enabled)
+                    if showsLogin, let login = status.login { details(of: login) }
+                    Button(copied ? "Pairing text copied" : "Copy pairing text") { copy(pairing) }
+                    code(pairing)
+                    Text(status.login == nil
+                        ? "The code holds the address and port."
+                        : "The code holds the username and password too. Show it only to people you share with.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
@@ -160,13 +178,9 @@ struct ShareView: View {
         }
     }
 
-    private func pairing(_ status: ShareStatus) -> Pairing {
-        Pairing(name: "iPhone", wifi: hotspot.wifi, host: status.host, port: status.port, login: status.login)
-    }
-
     private func copy(_ pairing: Pairing) {
         guard let text = try? pairing.encoded() else { return }
-        // It can hold passwords: not to other devices, and not for long.
+        // It can hold a password: not to other devices, and not for long.
         UIPasteboard.general.setItems(
             [[UTType.utf8PlainText.identifier: text]],
             options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 600)]
@@ -177,24 +191,4 @@ struct ShareView: View {
             copied = false
         }
     }
-}
-
-private extension View {
-    func plainInput() -> some View {
-        multilineTextAlignment(.trailing).textInputAutocapitalization(.never).autocorrectionDisabled()
-    }
-}
-
-/// The hotspot's name and password as the owner typed them. No app can read them.
-struct SavedHotspot: Codable {
-    var ssid = ""
-    var password = ""
-
-    var wifi: Pairing.Wifi? { ssid.isEmpty || password.isEmpty ? nil : .init(ssid: ssid, password: password) }
-
-    static func load() -> SavedHotspot {
-        (try? Keychain.read("hotspot")).flatMap { try? JSONDecoder().decode(SavedHotspot.self, from: $0) } ?? SavedHotspot()
-    }
-
-    func save() { _ = Keychain.save(self, as: "hotspot") }
 }
