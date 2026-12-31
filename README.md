@@ -2,9 +2,8 @@
 
 Use your Android phone's internet on your computer.
 
-> An earlier version was tried on one real Android phone with a Mac, for one app at a time;
-> this version only on an emulator. Not tried on Windows, or for a whole Mac.
-> See [what was tested](docs/development.md#what-was-tested).
+> Tried on one real Android phone with a Mac, for one app at a time. Not tried on Windows,
+> or for a whole Mac. See [what was tested](docs/development.md#what-was-tested).
 
 ## 1. Put the app on your phone
 

@@ -60,15 +60,21 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
-| A real phone | see below | works, with one open point |
+| A real phone | see below | works |
 
 **The real phone.** One Android phone with its own hotspot, and a Mac with `--mode
-local`. The login was accepted, sing-box was downloaded, and 6 of 6 HTTPS requests
-worked. A separate Chrome window made all of its connections through the app; nobody
+local`, twice.
+
+With the screens as they are now and no login: the app saw that the hotspot was on, `connect`
+found the phone at the gateway with nothing typed, and its test page loaded at the first try.
+Requests were not counted or timed. Small fixes to how the app recognises a hotspot came after
+this test.
+
+With an earlier build, which always asked for a login: the login was accepted, sing-box
+was downloaded, and 6 of 6 HTTPS requests worked. A separate Chrome window made all of its connections through the app; nobody
 checked what the pages looked like. The command's own test page failed right after
 connecting (error 502), and the cause is not known. Requests took 1.7 to 3.9 seconds
-through the app, and 1.6 to 9.8 seconds over the same hotspot without it. This was an
-earlier build, which always asked for a login and had other screens.
+through the app, and 1.6 to 9.8 seconds over the same hotspot without it.
 
 In the emulator tests a cable took the place of Wi-Fi. Of 1,200 requests in whole-computer
 mode through the app, two hung until they timed out. The cause is not known; 800 requests
@@ -76,8 +82,8 @@ through the app alone all worked.
 
 **Not tested:**
 
-- on the real phone: the screens as they are now, the button that opens the hotspot
-  settings, sharing without a login and `connect` finding the phone by itself
+- on the real phone: the button that opens the hotspot settings, and sharing with
+  **Require a password** on
 - the app with TalkBack
 - the app on a Wi-Fi that the phone joined without internet, such as a camera's
 - on the real phone: whether it was on mobile data or on Wi-Fi during the test, its
