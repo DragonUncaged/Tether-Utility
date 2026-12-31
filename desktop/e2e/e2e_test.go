@@ -269,15 +269,17 @@ func TestConfigs(t *testing.T) {
 	for _, mode := range []engine.Mode{engine.ModeTunnel, engine.ModeLocal} {
 		for _, platform := range []string{"linux", "darwin", "windows"} {
 			for _, uplink := range []string{"", "wlan0"} {
-				cfg, err := engine.Build(engine.Options{
-					Host: "192.168.43.1", Port: 1080, Auth: socks5.Auth{User: "user", Pass: `pa"ss\`},
-					Mode: mode, Platform: platform, LocalPort: 2080, Uplink: uplink,
-				})
-				if err == nil {
-					err = engine.Check(t.Context(), bin, cfg)
-				}
-				if err != nil {
-					t.Errorf("%s, %s, uplink %q: %v", mode, platform, uplink, err)
+				for _, auth := range []socks5.Auth{{}, {User: "user", Pass: `pa"ss\`}} {
+					cfg, err := engine.Build(engine.Options{
+						Host: "192.168.43.1", Port: 1080, Auth: auth,
+						Mode: mode, Platform: platform, LocalPort: 2080, Uplink: uplink,
+					})
+					if err == nil {
+						err = engine.Check(t.Context(), bin, cfg)
+					}
+					if err != nil {
+						t.Errorf("%s, %s, uplink %q, user %q: %v", mode, platform, uplink, auth.User, err)
+					}
 				}
 			}
 		}
@@ -398,16 +400,61 @@ func TestLocal(t *testing.T) {
 		if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "does not answer") {
 			t.Errorf("without the phone, status says %q", out)
 		}
-		// Sharing starts again, with another password.
+		// Sharing starts again, with another login, and then without one.
 		again, err := socks5test.Listen(socks5test.Options{Addr: net.JoinHostPort(host, strconv.Itoa(port)), User: "new", Pass: "new"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer again.Close()
-		c.waitFor("different password", 30*time.Second)
-		if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "new password") {
+		c.waitFor("different username or password", 30*time.Second)
+		if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "new username or password") {
 			t.Errorf("with a new password, status says %q", out)
 		}
+		again.Close()
+		none, err := socks5test.Listen(socks5test.Options{Addr: net.JoinHostPort(host, strconv.Itoa(port)), Mode: socks5test.ModeOpen})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer none.Close()
+		if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "no longer takes a login") {
+			t.Errorf("without a login, status says %q", out)
+		}
+	})
+
+	t.Run("a phone without a login", func(t *testing.T) {
+		phone, err := socks5test.Start(socks5test.ModeOpen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer phone.Close()
+		_, port := phone.HostPort()
+		args := func(local int, more ...string) []string {
+			return append([]string{"connect", "--mode", "local", "--host", host, "--port", strconv.Itoa(port), "--local-port", strconv.Itoa(local)}, more...)
+		}
+		none := []string{"TETHER_STATE_DIR=" + state}
+		local := freePort(t)
+		c := start(t, none, args(local)...)
+		c.waitFor("Connected.", time.Minute)
+		proxy := &url.URL{Scheme: "socks5", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(local))}
+		client := http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+			Proxy: func(*http.Request) (*url.URL, error) { return proxy, nil }, DisableKeepAlives: true}}
+		if got, err := get(&client, plain.URL); err != nil || got != "hello from the web" {
+			t.Errorf("a page: %q, %v", got, err)
+		}
+		if out := run(t, exitOK, none, "status"); !strings.Contains(out, "Connected: the proxy at") {
+			t.Errorf("status says %q", out)
+		}
+		// Whoever gives a login anyway connects all the same.
+		c = start(t, env, args(freePort(t), "--user", "somebody")...)
+		c.waitFor("Connected.", time.Minute)
+		// The phone wants a login from now on.
+		phone.Close()
+		again, err := socks5test.Listen(socks5test.Options{Addr: net.JoinHostPort(host, strconv.Itoa(port))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer again.Close()
+		c.waitFor("the phone now wants a login", 30*time.Second)
 	})
 
 	t.Run("a wrong password is refused", func(t *testing.T) {

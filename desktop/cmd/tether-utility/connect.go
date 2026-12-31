@@ -91,7 +91,6 @@ type connection struct {
 }
 
 func (c *connection) run(ctx context.Context) int {
-	say("Checking the phone at %s...", net.JoinHostPort(c.ph.host, strconv.Itoa(c.ph.port)))
 	if err := socks5.CheckAuth(ctx, c.ph.host, c.ph.port, c.ph.auth, 5*time.Second); err != nil {
 		return failOrCancelled(ctx, err)
 	}
@@ -255,7 +254,7 @@ type note struct {
 func (c *connection) note(bin, path string) *note {
 	s := session{
 		Mode: string(c.mode), Host: c.ph.host, Port: c.ph.port,
-		PID: os.Getpid(), Engine: bin, Since: time.Now().UTC().Truncate(time.Second),
+		NoLogin: c.ph.auth == (socks5.Auth{}), PID: os.Getpid(), Engine: bin, Since: time.Now().UTC().Truncate(time.Second),
 	}
 	if c.mode == engine.ModeLocal {
 		s.LocalPort = c.localPort
@@ -333,7 +332,10 @@ func (c *connection) watch(ctx context.Context, p *engine.Process, n *note) erro
 		case errors.Is(err, socks5.ErrAuthRejected) && !n.s.Refused:
 			lost = true
 			n.refused(true)
-			say("The phone now has a different password, because sharing was restarted. Press Ctrl-C and connect again.")
+			say("The phone now has a different username or password. Press Ctrl-C and connect again.")
+		case errors.Is(err, socks5.ErrLoginWanted) && !lost, errors.Is(err, socks5.ErrNoLoginWanted) && !lost:
+			lost = true
+			say("No connection: %s. Press Ctrl-C and connect again.", loginChanged(errors.Is(err, socks5.ErrLoginWanted)))
 		case lost:
 		default:
 			if misses++; misses < 2 {

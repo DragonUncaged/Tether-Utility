@@ -12,11 +12,14 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/discovery"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/netguard"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/probe"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/proc"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
@@ -34,24 +37,64 @@ func TestMain(m *testing.M) {
 
 const pairing = `{"v":1,"t":"tether-utility","socks":{"h":"192.168.43.1","p":1081,"auth":{"user":"u","pass":"secret-pass"}}}`
 
-func fakeInput(stdin string, env map[string]string) *input {
+const openPairing = `{"v":1,"t":"tether-utility","socks":{"h":"192.168.43.1","p":1081}}`
+
+// network is what the fake input finds: phones by address, true for one that wants a login.
+type network struct {
+	gateway string
+	phones  map[string]bool
+}
+
+func (n network) input(stdin string, env map[string]string) *input {
+	found := func(host string, port int) (discovery.Found, bool) {
+		login, ok := n.phones[net.JoinHostPort(host, strconv.Itoa(port))]
+		return discovery.Found{Host: host, Port: port, Login: login}, ok
+	}
 	return &input{
-		in:      bufio.NewReader(strings.NewReader(stdin)),
-		secret:  func(string) (string, error) { return "typed-secret", nil },
-		getenv:  func(k string) string { return env[k] },
-		gateway: func() net.IP { return net.IPv4(192, 168, 43, 1) },
+		in:     bufio.NewReader(strings.NewReader(stdin)),
+		secret: func(string) (string, error) { return "typed-secret", nil },
+		getenv: func(k string) string { return env[k] },
 		lookup: func(h string) ([]net.IP, error) {
 			if h == "phone.test" {
 				return []net.IP{net.ParseIP("fe80::1"), net.IPv4(10, 0, 0, 7)}, nil
 			}
 			return nil, errors.New("no such host")
 		},
+		probe: func(host string, port int) probe.Result {
+			f, ok := found(host, port)
+			if !ok {
+				return probe.Result{Err: "dial: nobody there"}
+			}
+			return probe.Result{OK: true, AuthRequired: f.Login}
+		},
+		atGateway: func(ports []int) (discovery.Found, bool) {
+			for _, p := range ports {
+				if f, ok := found(n.gateway, p); ok {
+					return f, true
+				}
+			}
+			return discovery.Found{}, false
+		},
+		scan: func(port int) (discovery.Found, bool) {
+			for addr := range n.phones {
+				if host, p, _ := net.SplitHostPort(addr); p == strconv.Itoa(port) {
+					return found(host, port)
+				}
+			}
+			return discovery.Found{}, false
+		},
 	}
 }
 
 func TestResolve(t *testing.T) {
-	full := phoneFlags{host: "192.168.43.1", port: 1080, user: "u"}
+	const gw = "192.168.43.1"
+	at := func(addr string, login bool) network { return network{gw, map[string]bool{addr: login}} }
+	locked, open := at(gw+":1080", true), at(gw+":1080", false)
+	elsewhere := at("192.168.43.77:1080", false)
+	full := phoneFlags{host: gw, user: "u"}
+	pass := map[string]string{"TETHER_PASSWORD": "p"}
 	for name, c := range map[string]struct {
+		net      network
 		flags    phoneFlags
 		stdin    string
 		env      map[string]string
@@ -59,35 +102,56 @@ func TestResolve(t *testing.T) {
 		want     phone  // on success
 		err      string // part of the message otherwise
 	}{
-		"password from the environment": {flags: full, env: map[string]string{"TETHER_PASSWORD": "p"},
-			want: phone{"192.168.43.1", 1080, socks5.Auth{User: "u", Pass: "p"}}},
-		"password from a pipe": {flags: full, stdin: "p w\r\n",
-			want: phone{"192.168.43.1", 1080, socks5.Auth{User: "u", Pass: "p w"}}},
-		"password typed": {flags: full, terminal: true,
-			want: phone{"192.168.43.1", 1080, socks5.Auth{User: "u", Pass: "typed-secret"}}},
-		"everything typed": {flags: phoneFlags{port: 1080}, terminal: true, stdin: "\n1082\nu\n",
-			want: phone{"192.168.43.1", 1082, socks5.Auth{User: "u", Pass: "typed-secret"}}},
-		"a host name": {flags: phoneFlags{host: "phone.test", port: 1, user: "u"}, stdin: "p",
-			want: phone{"10.0.0.7", 1, socks5.Auth{User: "u", Pass: "p"}}},
-		"pairing text from a pipe": {flags: phoneFlags{qr: true, port: 1080}, stdin: pairing + "\n",
-			want: phone{"192.168.43.1", 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
-		"pairing text from the environment": {flags: phoneFlags{port: 1080}, env: map[string]string{"TETHER_QR": pairing},
-			want: phone{"192.168.43.1", 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
+		// Nothing to type.
+		"the gateway, no login":           {net: open, want: phone{host: gw, port: 1080}},
+		"the gateway, on a terminal":      {net: open, terminal: true, want: phone{host: gw, port: 1080}},
+		"the gateway, another port":       {net: at(gw+":1083", false), want: phone{host: gw, port: 1083}},
+		"the gateway, the port given":     {net: at(gw+":4000", false), flags: phoneFlags{port: 4000}, want: phone{host: gw, port: 4000}},
+		"the gateway, not the port given": {net: open, flags: phoneFlags{port: 4000}, err: "no sharing phone found"},
+		"a host, no login":                {net: open, flags: phoneFlags{host: gw}, want: phone{host: gw, port: 1080}},
+		"pairing text without a login":    {net: at(gw+":1081", false), flags: phoneFlags{qr: true}, stdin: openPairing, want: phone{host: gw, port: 1081}},
 
-		"no host":             {flags: phoneFlags{port: 1080, user: "u"}, stdin: "p", err: "--host is missing"},
-		"no user":             {flags: phoneFlags{port: 1080, host: "1.2.3.4"}, stdin: "p", err: "--user is missing"},
-		"no password":         {flags: full, err: "no password given"},
-		"both ways":           {flags: phoneFlags{qr: true, host: "1.2.3.4", port: 1080}, err: "not both"},
-		"port out of range":   {flags: phoneFlags{host: "1.2.3.4", port: 70000, user: "u"}, stdin: "p", err: "70000"},
-		"port is a word":      {flags: phoneFlags{port: 1080}, terminal: true, stdin: "1.2.3.4\nhttp\n", err: "not a port"},
-		"unknown host":        {flags: phoneFlags{host: "nope", port: 1080, user: "u"}, stdin: "p", err: "nope"},
-		"just a Wi-Fi QR":     {flags: phoneFlags{qr: true, port: 1080}, stdin: "WIFI:S:x;T:WPA;P:y;;", err: "not the pairing text"},
-		"damaged pairing":     {flags: phoneFlags{qr: true, port: 1080}, stdin: pairing[:50], err: ""},
-		"overlong pairing":    {flags: phoneFlags{qr: true, port: 1080}, stdin: pairing + strings.Repeat("x", 5000), err: ""},
-		"password over limit": {flags: full, stdin: strings.Repeat("p", 256), err: ""},
+		// A login that is not needed does no harm.
+		"needless login":         {net: open, flags: full, env: pass, want: phone{host: gw, port: 1080}},
+		"needless user":          {net: open, flags: full, terminal: true, want: phone{host: gw, port: 1080}},
+		"needless pairing login": {net: at(gw+":1081", false), flags: phoneFlags{qr: true}, stdin: pairing, want: phone{host: gw, port: 1081}},
+
+		// Any other device must be confirmed.
+		"elsewhere, yes":           {net: elsewhere, terminal: true, stdin: "Yes\n", want: phone{host: "192.168.43.77", port: 1080}},
+		"elsewhere, no":            {net: elsewhere, terminal: true, stdin: "no\n", err: "not connected"},
+		"elsewhere, just enter":    {net: elsewhere, terminal: true, stdin: "\n", err: "not connected"},
+		"elsewhere, no one to ask": {net: elsewhere, stdin: "yes\n", err: "--host 192.168.43.77"},
+		"nobody":                   {net: network{gateway: gw}, terminal: true, err: "no sharing phone found"},
+
+		"the gateway, with a login": {net: locked, terminal: true, stdin: "u\n",
+			want: phone{gw, 1080, socks5.Auth{User: "u", Pass: "typed-secret"}}},
+		"password from the environment": {net: locked, flags: full, env: pass,
+			want: phone{gw, 1080, socks5.Auth{User: "u", Pass: "p"}}},
+		"password from a pipe": {net: locked, flags: full, stdin: "p w\r\n",
+			want: phone{gw, 1080, socks5.Auth{User: "u", Pass: "p w"}}},
+		"password typed": {net: locked, flags: full, terminal: true,
+			want: phone{gw, 1080, socks5.Auth{User: "u", Pass: "typed-secret"}}},
+		"a host name": {net: at("10.0.0.7:1", true), flags: phoneFlags{host: "phone.test", port: 1, user: "u"}, stdin: "p",
+			want: phone{"10.0.0.7", 1, socks5.Auth{User: "u", Pass: "p"}}},
+		"pairing text from a pipe": {net: at(gw+":1081", true), flags: phoneFlags{qr: true}, stdin: pairing + "\n",
+			want: phone{gw, 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
+		"pairing text from the environment": {net: at(gw+":1081", true), env: map[string]string{"TETHER_QR": pairing},
+			want: phone{gw, 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
+
+		"old pairing text":    {net: at(gw+":1081", true), flags: phoneFlags{qr: true}, stdin: openPairing, err: "this pairing text has none"},
+		"phone gone":          {net: network{gateway: gw}, flags: full, stdin: "p", err: "does not answer"},
+		"no user":             {net: locked, stdin: "p", err: "--user is missing"},
+		"no password":         {net: locked, flags: full, err: "no password was given"},
+		"both ways":           {net: open, flags: phoneFlags{qr: true, host: "1.2.3.4"}, err: "not both"},
+		"port out of range":   {net: open, flags: phoneFlags{host: "1.2.3.4", port: 70000}, err: "70000"},
+		"unknown host":        {net: open, flags: phoneFlags{host: "nope"}, err: "nope"},
+		"just a Wi-Fi QR":     {net: open, flags: phoneFlags{qr: true}, stdin: "WIFI:S:x;T:WPA;P:y;;", err: "not the pairing text"},
+		"damaged pairing":     {net: open, flags: phoneFlags{qr: true}, stdin: pairing[:50]},
+		"overlong pairing":    {net: open, flags: phoneFlags{qr: true}, stdin: pairing + strings.Repeat("x", 5000)},
+		"password over limit": {net: locked, flags: full, stdin: strings.Repeat("p", 256)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			in := fakeInput(c.stdin, c.env)
+			in := c.net.input(c.stdin, c.env)
 			in.terminal = c.terminal
 			got, err := c.flags.resolve(in)
 			if c.want != (phone{}) {
@@ -216,7 +280,8 @@ func TestCommands(t *testing.T) {
 		"status":             {[]string{"status"}, "", exitOK, "Not connected."},
 		"nothing to restore": {[]string{"restore"}, "", exitOK, "Nothing to restore."},
 		"probe without host": {[]string{"probe"}, "", exitUsage, "--host"},
-		"not a pairing text": {[]string{"qr"}, "192.168.43.1:1080", exitFailed, "no proxy password"},
+		"not a pairing text": {[]string{"qr"}, "192.168.43.1:1080", exitFailed, "not the app's pairing text"},
+		"config, no login":   {[]string{"config", "--host", "192.168.43.1"}, "", exitOK, "192.168.43.1"},
 		"config for IPv6":    {[]string{"config", "--host", "fd00::1"}, "", exitFailed, "IPv4"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -327,8 +392,25 @@ func TestStatusAsksThePhone(t *testing.T) {
 	check("when it is up", "Connected:", "uses the phone at")
 	s.Refused = true
 	write()
-	check("when sharing was restarted", "No connection:", "new password")
+	check("when sharing was restarted", "No connection:", "new username or password")
 	s.Refused = false
+	s.NoLogin = true
+	write()
+	check("when the phone wants a login now", "No connection:", "now wants a login")
+	open, err := socks5test.Start(socks5test.ModeOpen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer open.Close()
+	locked := s
+	s.Host, s.Port = open.HostPort()
+	write()
+	check("without a login", "Connected:", "uses the phone at")
+	s.NoLogin = false
+	write()
+	check("when the phone takes no login any more", "No connection:", "no longer takes a login")
+	s = locked
+	s.NoLogin = false
 	write()
 	phone.Close()
 	check("when the phone has stopped sharing", "No connection:", "does not answer")
@@ -397,7 +479,7 @@ func TestForgetLink(t *testing.T) {
 
 func TestSessionHoldsNoLogin(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a", "session.json")
-	want := session{Mode: "local", Host: "192.168.43.1", Port: 1080, LocalPort: 2080, PID: 1, EnginePID: 2, Engine: "/x", Since: time.Unix(1, 0).UTC(), Ready: true, Refused: true}
+	want := session{Mode: "local", Host: "192.168.43.1", Port: 1080, LocalPort: 2080, PID: 1, EnginePID: 2, Engine: "/x", Since: time.Unix(1, 0).UTC(), NoLogin: true, Ready: true, Refused: true}
 	if err := want.write(path); err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +496,7 @@ func TestSessionHoldsNoLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A new field belongs in this list only if everybody may read it.
-	allowed := []string{"mode", "host", "port", "localPort", "pid", "enginePid", "engine", "since", "ready", "refused"}
+	allowed := []string{"mode", "host", "port", "localPort", "pid", "enginePid", "engine", "since", "noLogin", "ready", "refused"}
 	for name := range fields {
 		if !slices.Contains(allowed, name) {
 			t.Errorf("the record has a field %q", name)

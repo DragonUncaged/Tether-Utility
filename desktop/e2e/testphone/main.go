@@ -1,6 +1,6 @@
 // Command testphone plays the sharing phone, so that connecting can be tried
 // without one. It is a test tool: unlike the app it lets clients reach private
-// addresses too, and its credentials are whatever you give it.
+// addresses too.
 //
 //	go run ./e2e/testphone -listen 127.0.0.1:1080
 package main
@@ -17,15 +17,21 @@ import (
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:1080", "address to listen on")
-	user := flag.String("user", socks5test.User, "username")
-	pass := flag.String("pass", socks5test.Pass, "password")
+	login := flag.Bool("login", false, "want a username and password")
 	flag.Parse()
 
-	s, err := socks5test.Listen(socks5test.Options{Addr: *listen, User: *user, Pass: *pass})
+	o := socks5test.Options{Addr: *listen, Mode: socks5test.ModeOpen}
+	if *login {
+		o.Mode = socks5test.ModeOK
+	}
+	s, err := socks5test.Listen(o)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("listening on %s, username %s, password %s\n", *listen, *user, *pass)
+	fmt.Println("listening on", *listen)
+	if *login {
+		fmt.Println("username", socks5test.User+", password", socks5test.Pass)
+	}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt)
 	<-stop

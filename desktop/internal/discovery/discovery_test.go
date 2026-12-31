@@ -104,15 +104,27 @@ func TestScanFindsServer(t *testing.T) {
 	}
 }
 
-func TestScanIgnoresOpenProxies(t *testing.T) {
-	srv, err := socks5test.Start("open")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
-	_, port := srv.HostPort()
-	if f, ok := Scan(context.Background(), []net.IP{net.IPv4(127, 0, 0, 1)}, port, time.Second, 1); ok {
-		t.Fatalf("a proxy without a password was taken for a phone: %+v", f)
+func TestTellsWhetherALoginIsNeeded(t *testing.T) {
+	here := net.IPv4(127, 0, 0, 1)
+	for mode, login := range map[string]bool{"open": false, "ok": true} {
+		srv, err := socks5test.Start(mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer srv.Close()
+		_, port := srv.HostPort()
+		if f, ok := Scan(t.Context(), []net.IP{here}, port, time.Second, 1); !ok || f.Login != login {
+			t.Errorf("%s: scan found %+v, %v", mode, f, ok)
+		}
+		if f, ok := AtGateway(t.Context(), here, []int{1, port}, time.Second); !ok || f.Login != login || f.Port != port {
+			t.Errorf("%s: at the gateway: %+v, %v", mode, f, ok)
+		}
+		if _, ok := AtGateway(t.Context(), here, []int{1}, time.Second); ok {
+			t.Error("found something on a closed port")
+		}
+		if _, ok := AtGateway(t.Context(), nil, []int{port}, time.Second); ok {
+			t.Error("found something without a gateway")
+		}
 	}
 }
 

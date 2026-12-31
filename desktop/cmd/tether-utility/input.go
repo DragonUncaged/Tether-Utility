@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,11 +14,13 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/term"
 
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/brand"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/discovery"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/probe"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/qrpayload"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
 )
@@ -26,100 +29,168 @@ import (
 type phone struct {
 	host string // an IP literal
 	port int
-	auth socks5.Auth
+	auth socks5.Auth // empty when the phone wants no login
 }
+
+func (p phone) addr() string { return net.JoinHostPort(p.host, strconv.Itoa(p.port)) }
 
 type phoneFlags struct {
 	host, user string
-	port       int
+	port       int // 0 when not given
 	qr         bool
 }
 
+const defaultPort = 1080
+
 func (f *phoneFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.host, "host", "", "")
-	fs.IntVar(&f.port, "port", 1080, "")
+	fs.IntVar(&f.port, "port", 0, "")
 	fs.StringVar(&f.user, "user", "", "")
 	fs.BoolVar(&f.qr, "qr", false, "")
 }
 
 // input is where missing answers come from; tests replace it.
 type input struct {
-	in       *bufio.Reader
-	terminal bool
-	secret   func(prompt string) (string, error)
-	getenv   func(string) string
-	gateway  func() net.IP
-	lookup   func(string) ([]net.IP, error)
+	in        *bufio.Reader
+	terminal  bool
+	secret    func(prompt string) (string, error)
+	getenv    func(string) string
+	lookup    func(string) ([]net.IP, error)
+	probe     func(host string, port int) probe.Result
+	atGateway func(ports []int) (discovery.Found, bool)
+	scan      func(port int) (discovery.Found, bool)
 }
 
 func realInput() *input {
+	ctx := context.Background()
 	return &input{
 		in:       bufio.NewReader(os.Stdin),
 		terminal: term.IsTerminal(int(os.Stdin.Fd())),
 		secret:   readSecret,
 		getenv:   os.Getenv,
-		gateway:  discovery.GuessGateway,
 		lookup:   net.LookupIP,
+		probe:    func(host string, port int) probe.Result { return probe.Probe(ctx, host, port, 5*time.Second) },
+		atGateway: func(ports []int) (discovery.Found, bool) {
+			return discovery.AtGateway(ctx, discovery.GuessGateway(), ports, 2*time.Second)
+		},
+		scan: func(port int) (discovery.Found, bool) {
+			return discovery.Scan(ctx, discovery.LocalCandidates(), port, 400*time.Millisecond, 64)
+		},
 	}
 }
 
-// resolve fills in what the flags left out: from the environment, then by
-// asking, or from standard input when nobody is there to ask.
+// resolve finds the phone unless the flags or the environment name it, and asks
+// for a login only when the phone wants one.
 func (f phoneFlags) resolve(in *input) (phone, error) {
+	ph := phone{host: f.host, port: f.port, auth: socks5.Auth{User: f.user, Pass: in.getenv(brand.EnvPrefix + "PASSWORD")}}
 	qrText := in.getenv(brand.EnvPrefix + "QR")
-	if f.qr || qrText != "" {
-		if f.host != "" || f.user != "" {
-			return phone{}, errors.New("use either the pairing text or --host and --user, not both")
-		}
-		var err error
-		switch {
-		case qrText != "":
-		case in.terminal:
-			qrText, err = in.secret("Paste the pairing text from the app (it stays hidden): ")
-		default:
-			var b []byte
-			b, err = io.ReadAll(io.LimitReader(in.in, qrpayload.MaxSize+1))
-			qrText = string(b)
-		}
-		if err != nil {
-			return phone{}, err
-		}
-		p, err := qrpayload.Parse(qrText)
-		if err != nil {
-			return phone{}, err
-		}
-		if p.Kind != qrpayload.KindPair {
-			return phone{}, errors.New("that is not the pairing text from the app. Use --host, --port and --user instead")
-		}
-		ph := phone{host: p.Socks.Host, port: p.Socks.Port}
-		if p.Socks.Auth != nil {
-			ph.auth = socks5.Auth(*p.Socks.Auth)
-		}
-		return in.finish(ph)
+	paired := f.qr || qrText != ""
+	var err error
+	switch {
+	case paired && (f.host != "" || f.user != ""):
+		err = errors.New("use either the pairing text or --host and --user, not both")
+	case paired:
+		ph, err = in.pairing(qrText)
+	case f.host == "":
+		ph.host, ph.port, err = in.find(f.port)
+	case f.port == 0:
+		ph.port = defaultPort
+	}
+	if err != nil {
+		return phone{}, err
+	}
+	if ph, err = in.finish(ph); err != nil {
+		return phone{}, err
 	}
 
-	ph := phone{host: f.host, port: f.port, auth: socks5.Auth{User: f.user, Pass: in.getenv(brand.EnvPrefix + "PASSWORD")}}
-	var err error
-	if ph.host == "" {
-		guess := ""
-		if in.terminal {
-			if gw := in.gateway(); gw != nil {
-				guess = gw.String()
-			}
+	say("Checking the phone at %s...", ph.addr())
+	answer := in.probe(ph.host, ph.port)
+	switch {
+	case !answer.OK && strings.HasPrefix(answer.Err, "dial: "):
+		return phone{}, errNoAnswer(answer.Err)
+	case !answer.OK:
+		return phone{}, fmt.Errorf("something is at that address, but it does not answer like the sharing app (%s)", answer.Err)
+	case !answer.AuthRequired:
+		if ph.auth != (socks5.Auth{}) {
+			say("The phone needs no login, so the one you gave is not used.")
+			ph.auth = socks5.Auth{}
 		}
-		if ph.host, err = in.ask("Address shown in the app", guess, "--host"); err != nil {
-			return phone{}, err
-		}
-		answer, err := in.ask("Port", strconv.Itoa(ph.port), "--port")
-		if err != nil {
-			return phone{}, err
-		}
-		if ph.port, err = strconv.Atoi(answer); err != nil {
-			return phone{}, fmt.Errorf("%q is not a port number", answer)
-		}
+		return ph, nil
+	case paired && ph.auth == (socks5.Auth{}):
+		return phone{}, errors.New("the phone wants a login, but this pairing text has none. Copy it from the app again")
 	}
+	return in.login(ph)
+}
+
+// pairing reads the pairing text, unless the environment had it.
+func (in *input) pairing(text string) (phone, error) {
+	var err error
+	switch {
+	case text != "":
+	case in.terminal:
+		text, err = in.secret("Paste the pairing text from the app (it stays hidden): ")
+	default:
+		var b []byte
+		b, err = io.ReadAll(io.LimitReader(in.in, qrpayload.MaxSize+1))
+		text = string(b)
+	}
+	if err != nil {
+		return phone{}, err
+	}
+	p, err := qrpayload.Parse(text)
+	if err != nil {
+		return phone{}, err
+	}
+	if p.Kind != qrpayload.KindPair {
+		return phone{}, errors.New("that is not the pairing text from the app. Use --host and --port instead")
+	}
+	ph := phone{host: p.Socks.Host, port: p.Socks.Port}
+	if p.Socks.Auth != nil {
+		ph.auth = socks5.Auth(*p.Socks.Auth)
+	}
+	return ph, nil
+}
+
+// find looks for the phone. On a hotspot it is this computer's gateway, and all
+// traffic goes through the gateway anyway. Any other device needs a yes: on a
+// shared Wi-Fi anybody can pretend to be the phone.
+func (in *input) find(port int) (string, int, error) {
+	ports := discovery.Ports()
+	if port != 0 {
+		ports = []int{port}
+	}
+	if gw, ok := in.atGateway(ports); ok {
+		say("Found the phone at %s. It is this computer's gateway.", gw.Host)
+		return gw.Host, gw.Port, nil
+	}
+	say("The phone is not this computer's gateway. Looking for it on the network...")
+	if port == 0 {
+		port = defaultPort
+	}
+	found, ok := in.scan(port)
+	if !ok {
+		return "", 0, errors.New("no sharing phone found. Check that sharing is on and that this computer is on the phone's Wi-Fi, or give the address and port shown in the app with --host and --port")
+	}
+	if !in.terminal {
+		return "", 0, fmt.Errorf("a device at %s answers like the sharing phone, but anybody on this network could do that. If the app shows this address, add --host %s", found.Host, found.Host)
+	}
+	say("A device at %s answers like the sharing phone. Anybody on this network could do", found.Host)
+	say("that, so check that the app shows the same address.")
+	answer, err := in.ask("Is it the same? yes or no", "no", "")
+	if err != nil {
+		return "", 0, err
+	}
+	if a := strings.ToLower(answer); a != "y" && a != "yes" {
+		return "", 0, errors.New("not connected. Give the address shown in the app with --host")
+	}
+	return found.Host, found.Port, nil
+}
+
+// login asks for what is missing of the username and password.
+func (in *input) login(ph phone) (phone, error) {
+	var err error
 	if ph.auth.User == "" {
-		if ph.auth.User, err = in.ask("Username", "", "--user"); err != nil {
+		if ph.auth.User, err = in.ask("Username", "", "the phone wants a login, and --user"); err != nil {
 			return phone{}, err
 		}
 	}
@@ -133,19 +204,16 @@ func (f phoneFlags) resolve(in *input) (phone, error) {
 			return phone{}, err
 		}
 		if ph.auth.Pass == "" {
-			return phone{}, fmt.Errorf("no password given. Set %sPASSWORD or send it on standard input", brand.EnvPrefix)
+			return phone{}, fmt.Errorf("the phone wants a login, and no password was given. Set %sPASSWORD or send it on standard input", brand.EnvPrefix)
 		}
 	}
-	return in.finish(ph)
+	return ph, ph.auth.Validate()
 }
 
-// finish turns a host name into an address and checks the ranges.
+// finish turns a host name into an address and checks the port.
 func (in *input) finish(ph phone) (phone, error) {
 	if ph.port < 1 || ph.port > 65535 {
 		return phone{}, fmt.Errorf("port %d is not between 1 and 65535", ph.port)
-	}
-	if err := ph.auth.Validate(); err != nil {
-		return phone{}, err
 	}
 	if a, err := netip.ParseAddr(ph.host); err == nil && a.Zone() == "" {
 		ph.host = a.Unmap().String()

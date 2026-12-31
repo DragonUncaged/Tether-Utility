@@ -1,9 +1,8 @@
 // Package probe is the cheap check for "is a sharing phone listening here": a
 // TCP connect and a SOCKS5 greeting. It sends no credentials.
 //
-// A sharing phone always answers "username/password required". A server that
-// offers to work without a password is reported as reachable but with
-// AuthRequired false, and callers must not treat it as a phone.
+// The answer also tells whether the phone wants a login. It does not prove that this
+// is the app: any SOCKS5 server answers like that.
 package probe
 
 import (
@@ -20,7 +19,7 @@ import (
 // Result is the outcome of one probe.
 type Result struct {
 	OK           bool          `json:"ok"`           // speaks SOCKS5
-	AuthRequired bool          `json:"authRequired"` // wants a username and password
+	AuthRequired bool          `json:"authRequired"` // wants a login
 	Latency      time.Duration `json:"latency"`
 	Err          string        `json:"error,omitempty"`
 }

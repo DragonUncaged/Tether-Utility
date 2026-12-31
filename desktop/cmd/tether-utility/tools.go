@@ -14,6 +14,7 @@ import (
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/engine"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/probe"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/qrpayload"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
 )
 
 const hidden = "(hidden)"
@@ -47,7 +48,7 @@ func cmdProbe(args []string) int {
 	}
 	res := probe.Probe(context.Background(), pf.host, pf.port, 3*time.Second)
 	printJSON(res)
-	if !res.OK || !res.AuthRequired {
+	if !res.OK {
 		return exitFailed
 	}
 	return exitOK
@@ -73,14 +74,16 @@ func cmdConfig(args []string) int {
 	mode := fs.String("mode", string(engine.ModeTunnel), "")
 	host := fs.String("host", "", "")
 	port := fs.Int("port", 1080, "")
-	user := fs.String("user", hidden, "")
+	user := fs.String("user", "", "")
 	localPort := fs.Int("local-port", 2080, "")
 	platform := fs.String("platform", runtime.GOOS, "")
 	if code := parse(fs, args); code >= 0 {
 		return code
 	}
 	o := engine.Options{Host: *host, Port: *port, Mode: engine.Mode(*mode), Platform: *platform, LocalPort: *localPort}
-	o.Auth.User, o.Auth.Pass = *user, hidden
+	if *user != "" {
+		o.Auth = socks5.Auth{User: *user, Pass: hidden}
+	}
 	out, err := engine.Build(o)
 	if err != nil {
 		return fail(err)
@@ -113,7 +116,7 @@ func cmdQR(args []string) int {
 	}
 	printJSON(p)
 	if p.Kind != qrpayload.KindPair {
-		return fail(errors.New("this is readable, but it is not the app's pairing text: it has no proxy password"))
+		return fail(errors.New("this is readable, but it is not the app's pairing text"))
 	}
 	return exitOK
 }
