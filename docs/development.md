@@ -77,12 +77,13 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 94 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 93 unit tests for the proxy, limits, the password setting, address rules, network choice, the screens, what the user types, the VPN engine's settings and QR codes. The last run left out 24 of them, for the pairing text, address rules, the password setting and network choice. They passed in an earlier run, and what they test has not changed since; lint with warnings as errors; debug and release build | pass |
+| Android app | 96 unit tests for the proxy, when devices come and go, the device limit, the password setting, address rules, network choice, when the app looks at its networks, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot and over a joined Wi-Fi, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused; with a limit of one device, a second one refused while the first goes on | pass |
-| Phone to phone | two linked Android 15 **emulators**: Android's own hotspot on one, joined by the other, which finds the phone with nothing typed or scanned. HTTP, HTTPS, DNS over UDP; losing the hotspot and joining it again; a data limit that ends sharing; **Require a password** on, with the QR code read by the camera | pass |
+| Phone to phone | two linked Android 15 **emulators**: Android's own hotspot on one, joined by the other, which finds the phone with nothing typed or scanned. HTTP, HTTPS, DNS over UDP; losing the hotspot and joining it again; sharing stopped; **Require a password** on, with the QR code read by the camera. With the app in the background: the hotspot turned off, and the Wi-Fi joined anew without a password, both of which end sharing | pass |
 | The VPN | Android 15 **emulator**, against a stand-in for the phone at the gateway: VPN refused, no phone there, no Wi-Fi, the phone on another port, a typed address, a phone with and without a login, wrong password, a password full of special characters, HTTP, HTTPS, DNS. No packet around the VPN except from Android and the system apps it exempts (see below), IPv6 included, also with mobile data on and the other phone or the Wi-Fi gone. Ending it from the app, the notification and Android's settings; "Block connections without VPN" with the app killed. An earlier version, with a typed address and always a login, also on Android 8.0 | pass |
+| The app at rest | Android 15 **emulator**, sharing in the background with no device connected, for 45 seconds: its threads ran 5 times, all of them Android's own housekeeping. Before the app waited for events it was 571 times. A device that has gone leaves the count after 90 seconds, in the background too | pass |
 | Release build | shrunk, signed with a debug key: both tests above on Android 15 | pass |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, a normal user typing the admin password in a terminal, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
@@ -191,6 +192,8 @@ through the app alone all worked.
   whole-computer mode
 - on Windows: Windows 10 and 11, ARM64, a real phone, Ctrl-C in `tether.ps1` after piped
   input, and network adapters with names like "以太网"
+- the app on any Android version but 15 since it waits for Android to report changes of the
+  hotspot, and on phones whose maker may have changed that report
 - phone to phone on real phones: camera, Wi-Fi, screen off, battery saving, and what phone
   makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
   or Bluetooth, and a second phone that is refused because of the device limit
