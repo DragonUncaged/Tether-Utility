@@ -45,7 +45,7 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 90 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 90 unit tests for the proxy, limits, the password setting, address rules, network choice, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
+| Android app | 91 unit tests for the proxy, limits, the password setting, address rules, network choice, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot and over a joined Wi-Fi, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
@@ -128,8 +128,6 @@ through the app alone all worked.
 - phone to phone on real phones: camera, Wi-Fi, screen off, battery saving, and what phone
   makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
   or Bluetooth, and one device more than the limit (unit tests only)
-- joining the Wi-Fi of a code that has one with Android's own dialog: only an earlier version
-  was tested. The app does not make such codes for Android's own hotspot
 - a release signed with a key of your own, installed over an older one
 - on GitHub: the job `android-emulator`, with the two emulators. It has never run there, so a
   failure does not count yet; see the comment in the workflow.

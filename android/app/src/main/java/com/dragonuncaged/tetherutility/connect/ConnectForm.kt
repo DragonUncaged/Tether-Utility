@@ -11,7 +11,6 @@ data class ConnectForm(
     val pass: String = "",
     /** From a pairing text only. */
     val name: String? = null,
-    val wifi: PairingPayload.Wifi? = null,
 ) {
     enum class Field { HOST, PORT, USER, PASS }
 
@@ -35,7 +34,7 @@ data class ConnectForm(
     fun target(): Target? {
         if (problems().isNotEmpty()) return null
         val auth = if (hasLogin) PairingPayload.Auth(user.trim(), pass) else null
-        return if (host.isBlank()) Target(auth = auth) else Target(host.trim(), portNumber!!, auth, name, wifi)
+        return if (host.isBlank()) Target(auth = auth) else Target(host.trim(), portNumber!!, auth, name)
     }
 
     companion object {
@@ -45,7 +44,6 @@ data class ConnectForm(
             pairing.socks.auth?.user.orEmpty(),
             pairing.socks.auth?.pass.orEmpty(),
             pairing.name,
-            pairing.wifi,
         )
     }
 }

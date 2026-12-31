@@ -52,13 +52,9 @@ class ConnectService : VpnService() {
     private val scope = MainScope()
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
     private var links: Links? = null
-    private var joiner: WifiJoiner? = null
-    private var joined: Network? = null
     private var tunnel: ParcelFileDescriptor? = null
     private var engine: EngineRun? = null
     private var work: Job? = null
-    private var rejoining: Job? = null
-    private var target: Target? = null
     private var shown = R.string.connecting
     private var lastStartId = 0
 
@@ -70,7 +66,6 @@ class ConnectService : VpnService() {
                 showNotification(if (state.value is ConnectState.Stopped) R.string.connecting else shown)
                 if (state.value is ConnectState.Stopped) start()
             }
-            ACTION_REJOIN -> rejoin()
             // "Always-on VPN": Android starts it, but only the user knows the password.
             SERVICE_INTERFACE -> if (state.value is ConnectState.Stopped) stopSelf(startId)
             else -> finish(null)
@@ -95,10 +90,8 @@ class ConnectService : VpnService() {
         val target = wanted ?: return finish(null)
         wanted = null
         if (ShareService.state.value !is ShareState.Stopped) return finish(ConnectError.SHARING)
-        mutableState.value = ConnectState.Starting(joining = false)
-        this.target = target
+        mutableState.value = ConnectState.Starting
         links = Links(connectivity).also(Links::open)
-        joiner = WifiJoiner(connectivity)
         work = scope.launch { connect(target) }
     }
 
@@ -118,9 +111,7 @@ class ConnectService : VpnService() {
         } catch (_: IOException) { // four numbers, but not an address
             return@withContext Check(null, ConnectError.NO_ANSWER)
         }
-        // A Wi-Fi joined for this app is the right one, whatever else there is.
-        val link = known.find { it.network == joined }
-            ?: (if (target.host == null) pickHotspot(known) else pickLink(known, literal))
+        val link = (if (target.host == null) pickHotspot(known) else pickLink(known, literal))
             ?: return@withContext Check(null, ConnectError.NO_NETWORK)
         val network = link.network
         // While this app is bound to a network that is gone, Android refuses it every
@@ -162,18 +153,7 @@ class ConnectService : VpnService() {
 
     private suspend fun connect(target: Target) {
         delay(LINKS_DELAY) // Android reports the networks one by one
-        var check = look(target)
-        val wifi = target.wifi
-        if (wifi != null && check.error in ELSEWHERE) {
-            mutableState.value = ConnectState.Starting(joining = true)
-            joined = joiner?.join(wifi) ?: return finish(ConnectError.JOIN_BY_HAND)
-            mutableState.value = ConnectState.Starting(joining = false)
-            for (attempt in 1..3) {
-                delay(LINKS_DELAY)
-                check = look(target)
-                if (check.error == null) break
-            }
-        }
+        val check = look(target)
         val way = check.way
         if (check.error != null || way == null) return finish(check.error ?: ConnectError.NO_ANSWER)
 
@@ -250,10 +230,7 @@ class ConnectService : VpnService() {
                 val (sent, received) = engine.traffic()
                 ConnectState.Connected(phone, sent, received)
             } else {
-                // Often this phone has gone back to a Wi-Fi it knows.
-                val canRejoin = now in ELSEWHERE && target.wifi?.let(WifiJoiner::canJoin) == true &&
-                    links?.all().orEmpty().none { it.network == joined }
-                ConnectState.Blocked(phone, now, canRejoin)
+                ConnectState.Blocked(phone, now)
             }
             if ((before == null) != (now == null)) showNotification(if (now == null) R.string.connected else R.string.blocked)
             delay(TICK)
@@ -263,13 +240,6 @@ class ConnectService : VpnService() {
 
     private fun runEngine(target: Target, way: Way, vpn: ParcelFileDescriptor) =
         EngineRun(engineConfig(way.address, way.port, target.auth, MTU), vpn.fd).also { engine = it }
-
-    /** Shows Android's Wi-Fi dialog again. The checks in [watch] notice when it has worked. */
-    private fun rejoin() {
-        val wifi = target?.wifi
-        if (state.value !is ConnectState.Blocked || wifi == null || rejoining?.isActive == true) return
-        rejoining = scope.launch { joined = joiner?.join(wifi) }
-    }
 
     /** Ends the connection, for the user (no error) or because something went wrong. */
     private fun finish(error: ConnectError?) {
@@ -281,16 +251,11 @@ class ConnectService : VpnService() {
     }
 
     private fun release() {
+        if (state.value is ConnectState.Stopped) return
         work?.cancel()
         work = null
-        rejoining?.cancel()
-        rejoining = null
-        joiner?.close()
-        joiner = null
-        joined = null
         links?.close()
         links = null
-        target = null
         val engine = engine
         val tunnel = tunnel
         this.engine = null
@@ -343,15 +308,10 @@ class ConnectService : VpnService() {
     companion object {
         private const val ACTION_START = "start"
         private const val ACTION_STOP = "stop"
-        private const val ACTION_REJOIN = "rejoin"
         private const val CHANNEL = "connection"
         private const val NOTIFICATION_ID = 2
 
         private val SILENCE = setOf(ConnectError.NO_ANSWER, ConnectError.NOT_FOUND)
-
-        /** What happens when this phone is not on the other phone's Wi-Fi. */
-        private val ELSEWHERE =
-            setOf(ConnectError.NO_NETWORK, ConnectError.NETWORK_LOST, ConnectError.NO_ANSWER, ConnectError.NOT_A_PHONE)
 
         /** From a range for tests between networks (RFC 2544), which no Wi-Fi uses. */
         private const val ADDRESS = "198.18.0.1"
@@ -381,12 +341,8 @@ class ConnectService : VpnService() {
             )
         }
 
-        fun stop(context: Context) = send(context, ACTION_STOP)
-
-        fun rejoin(context: Context) = send(context, ACTION_REJOIN)
-
-        private fun send(context: Context, action: String) {
-            context.startService(Intent(context, ConnectService::class.java).setAction(action))
+        fun stop(context: Context) {
+            context.startService(Intent(context, ConnectService::class.java).setAction(ACTION_STOP))
         }
 
         /** Takes back what was wrong with the other phone, once the user turns to another one. */

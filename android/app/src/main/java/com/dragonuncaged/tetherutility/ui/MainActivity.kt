@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
         var pasteFailed by rememberSaveable { mutableStateOf(false) }
         val isNear by remember { getSystemService(ConnectivityManager::class.java).isNearOthers() }
             .collectAsStateWithLifecycle(true)
-        val needsWifi = !isNear && form.wifi == null
+        val needsWifi = !isNear
         LaunchedEffect(needsWifi) { if (needsWifi) ConnectService.forgetPhone() }
         val action = when {
             state !is ConnectState.Stopped -> Action(R.string.disconnect, ends = true) { ConnectService.stop(this) }
@@ -188,10 +188,8 @@ class MainActivity : ComponentActivity() {
                     ConnectService.forgetPhone()
                 }
             },
-            copy = ::copy,
             openWifiSettings = { open(Settings.ACTION_WIFI_SETTINGS) },
             openVpnSettings = { open(Settings.ACTION_VPN_SETTINGS) },
-            rejoin = { ConnectService.rejoin(this) },
             showLicences = { onPlace(Place.LICENCES) },
         )
         val back = {

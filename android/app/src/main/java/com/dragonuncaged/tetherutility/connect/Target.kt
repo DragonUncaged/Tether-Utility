@@ -12,7 +12,6 @@ data class Target(
     val port: Int = PORTS.first,
     val auth: PairingPayload.Auth? = null,
     val name: String? = null,
-    val wifi: PairingPayload.Wifi? = null,
 ) {
     companion object {
         /** The ones a sharing phone tries. It takes the first that is free. */

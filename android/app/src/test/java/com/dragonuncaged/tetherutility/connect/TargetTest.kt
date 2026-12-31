@@ -19,7 +19,7 @@ class TargetTest {
 
     @Test
     fun `survives while Android asks a question`() {
-        val full = Target("h", 1, PairingPayload.Auth("u", "p"), "n", PairingPayload.Wifi("s", "w"))
+        val full = Target("h", 1, PairingPayload.Auth("u", "p"), "n")
         for (target in listOf(Target(), full)) assertEquals(target, Json.decodeFromString<Target>(Json.encodeToString(target)))
     }
 }

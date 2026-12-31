@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.pairing.readQr
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 
 /** The camera picture. Calls [onFound] once, for the first code of a sharing phone. */
@@ -42,6 +43,7 @@ fun Scanner(onFound: (PairingPayload) -> Unit, modifier: Modifier = Modifier) {
     val owner = LocalLifecycleOwner.current
     val found by rememberUpdatedState(onFound)
     var isOtherCode by remember { mutableStateOf(false) }
+    var hasNoCamera by remember { mutableStateOf(false) }
     val camera = remember { LifecycleCameraController(context) }
 
     DisposableEffect(owner) {
@@ -70,11 +72,18 @@ fun Scanner(onFound: (PairingPayload) -> Unit, modifier: Modifier = Modifier) {
             image.use { it.qrText() }?.let { text -> main.execute { show(text) } }
         }
         camera.initializationFuture.addListener({
-            // A few devices only have a front camera.
-            if (!camera.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) &&
-                camera.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
-            ) {
-                camera.cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
+            hasNoCamera = try {
+                if (camera.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+                    camera.initializationFuture.get()
+                } else {
+                    // A few devices only have a front camera.
+                    camera.cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
+                }
+                false
+            } catch (_: ExecutionException) {
+                true
+            } catch (_: IllegalStateException) {
+                true
             }
         }, main)
         camera.bindToLifecycle(owner)
@@ -88,10 +97,12 @@ fun Scanner(onFound: (PairingPayload) -> Unit, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
         AndroidView({ PreviewView(it).apply { controller = camera } }, Modifier.fillMaxSize())
         Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            Text(
-                stringResource(if (isOtherCode) R.string.scan_other_code else R.string.scan_help),
-                Modifier.padding(16.dp),
-            )
+            val help = when {
+                hasNoCamera -> R.string.camera_refused
+                isOtherCode -> R.string.scan_other_code
+                else -> R.string.scan_help
+            }
+            Text(stringResource(help), Modifier.padding(16.dp))
         }
     }
 }

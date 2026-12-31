@@ -48,12 +48,20 @@ class ConnectFormTest {
 
     @Test
     fun `a scanned code says everything`() {
-        val wifi = PairingPayload.Wifi("AndroidShare_1", "password")
         for (auth in listOf(PairingPayload.Auth("u", "p"), null)) {
-            for ((name, network) in listOf("Pixel" to wifi, null to null)) {
-                val code = PairingPayload.create(name, network, PairingPayload.Socks("192.168.49.1", 1081, auth))
-                assertEquals(Target("192.168.49.1", 1081, auth, name, network), ConnectForm.of(code).target())
+            for (name in listOf("Pixel", null)) {
+                val code = PairingPayload.create(name, null, PairingPayload.Socks("192.168.49.1", 1081, auth))
+                assertEquals(Target("192.168.49.1", 1081, auth, name), ConnectForm.of(code).target())
             }
+        }
+    }
+
+    @Test
+    fun `a code with a Wi-Fi in it still leads to the phone`() {
+        for (security in listOf("WPA", "WEP", "nopass")) {
+            val text = """{"v":1,"t":"tether-utility","name":"Pixel",
+                "wifi":{"s":"AndroidShare_1","p":"password","sec":"$security"},"socks":{"h":"192.168.49.1","p":1081}}"""
+            assertEquals(security, Target("192.168.49.1", 1081, name = "Pixel"), ConnectForm.of(PairingPayload.parse(text)).target())
         }
     }
 }

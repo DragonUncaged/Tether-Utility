@@ -6,7 +6,6 @@ enum class ConnectError {
     VPN_FAILED,
     VPN_REVOKED,
     NO_NETWORK,
-    JOIN_BY_HAND,
     NOT_FOUND,
     NO_ANSWER,
     NOT_A_PHONE,
@@ -26,11 +25,11 @@ enum class ConnectError {
 sealed interface ConnectState {
     data class Stopped(val error: ConnectError? = null) : ConnectState
 
-    data class Starting(val joining: Boolean) : ConnectState
+    data object Starting : ConnectState
 
     /** All of this phone's traffic goes through the other phone. [phone] is its name or address, if known. */
     data class Connected(val phone: String?, val sent: Long = 0, val received: Long = 0) : ConnectState
 
     /** The VPN is still up, but the other phone is not there, so nothing gets out. */
-    data class Blocked(val phone: String?, val reason: ConnectError, val canRejoin: Boolean) : ConnectState
+    data class Blocked(val phone: String?, val reason: ConnectError) : ConnectState
 }

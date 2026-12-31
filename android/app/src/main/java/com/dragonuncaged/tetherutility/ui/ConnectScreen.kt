@@ -34,16 +34,13 @@ import com.dragonuncaged.tetherutility.connect.ConnectError
 import com.dragonuncaged.tetherutility.connect.ConnectForm
 import com.dragonuncaged.tetherutility.connect.ConnectForm.Field
 import com.dragonuncaged.tetherutility.connect.ConnectState
-import com.dragonuncaged.tetherutility.pairing.PairingPayload
 
 /** What the user can do on the connect screen, apart from the button at the bottom. */
 class ConnectActions(
     val scan: () -> Unit,
     val paste: () -> Unit,
-    val copy: (String) -> Unit,
     val openWifiSettings: () -> Unit,
     val openVpnSettings: () -> Unit,
-    val rejoin: () -> Unit,
     val showLicences: () -> Unit,
 )
 
@@ -64,10 +61,9 @@ fun ConnectContent(
         is ConnectState.Starting -> {
             Headline(R.string.connecting)
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (state.joining) Text(stringResource(R.string.joining_wifi))
         }
         is ConnectState.Connected -> Connected(state)
-        is ConnectState.Blocked -> Blocked(state, actions)
+        is ConnectState.Blocked -> Blocked(state)
     }
 }
 
@@ -81,24 +77,20 @@ private fun Stopped(
     pasteFailed: Boolean,
     actions: ConnectActions,
 ) {
-    if (state.error == ConnectError.JOIN_BY_HAND && form.wifi != null) {
-        JoinByHand(form.wifi, actions)
-    } else {
-        state.error?.let { error ->
-            Problem(stringResource(message(error))) {
-                when (error) {
-                    ConnectError.NOT_FOUND -> Row {
-                        TextButton(actions.scan) { Text(stringResource(R.string.scan)) }
-                        TextButton(actions.openWifiSettings) { Text(stringResource(R.string.open_wifi_list)) }
-                    }
-                    ConnectError.NO_NETWORK, ConnectError.NO_ANSWER ->
-                        TextButton(actions.openWifiSettings) { Text(stringResource(R.string.open_wifi_list)) }
-                    ConnectError.VPN_PERMISSION, ConnectError.VPN_FAILED ->
-                        TextButton(actions.openVpnSettings) { Text(stringResource(R.string.open_vpn_settings)) }
-                    ConnectError.LOGIN_NOT_WANTED ->
-                        TextButton({ onForm(form.copy(user = "", pass = "")) }) { Text(stringResource(R.string.remove_login)) }
-                    else -> {}
+    state.error?.let { error ->
+        Problem(stringResource(message(error))) {
+            when (error) {
+                ConnectError.NOT_FOUND -> Row {
+                    TextButton(actions.scan) { Text(stringResource(R.string.scan)) }
+                    TextButton(actions.openWifiSettings) { Text(stringResource(R.string.open_wifi_list)) }
                 }
+                ConnectError.NO_NETWORK, ConnectError.NO_ANSWER ->
+                    TextButton(actions.openWifiSettings) { Text(stringResource(R.string.open_wifi_list)) }
+                ConnectError.VPN_PERMISSION, ConnectError.VPN_FAILED ->
+                    TextButton(actions.openVpnSettings) { Text(stringResource(R.string.open_vpn_settings)) }
+                ConnectError.LOGIN_NOT_WANTED ->
+                    TextButton({ onForm(form.copy(user = "", pass = "")) }) { Text(stringResource(R.string.remove_login)) }
+                else -> {}
             }
         }
     }
@@ -112,7 +104,6 @@ private fun Stopped(
     }
     val (title, detail) = when {
         needsWifi -> R.string.join_title to R.string.join_detail
-        form.wifi != null -> R.string.ready_title to R.string.will_join
         form.host.isNotBlank() -> R.string.ready_title to R.string.ready_address
         else -> R.string.ready_title to R.string.ready_detail
     }
@@ -121,7 +112,6 @@ private fun Stopped(
         Headline(title)
         Text(stringResource(detail))
     }
-    if (form.wifi != null) Detail(R.string.wifi_name, form.wifi.ssid)
     var opened by rememberSaveable { mutableStateOf(form.host.isNotBlank()) }
     val open = opened || Field.HOST in problems || Field.PORT in problems
     Expandable(R.string.connection_details, open, { opened = !open }) {
@@ -174,20 +164,6 @@ private fun Input(
 )
 
 @Composable
-private fun JoinByHand(wifi: PairingPayload.Wifi, actions: ConnectActions) {
-    Problem(stringResource(R.string.error_join_by_hand)) {
-        Detail(R.string.wifi_name, wifi.ssid)
-        Detail(R.string.wifi_password, wifi.password.ifEmpty { stringResource(R.string.wifi_open) })
-        Row {
-            if (wifi.password.isNotEmpty()) {
-                TextButton({ actions.copy(wifi.password) }) { Text(stringResource(R.string.copy_wifi_password)) }
-            }
-            TextButton(actions.openWifiSettings) { Text(stringResource(R.string.open_wifi_list)) }
-        }
-    }
-}
-
-@Composable
 private fun Connected(state: ConnectState.Connected) {
     val context = LocalContext.current
     Headline(R.string.connected)
@@ -202,12 +178,10 @@ private fun Connected(state: ConnectState.Connected) {
 }
 
 @Composable
-private fun Blocked(state: ConnectState.Blocked, actions: ConnectActions) {
+private fun Blocked(state: ConnectState.Blocked) {
     Headline(R.string.blocked)
     val reason = if (state.reason == ConnectError.NOT_FOUND) R.string.blocked_not_found else message(state.reason)
-    Problem(stringResource(reason)) {
-        if (state.canRejoin) TextButton(actions.rejoin) { Text(stringResource(R.string.rejoin)) }
-    }
+    Problem(stringResource(reason))
     state.phone?.let { Detail(R.string.other_phone, it) }
     val needsNewCode =
         state.reason in setOf(ConnectError.WRONG_PASSWORD, ConnectError.LOGIN_WANTED, ConnectError.LOGIN_NOT_WANTED)
@@ -220,7 +194,6 @@ private fun message(error: ConnectError): Int = when (error) {
     ConnectError.VPN_FAILED -> R.string.error_vpn_failed
     ConnectError.VPN_REVOKED -> R.string.error_vpn_revoked
     ConnectError.NO_NETWORK -> R.string.error_not_on_wifi
-    ConnectError.JOIN_BY_HAND -> R.string.error_join_by_hand
     ConnectError.NOT_FOUND -> R.string.error_not_found
     ConnectError.NO_ANSWER -> R.string.error_no_answer
     ConnectError.NOT_A_PHONE -> R.string.error_not_a_phone
@@ -233,11 +206,8 @@ private fun message(error: ConnectError): Int = when (error) {
 }
 
 val ConnectFormSaver = listSaver<ConnectForm, String?>(
-    save = { listOf(it.host, it.port, it.user, it.pass, it.name, it.wifi?.ssid, it.wifi?.password, it.wifi?.security) },
+    save = { listOf(it.host, it.port, it.user, it.pass, it.name) },
     restore = { saved ->
-        ConnectForm(
-            saved[0].orEmpty(), saved[1].orEmpty(), saved[2].orEmpty(), saved[3].orEmpty(), saved[4],
-            saved[5]?.let { PairingPayload.Wifi(it, saved[6].orEmpty(), saved[7].orEmpty()) },
-        )
+        ConnectForm(saved[0].orEmpty(), saved[1].orEmpty(), saved[2].orEmpty(), saved[3].orEmpty(), saved[4])
     },
 )
