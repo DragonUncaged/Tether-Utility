@@ -8,7 +8,6 @@ data class ShareLimits(val devices: Int? = null)
 enum class ShareError {
     CONNECTED,
     NETWORK_LOST,
-    NETWORK_CHANGED,
     LOGIN,
     PROXY,
 }
@@ -21,7 +20,6 @@ sealed interface ShareState {
 
     data class Sharing(
         val pairing: PairingPayload,
-        val link: Link,
         /** How many devices use the phone. */
         val devices: Int = 0,
         val limits: ShareLimits = ShareLimits(),

@@ -25,8 +25,9 @@ it is not. So it can take a minute until it says that the phone has stopped answ
 ## Giving the details yourself
 
 `connect` finds the phone and asks for a username and password only if the phone wants
-them. On a shared Wi-Fi instead of the phone's hotspot, it asks you to compare the address
-with the one in the app under **Connection details**. You can also give them:
+them. If the phone is not where it is on its own hotspot, it looks through the network and asks
+you to compare the address with the one in the app under **Connection details**. You can also
+give them:
 
 ```sh
 ./tether.sh connect --host 192.168.43.1              # do not look for the phone

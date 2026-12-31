@@ -79,7 +79,6 @@ import androidx.compose.ui.unit.sp
 import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.pairing.qrModules
-import com.dragonuncaged.tetherutility.share.Link
 import com.dragonuncaged.tetherutility.share.LimitsForm
 import com.dragonuncaged.tetherutility.share.LoginSetting
 import com.dragonuncaged.tetherutility.share.ShareError
@@ -104,7 +103,7 @@ fun AppTheme(content: @Composable () -> Unit) {
 @Composable
 fun ShareScreen(
     state: ShareState,
-    link: Link?,
+    hotspot: Boolean?,
     login: LoginSetting,
     limits: LimitsForm,
     device: OtherDevice,
@@ -118,7 +117,7 @@ fun ShareScreen(
     onCopy: (String) -> Unit,
     onOtherPhone: () -> Unit,
 ) {
-    val screen = screenFor(state, link)
+    val screen = screenFor(state, hotspot)
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) },
         bottomBar = { if (screen != Screen.Looking) MainAction(screen, login.isUsable && limits.limits() != null, onHotspotSettings, onStart, onStop) },
@@ -145,7 +144,6 @@ fun ShareScreen(
                 }
                 if (state is ShareState.Stopped && screen != Screen.Looking) OtherPhone(onOtherPhone)
                 if (state is ShareState.Sharing) {
-                    if (strangersCanUse(state)) SmallText(stringResource(R.string.strangers_note))
                     // While the instructions are there, they show the login.
                     ConnectionDetails(state.pairing, showLogin = screen is Screen.Connected, onCopy)
                 }
@@ -188,7 +186,7 @@ private fun Headline(screen: Screen) {
     val text = when (screen) {
         Screen.Looking, Screen.Starting -> R.string.starting
         is Screen.TurnOnHotspot -> R.string.turn_on_hotspot
-        is Screen.Ready -> if (screen.link == Link.WIFI) R.string.ready_wifi else R.string.ready_hotspot
+        is Screen.Ready -> R.string.ready_hotspot
         is Screen.Instructions -> R.string.sharing_on
         is Screen.Connected -> R.string.connected
     }
@@ -290,7 +288,6 @@ private fun LoginField(label: Int, value: String, type: KeyboardType, onChange: 
 private fun ErrorCard(error: ShareError) {
     val message = when (error) {
         ShareError.NETWORK_LOST -> R.string.error_network_lost
-        ShareError.NETWORK_CHANGED -> R.string.error_network_changed
         ShareError.LOGIN -> R.string.login_invalid
         ShareError.PROXY -> R.string.error_proxy
         ShareError.CONNECTED -> R.string.error_connected
@@ -305,11 +302,9 @@ private fun ErrorCard(error: ShareError) {
 private fun Instructions(screen: Screen.Instructions, device: OtherDevice, onDevice: (OtherDevice) -> Unit) {
     Section(stringResource(R.string.on_other_device)) {
         DeviceChoice(device, onDevice)
-        Text(stringResource(if (screen.link == Link.WIFI) R.string.join_wifi else R.string.join_hotspot))
+        Text(stringResource(R.string.join_hotspot))
         if (device == OtherDevice.ANDROID) {
             Text(stringResource(R.string.open_app_there, stringResource(R.string.app_name), stringResource(R.string.use_other_phone)))
-            // Only on a hotspot is this phone where the other one looks for it.
-            if (screen.link == Link.WIFI) Text(stringResource(R.string.scan_there))
         } else {
             Text(stringResource(R.string.run_command, stringResource(R.string.app_name)))
             Command(if (device == OtherDevice.WINDOWS) COMMAND_WINDOWS else COMMAND_MAC_LINUX)

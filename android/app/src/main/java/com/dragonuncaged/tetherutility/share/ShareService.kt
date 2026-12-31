@@ -84,7 +84,7 @@ class ShareService : LifecycleService() {
         super.onDestroy()
     }
 
-    /** Opens the proxy on the phone's hotspot or Wi-Fi, and watches both until the end. */
+    /** Opens the proxy on the phone's hotspot, and watches both until the end. */
     private suspend fun share() {
         val point = withContext(Dispatchers.IO) { findSharePoint(currentInterfaces(connectivity)) }
             ?: return finish(ShareError.NETWORK_LOST)
@@ -123,7 +123,7 @@ class ShareService : LifecycleService() {
 
         val pairing = PairingPayload.create(
             name = Build.MODEL.take(64),
-            wifi = null, // an app cannot read the name and password of either network
+            wifi = null, // an app cannot read the hotspot's name and password
             socks = PairingPayload.Socks(
                 point.subnet.address.hostAddress.orEmpty(),
                 proxy.port,
@@ -136,10 +136,10 @@ class ShareService : LifecycleService() {
         // occasion to look at the networks, in case Android did not report a change.
         val networks = watchInterfaces(this, hints = proxyChanges.drop(1).map {})
         val error = combine(networks, proxyChanges) { now, _ ->
-            endOf(point, now, open = credentials == null)?.let { return@combine it }
+            if (!isStillThere(point, now)) return@combine ShareError.NETWORK_LOST
             if (!proxy.isRunning) return@combine ShareError.PROXY
             val devices = proxy.stats().devices
-            mutableState.value = ShareState.Sharing(pairing, linkOf(point, now), devices, limits)
+            mutableState.value = ShareState.Sharing(pairing, devices, limits)
             if (devices != shownDevices) {
                 shownDevices = devices
                 showNotification(

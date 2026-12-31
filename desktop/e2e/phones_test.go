@@ -186,21 +186,34 @@ func TestAndroidPhones(t *testing.T) {
 		sharer.open()
 		sharer.waitText(10*time.Second, want...)
 	}
-	const lost = "The hotspot or Wi-Fi went off, so sharing has stopped"
+	const lost = "Your phone's hotspot went off, so sharing has stopped"
 
 	step("losing the hotspot ends sharing", func(t *testing.T) {
 		unseen(t, "cmd wifi stop-softap", lost)
 		sharer.screenshot("share-hotspot-lost")
 	})
 
-	step("so does another Wi-Fi without a password", func(t *testing.T) {
+	step("a Wi-Fi is nothing to share over", func(t *testing.T) {
 		sharer.shell("svc wifi enable")
-		sharer.waitText(60*time.Second, "Your phone is on Wi-Fi")
+		eventually(t, "the Wi-Fi", 60*time.Second, func() bool {
+			return strings.Contains(sharer.shell("dumpsys connectivity | grep -E 'NetworkAgentInfo.*WIFI.*CONNECTED'"), "WIFI")
+		})
+		time.Sleep(4 * time.Second) // longer than the app looks after a change
+		sharer.open()
+		sharer.waitText(10*time.Second, "Turn on your phone's hotspot")
+		if shown := sharer.texts(); slices.Contains(shown, "Start sharing") {
+			t.Errorf("it offers to share over the Wi-Fi: %q", shown)
+		}
+		sharer.screenshot("share-on-wifi")
+	})
+
+	step("a Wi-Fi that takes the hotspot's place ends sharing without a password", func(t *testing.T) {
+		sharer.shell("svc wifi disable; cmd wifi start-softap " + wifi + " wpa2 " + wifiPass)
+		sharer.waitText(20*time.Second, "Your phone's hotspot is on")
 		sharer.tap("Advanced")
 		sharer.tap("Require a password") // off again
 		share(t)
-		// The same Wi-Fi with the same address, but for Android it is a new one.
-		unseen(t, "svc wifi disable; svc wifi enable", lost, "The phone is now on another network")
+		unseen(t, "cmd wifi stop-softap; svc wifi enable", lost)
 	})
 }
 

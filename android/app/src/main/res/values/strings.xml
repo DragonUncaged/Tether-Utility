@@ -7,7 +7,6 @@
     <string name="turn_on_hotspot_detail">Come back here when it is on.</string>
     <string name="open_hotspot_settings">Open hotspot settings</string>
     <string name="ready_hotspot">Your phone\'s hotspot is on</string>
-    <string name="ready_wifi">Your phone is on Wi-Fi</string>
     <string name="start">Start sharing</string>
     <string name="stop">Stop sharing</string>
     <string name="starting">Starting…</string>
@@ -29,17 +28,14 @@
     <string name="sharing_on">Sharing is on</string>
     <string name="on_other_device">Now on the other device</string>
     <string name="join_hotspot">Join this phone\'s hotspot.</string>
-    <string name="join_wifi">Join the same Wi-Fi as this phone.</string>
     <string name="run_command">Then open a terminal in the “desktop” folder of %1$s and run:</string>
     <string name="mac_linux">Mac or Linux</string>
     <string name="windows">Windows</string>
     <string name="android_phone">Android phone</string>
     <string name="open_app_there">Then open %1$s there and tap “%2$s”.</string>
-    <string name="scan_there">There, open “Connection details”, tap “Scan QR code”, and scan the code under “Connection details” on this phone.</string>
     <string name="login_when_asked">When it asks for a login, type:</string>
     <string name="connected">Connected</string>
     <string name="devices">Devices</string>
-    <string name="strangers_note">Anyone on this Wi-Fi can use the phone\'s internet through the app. To prevent that, stop sharing and turn on “Require a password” under Advanced.</string>
     <string name="connection_details">Connection details</string>
     <string name="address">Address</string>
     <string name="port">Port</string>
@@ -52,8 +48,7 @@
     <string name="copied">Pairing text copied</string>
 
     <string name="error_connected">This phone is using another phone\'s internet. Disconnect first, then share.</string>
-    <string name="error_network_lost">The hotspot or Wi-Fi went off, so sharing has stopped.</string>
-    <string name="error_network_changed">The phone is now on another network, so sharing without a password has stopped. Start it again if you want to share here too.</string>
+    <string name="error_network_lost">Your phone\'s hotspot went off, so sharing has stopped.</string>
     <string name="error_proxy">The app could not open a port to share through. Try again.</string>
 
     <string name="use_other_phone">Use another phone\'s internet</string>
@@ -96,7 +91,7 @@
     <string name="error_vpn_failed">Android could not start the VPN. Turn off other VPN apps and try again.</string>
     <string name="error_vpn_revoked">Another VPN app took over, or the VPN was turned off in Android\'s settings. This phone uses its own internet again.</string>
     <string name="error_not_on_wifi">This phone is not on the other phone\'s Wi-Fi. Join it, then tap “Connect”.</string>
-    <string name="error_not_found">No sharing phone found. Is sharing on there, and is this phone on its hotspot? If both phones are on somebody else\'s Wi-Fi, scan the code on the other phone instead.</string>
+    <string name="error_not_found">No sharing phone found. Is sharing on there, and is this phone on its hotspot? If that does not help, scan the code on the other phone.</string>
     <string name="error_no_answer">The other phone does not answer. Check that it is sharing, that this phone is on its Wi-Fi, and the address and port.</string>
     <string name="error_not_a_phone">Something answers at this address, but it is not a phone that shares with this app. Check the address and port.</string>
     <string name="error_wrong_password">The other phone refused the username or password. Enter them as it shows them, or scan its code.</string>

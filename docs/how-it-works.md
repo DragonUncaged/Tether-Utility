@@ -38,8 +38,8 @@ only exists inside that phone. An engine in the app,
 apps send into connections to the sharing phone's proxy.
 
 - The app looks for the sharing phone at the gateway of the Wi-Fi, which is where it is on
-  its own hotspot. If both phones are on somebody else's Wi-Fi it is not there. Then open
-  **Connection details** and scan the code on the sharing phone, or type its address.
+  its own hotspot. If it is not found there, open **Connection details** and scan the code on
+  the sharing phone, or type its address.
 - All apps go through it: TCP, UDP and name lookups, which ask 8.8.8.8 and 1.1.1.1
   through the sharing phone. Only the app itself is left out, because its connection to
   the sharing phone cannot go through itself.
@@ -101,8 +101,8 @@ iPhone yet. This is what it is made to do.
 You join the phone's hotspot in the Settings app, because no app can read its name and
 password. On a hotspot the phone is the router of the Wi-Fi, and iOS tells the app the
 router's address. So **Connect** finds the phone with nothing to scan or type, on the ports
-1080 to 1089 like the desktop command. If the phone shares over a Wi-Fi it has joined, it is
-not the router. Then scan the QR code, which is under **Connection details** on both phones.
+1080 to 1089 like the desktop command. If that does not work, scan the QR code, which is under
+**Connection details** on both phones.
 A code that has a Wi-Fi name and password, as another program may write it, makes the
 iPhone join by itself. So does the code in Android's own hotspot settings. The iPhone
 leaves a Wi-Fi that it joined this way when you disconnect.
@@ -155,15 +155,17 @@ used, 172.20.10.1.
 
 ## Good to know
 
-- The app shares over the phone's own hotspot, or over the Wi-Fi the phone is on when the
-  hotspot is off. It does not turn the hotspot on or off itself.
-- Many phones cannot be on Wi-Fi and run a hotspot at the same time.
+- The app shares over the phone's own hotspot only, never over a Wi-Fi the phone has joined.
+  It does not turn the hotspot on or off itself.
+- Many phones cannot be on Wi-Fi and run a hotspot at the same time. Others can: they share
+  the internet of that Wi-Fi, if they are online through it. Devices on that Wi-Fi cannot
+  use the app.
 - Android does not tell an app who has joined the hotspot, nor its name and password. The
   app says **Connected** once a computer or another phone uses it, and goes back to the
   instructions about 90 seconds after the last one disconnects, or after several
   minutes if it just goes out of range or to sleep.
 - While nothing happens the app does nothing, to save the battery. It wakes up for the
-  devices that use it, and when Android reports a change of the hotspot or the Wi-Fi. A
+  devices that use it, and when Android reports a change of its networks. A
   computer or phone that is connected looks once a minute whether the sharing phone is
   still there, and every 5 seconds while it is not.
 - The app never shares over a USB cable or Bluetooth.
@@ -174,27 +176,23 @@ used, 172.20.10.1.
 - `connect` first looks for the phone at this computer's gateway, which is where it is on
   a hotspot. If it is not there, `connect` looks through the network and asks you before
   it uses what it finds.
-- Without a password, sharing stops when the phone changes to another network. Start it
-  again if you want to share there too.
+- Sharing stops when the hotspot goes off. Start it again when the hotspot is back on.
 - The first `connect` downloads sing-box, about 26 MB. If the computer has no other
   connection, that goes through the phone.
 
 ## Security
 
-- **By default the app asks for no login.** Whoever is on the same network can use the
-  phone's internet through it:
-  - On a hotspot that is everybody who has the hotspot's password, as with any hotspot.
-    Give it a password: the app cannot see whether Android's own hotspot has one.
-  - On a Wi-Fi the phone has joined, it is everybody on that Wi-Fi, strangers in a café
-    included. The app says so while it shares.
+- **By default the app asks for no login.** Everybody who has the hotspot's password can use
+  the phone's internet through it, as with any hotspot. Give it a password: the app cannot
+  see whether Android's own hotspot has one.
 - **Require a password**, under **Advanced** on the start screen, makes the app ask for a
   username and password. It fills in random ones, and you can type your own. They stay in
   the app's private storage, not encrypted and not in backups, until you change them.
-- SOCKS5 itself is not encrypted. On an open Wi-Fi others may be able to read that
+- SOCKS5 itself is not encrypted. On a hotspot without a password others may be able to read that
   password and any traffic that is not encrypted by itself, as HTTPS is.
 - Any device can answer like the phone. `connect` trusts the gateway without asking,
   because your traffic goes through it anyway, and asks about every other device.
-- The proxy listens only on the network you share over, never on mobile data. It
+- The proxy listens only on the hotspot, never on mobile data or a Wi-Fi the phone has joined. It
   reaches the public internet only. The phone itself, your home network, a company VPN
   and other private addresses are refused.
 - A connecting phone sends the password only over Wi-Fi, a cable or Bluetooth, never over

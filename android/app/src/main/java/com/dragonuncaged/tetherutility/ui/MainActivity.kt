@@ -41,12 +41,11 @@ import com.dragonuncaged.tetherutility.connect.Target
 import com.dragonuncaged.tetherutility.connect.isNearOthers
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.share.LimitsForm
-import com.dragonuncaged.tetherutility.share.Link
 import com.dragonuncaged.tetherutility.share.LoginSetting
 import com.dragonuncaged.tetherutility.share.ShareLimits
 import com.dragonuncaged.tetherutility.share.ShareService
 import com.dragonuncaged.tetherutility.share.ShareState
-import com.dragonuncaged.tetherutility.share.watchLink
+import com.dragonuncaged.tetherutility.share.watchHotspot
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -54,7 +53,7 @@ class MainActivity : ComponentActivity() {
     /** What to go on with once the user has answered Android's questions. */
     private var pendingTarget: Target? = null
     private var login by mutableStateOf(LoginSetting())
-    private var link by mutableStateOf<Link?>(null)
+    private var hotspot by mutableStateOf<Boolean?>(null)
     private var version = ""
 
     private var showScanner: () -> Unit = {}
@@ -81,7 +80,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 ConnectService.look()
-                watchLink(this@MainActivity).collect { link = it }
+                watchHotspot(this@MainActivity).collect { hotspot = it }
             }
         }
         val app = packageManager.getPackageInfo(packageName, 0)
@@ -135,7 +134,7 @@ class MainActivity : ComponentActivity() {
             mutableStateOf(OtherDevice.entries.find { it.name == last } ?: OtherDevice.MAC_LINUX)
         }
         ShareScreen(
-            state, link, login, LimitsForm(devices), device, version,
+            state, hotspot, login, LimitsForm(devices), device, version,
             // The service reads the file, so show only what is in there.
             onLogin = { if (ShareService.loginStore(this).save(it)) login = it },
             onLimits = { devices = it.devices },

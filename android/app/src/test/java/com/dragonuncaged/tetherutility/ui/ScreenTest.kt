@@ -1,70 +1,57 @@
 package com.dragonuncaged.tetherutility.ui
 
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
-import com.dragonuncaged.tetherutility.share.Link
 import com.dragonuncaged.tetherutility.share.ShareError
 import com.dragonuncaged.tetherutility.share.ShareLimits
 import com.dragonuncaged.tetherutility.share.ShareState
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenTest {
     private val login = PairingPayload.Auth("user", "pass")
 
-    private fun sharing(link: Link, auth: PairingPayload.Auth? = null, devices: Int = 0) = ShareState.Sharing(
-        PairingPayload.create("Phone", null, PairingPayload.Socks("192.168.43.1", 1080, auth)), link, devices,
+    private fun sharing(auth: PairingPayload.Auth? = null, devices: Int = 0) = ShareState.Sharing(
+        PairingPayload.create("Phone", null, PairingPayload.Socks("192.168.43.1", 1080, auth)), devices,
     )
 
     @Test
-    fun `the start screen asks for the hotspot only when there is nothing to share over`() {
+    fun `the start screen asks for the hotspot until it is on`() {
         val stopped = ShareState.Stopped()
         assertEquals(Screen.Looking, screenFor(stopped, null))
-        assertEquals(Screen.TurnOnHotspot(), screenFor(stopped, Link.NONE))
-        assertEquals(Screen.Ready(Link.HOTSPOT), screenFor(stopped, Link.HOTSPOT))
-        assertEquals(Screen.Ready(Link.WIFI), screenFor(stopped, Link.WIFI))
+        assertEquals(Screen.TurnOnHotspot(), screenFor(stopped, false))
+        assertEquals(Screen.Ready(), screenFor(stopped, true))
     }
 
     @Test
     fun `the start screen says why sharing has stopped`() {
         for (error in ShareError.entries) {
-            assertEquals(Screen.TurnOnHotspot(error), screenFor(ShareState.Stopped(error), Link.NONE))
-            assertEquals(Screen.Ready(Link.WIFI, error), screenFor(ShareState.Stopped(error), Link.WIFI))
+            assertEquals(Screen.TurnOnHotspot(error), screenFor(ShareState.Stopped(error), false))
+            assertEquals(Screen.Ready(error), screenFor(ShareState.Stopped(error), true))
         }
     }
 
     @Test
-    fun `the instructions name the network that is shared over, whatever else is on`() {
-        for (now in listOf(null) + Link.entries) {
+    fun `the instructions stay while sharing, whatever the hotspot seems to do`() {
+        for (now in listOf(null, false, true)) {
             assertEquals(Screen.Starting, screenFor(ShareState.Starting, now))
-            assertEquals(Screen.Instructions(Link.HOTSPOT, null), screenFor(sharing(Link.HOTSPOT), now))
-            assertEquals(Screen.Instructions(Link.WIFI, null), screenFor(sharing(Link.WIFI), now))
+            assertEquals(Screen.Instructions(null), screenFor(sharing(), now))
         }
     }
 
     @Test
     fun `the login is in the instructions only when one is needed`() {
-        assertEquals(Screen.Instructions(Link.HOTSPOT, login), screenFor(sharing(Link.HOTSPOT, login), Link.HOTSPOT))
-        assertEquals(Screen.Instructions(Link.WIFI, login), screenFor(sharing(Link.WIFI, login), Link.WIFI))
+        assertEquals(Screen.Instructions(login), screenFor(sharing(login), true))
     }
 
     @Test
     fun `a device that uses the phone replaces the instructions until it is gone`() {
-        val used = sharing(Link.HOTSPOT, login, devices = 2)
-        assertEquals(Screen.Connected(2), screenFor(used, Link.HOTSPOT))
+        val used = sharing(login, devices = 2)
+        assertEquals(Screen.Connected(2), screenFor(used, true))
         val limits = ShareLimits(devices = 3)
-        assertEquals(Screen.Connected(2, limits), screenFor(used.copy(limits = limits), Link.HOTSPOT))
-        assertEquals(Screen.Instructions(Link.HOTSPOT, login), screenFor(used.copy(devices = 0), Link.HOTSPOT))
-    }
-
-    @Test
-    fun `warns of strangers only on a Wi-Fi without a password`() {
-        assertTrue(strangersCanUse(sharing(Link.WIFI)))
-        assertFalse(strangersCanUse(sharing(Link.WIFI, login)))
-        assertFalse(strangersCanUse(sharing(Link.HOTSPOT)))
-        assertFalse(strangersCanUse(ShareState.Stopped()))
+        assertEquals(Screen.Connected(2, limits), screenFor(used.copy(limits = limits), true))
+        assertEquals(Screen.Instructions(login), screenFor(used.copy(devices = 0), true))
     }
 
     @Test

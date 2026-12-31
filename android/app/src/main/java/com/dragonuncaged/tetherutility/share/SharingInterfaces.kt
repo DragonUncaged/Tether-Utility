@@ -44,45 +44,22 @@ data class Interface(
     val name: String,
     val role: Role,
     val subnets: List<Subnet>,
-    /** Android's number for a [Role.JOINED] network. Every time the phone joins one, it is a new number. */
-    val network: Long? = null,
 )
 
-/** What connects the phone and the other device, as far as the user needs to know. */
-enum class Link { NONE, HOTSPOT, WIFI }
-
-/** Where the proxy listens: an address, and the network the other devices are in. */
-data class SharePoint(val interfaceName: String, val role: Role, val subnet: Subnet, val network: Long? = null) {
-    val link: Link get() = if (role == Role.JOINED) Link.WIFI else Link.HOTSPOT
-}
+/** Where the proxy listens: the phone's address on its hotspot, and the network the other devices are in. */
+data class SharePoint(val interfaceName: String, val subnet: Subnet)
 
 /**
- * Why sharing over [point] has to end now, or null. Another network can come with the
- * very same address. With a login that does no harm, but without one ([open]) the
- * proxy would be there for people the user never meant to share with.
+ * Whether the hotspot that [point] is on is still there. A Wi-Fi the phone joins can come
+ * with the very same address, on the very same interface. That is somebody else's network.
  */
-fun endOf(point: SharePoint, now: List<Interface>, open: Boolean): ShareError? {
-    val there = point.among(now)
-    return when {
-        there == null -> ShareError.NETWORK_LOST
-        open && (there.role != point.role || there.network != point.network) -> ShareError.NETWORK_CHANGED
-        else -> null
-    }
-}
+fun isStillThere(point: SharePoint, now: List<Interface>): Boolean =
+    now.any { it.role == Role.UNCLAIMED && it.name == point.interfaceName && point.subnet in it.subnets }
 
-/** What [point] connects now. With a login, sharing goes on when its address moves to another network. */
-fun linkOf(point: SharePoint, now: List<Interface>): Link =
-    point.copy(role = point.among(now)?.role ?: point.role).link
-
-private fun SharePoint.among(now: List<Interface>): Interface? =
-    now.find { it.name == interfaceName && subnet in it.subnets }
-
-/** The phone's own hotspot when it is on, or else the network it has joined. */
+/** The phone's own hotspot, or null when it is off. Never the Wi-Fi the phone has joined. */
 fun findSharePoint(now: List<Interface>): SharePoint? {
     val hotspots = sharePoints(now.filter { it.role == Role.UNCLAIMED })
-    return hotspots.firstOrNull { HOTSPOT_NAME.containsMatchIn(it.interfaceName) }
-        ?: hotspots.firstOrNull()
-        ?: sharePoints(now.filter { it.role == Role.JOINED }).firstOrNull()
+    return hotspots.firstOrNull { HOTSPOT_NAME.containsMatchIn(it.interfaceName) } ?: hotspots.firstOrNull()
 }
 
 private fun sharePoints(interfaces: List<Interface>): List<SharePoint> = interfaces
@@ -91,7 +68,7 @@ private fun sharePoints(interfaces: List<Interface>): List<SharePoint> = interfa
         // A shared network always has private IPv4 addresses. Insisting on that
         // keeps the proxy off anything that faces the internet.
         i.subnets.filter { it.address is Inet4Address && it.address.isSiteLocalAddress }
-            .map { SharePoint(i.name, i.role, it, i.network) }
+            .map { SharePoint(i.name, it) }
     }
 
 private val HOTSPOT_NAME = Regex("^(ap|swlan|softap|wlan|wifi|br)")
@@ -103,9 +80,9 @@ private val HOTSPOT_NAME = Regex("^(ap|swlan|softap|wlan|wifi|br)")
  */
 private val NEVER = Regex("^(rmnet|r_rmnet|ccmni|pdp|ppp|clat|v4-|tun|ipsec|dummy|lo$|rndis|usb|ncm|bt-pan|p2p)")
 
-/** What the phone could share over, for as long as somebody wants to know. */
-fun watchLink(context: Context): Flow<Link> =
-    watchInterfaces(context).map { findSharePoint(it)?.link ?: Link.NONE }.distinctUntilChanged()
+/** Whether the phone's hotspot is on, for as long as somebody wants to know. */
+fun watchHotspot(context: Context): Flow<Boolean> =
+    watchInterfaces(context).map { findSharePoint(it) != null }.distinctUntilChanged()
 
 /** The phone's interfaces, now and whenever they change. [hints] are more occasions to look. */
 fun watchInterfaces(context: Context, hints: Flow<Unit> = emptyFlow()): Flow<List<Interface>> {
@@ -196,17 +173,13 @@ fun roleOf(hasTransport: (Int) -> Boolean, hasCapability: (Int) -> Boolean): Rol
 /** Reads the phone's interfaces as they are now. */
 fun currentInterfaces(connectivity: ConnectivityManager): List<Interface> {
     val roles = HashMap<String, Role>()
-    val joined = HashMap<String, Long>()
     @Suppress("DEPRECATION") // the replacement needs a callback that runs all the time
     for (network in connectivity.allNetworks) {
         val name = connectivity.getLinkProperties(network)?.interfaceName ?: continue
         val capabilities = connectivity.getNetworkCapabilities(network)
         when (roleOf({ capabilities?.hasTransport(it) == true }, { capabilities?.hasCapability(it) == true })) {
             Role.UPSTREAM -> roles[name] = Role.UPSTREAM
-            Role.JOINED -> {
-                roles.putIfAbsent(name, Role.JOINED)
-                joined[name] = network.networkHandle
-            }
+            Role.JOINED -> roles.putIfAbsent(name, Role.JOINED)
             Role.UNCLAIMED -> Unit
         }
     }
@@ -219,7 +192,7 @@ fun currentInterfaces(connectivity: ConnectivityManager): List<Interface> {
         try {
             if (!i.isUp || i.isLoopback) return@mapNotNull null
             val subnets = i.interfaceAddresses.map { Subnet(it.address, it.networkPrefixLength.toInt()) }
-            Interface(i.name, roles[i.name] ?: Role.UNCLAIMED, subnets, joined[i.name])
+            Interface(i.name, roles[i.name] ?: Role.UNCLAIMED, subnets)
         } catch (_: SocketException) {
             null // it disappeared in the meantime
         }

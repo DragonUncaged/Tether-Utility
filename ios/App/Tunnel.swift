@@ -179,7 +179,7 @@ extension TunnelFailure {
         case .notOnPhonesNetwork:
             String(localized: "This iPhone is not on the sharing phone's Wi-Fi. Join its hotspot and try again.")
         case .phoneUnreachable:
-            String(localized: "No sharing phone answers. Check that it is still sharing and that this iPhone has joined its hotspot. If it shares over another Wi-Fi, scan its QR code under Connection details.")
+            String(localized: "No sharing phone answers. Check that it is still sharing and that this iPhone has joined its hotspot. If that does not help, scan its QR code under Connection details.")
         case .notAProxy:
             String(localized: "Something answered, but it is not Tether Utility. Check that this iPhone has joined the hotspot of the phone that shares, or scan its QR code under Connection details.")
         case .loginRefused:

@@ -150,7 +150,7 @@ struct ConnectView: View {
         Section { Button("Back") { tunnel.dismissFailure() } }
     }
 
-    /// For a phone that shares over a Wi-Fi it has joined, where it is not the router.
+    /// For a phone that does not answer at the router's address.
     private var otherWays: some View {
         Section {
             DisclosureGroup("Connection details", isExpanded: $showsDetails) {

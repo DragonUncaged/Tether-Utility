@@ -6,12 +6,11 @@ different computers have different keys. Uninstall the old one first.
 **Which version of the app is this?** The start screen shows it at the bottom, for
 example "Version 0.1.0 (3)". The number in brackets is higher in every newer build.
 
-**The app says "Your phone is on Wi-Fi", but you want to use the hotspot.** Turn the
-hotspot on. The app always prefers it, and the screen changes by itself.
+**The app says "Turn on your phone's hotspot", but the phone is on Wi-Fi.** It shares over its
+own hotspot only. Turn the hotspot on, and the screen changes by itself.
 
 **"No sharing phone found."** or **"The phone does not answer."** Is sharing still on?
-Is the computer on the phone's Wi-Fi? Some shared Wi-Fi networks keep devices apart; use
-the phone's hotspot there. If a cable or another network is connected too, give the
+Is the computer on the phone's hotspot? If a cable or another network is connected too, give the
 address that the app shows under **Connection details** with `--host`, and `--port` if
 it is not 1080. `./tether.sh probe --host ADDRESS` checks only this and sends no
 password.
@@ -24,13 +23,12 @@ what it shows, or scan its code.
 wanted or no longer taken. Somebody changed **Require a password** in the app. Connect
 again, with what the app shows while it is sharing.
 
-**"The phone is now on another network"** (in the app). Sharing without a password does not
-move to another network by itself. Look which one the phone is on and start again.
+**"Your phone's hotspot went off"** (in the app). Some phones turn it off when nobody has used
+it for a while, or when they join a Wi-Fi. Turn it on and start sharing again.
 
 **"No sharing phone found"** (in the app). Is sharing on? Is this phone on the other
-phone's hotspot? If Android says that this Wi-Fi has no internet, stay connected. If both
-phones are on somebody else's Wi-Fi, open **Connection details** and scan the code on the
-sharing phone.
+phone's hotspot? If Android says that this Wi-Fi has no internet, stay connected. If
+that does not help, open **Connection details** and scan the code on the sharing phone.
 
 **"Android did not allow the VPN."** Tap **Connect** again and choose OK. If Android does
 not ask, another VPN app is set to "Always-on" in Android's VPN settings. Turn that off.
@@ -77,8 +75,8 @@ look through it before you share it.
 ## On an iPhone
 
 **"No sharing phone answers."** Is the iPhone on that phone's hotspot, and does the phone
-still say "Sharing is on"? If it shares over a Wi-Fi instead of its hotspot, open
-**Connection details** on both phones and scan the code.
+still say "Sharing is on"? If that does not help, open **Connection details** on both phones
+and scan the code.
 
 **"This iPhone could not join the sharing phone's Wi-Fi."** Join it in the Settings app and
 tap **Connect**.
