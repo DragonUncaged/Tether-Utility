@@ -54,11 +54,11 @@ go version
 
 ### Linux
 
-On Ubuntu and Debian. Git, and `curl` for the next step:
+On Ubuntu and Debian. Git, `curl` for the next step, and a C compiler and Python for the tests:
 
 ```sh
 sudo apt update
-sudo apt install -y git curl
+sudo apt install -y git curl build-essential python3
 ```
 
 Go. The one from `apt` is often too old, so this takes it from the Go project and replaces what is in `/usr/local/go`:
@@ -77,8 +77,8 @@ git --version
 go version
 ```
 
-On other kinds of Linux, install `git` and `curl` with their own command, such as `sudo dnf install git curl` on Fedora.
-The commands for Go are the same.
+On other kinds of Linux, install the same things with their own command. On Fedora that is
+`sudo dnf install git curl gcc python3`. The commands for Go are the same.
 
 ## The code
 

@@ -229,11 +229,11 @@ git --version
 go version
 ```
 
-**Linux** (Ubuntu and Debian). Git, and `curl` for the next step:
+**Linux** (Ubuntu and Debian). Git, `curl` for the next step, and a C compiler and Python for the tests:
 
 ```sh
 sudo apt update
-sudo apt install -y git curl
+sudo apt install -y git curl build-essential python3
 ```
 
 Go. The one from `apt` is often too old, so this takes it from the Go project and replaces what is in `/usr/local/go`:
