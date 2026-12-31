@@ -1,5 +1,6 @@
 package com.dragonuncaged.tetherutility.share
 
+import android.annotation.SuppressLint
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.dragonuncaged.tetherutility.proxy.Subnet
@@ -47,13 +48,20 @@ data class SharePoint(val interfaceName: String, val role: Role, val subnet: Sub
  * proxy would be there for people the user never meant to share with.
  */
 fun endOf(point: SharePoint, now: List<Interface>, open: Boolean): ShareError? {
-    val there = now.find { it.name == point.interfaceName && point.subnet in it.subnets }
+    val there = point.among(now)
     return when {
         there == null -> ShareError.NETWORK_LOST
         open && (there.role != point.role || there.network != point.network) -> ShareError.NETWORK_CHANGED
         else -> null
     }
 }
+
+/** What [point] connects now. With a login, sharing goes on when its address moves to another network. */
+fun linkOf(point: SharePoint, now: List<Interface>): Link =
+    point.copy(role = point.among(now)?.role ?: point.role).link
+
+private fun SharePoint.among(now: List<Interface>): Interface? =
+    now.find { it.name == interfaceName && subnet in it.subnets }
 
 /** The phone's own hotspot when it is on, or else the network it has joined. */
 fun findSharePoint(now: List<Interface>): SharePoint? {
@@ -102,6 +110,18 @@ fun <T : Any> Flow<T>.settled(): Flow<T> = flow {
     }
 }.distinctUntilChanged()
 
+/**
+ * What the phone uses a network for that Android lists. Newer versions list the phone's
+ * own hotspot too, as a local network. Any other one counts as joined, whether or not it
+ * has internet and even if Android says nothing about it.
+ */
+@SuppressLint("InlinedApi") // older versions answer false
+fun roleOf(hasTransport: (Int) -> Boolean, hasCapability: (Int) -> Boolean): Role = when {
+    hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) || hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> Role.UPSTREAM
+    hasCapability(NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK) -> Role.UNCLAIMED
+    else -> Role.JOINED
+}
+
 /** Reads the phone's interfaces as they are now. */
 fun currentInterfaces(connectivity: ConnectivityManager): List<Interface> {
     val roles = HashMap<String, Role>()
@@ -109,14 +129,14 @@ fun currentInterfaces(connectivity: ConnectivityManager): List<Interface> {
     @Suppress("DEPRECATION") // the replacement needs a callback that runs all the time
     for (network in connectivity.allNetworks) {
         val name = connectivity.getLinkProperties(network)?.interfaceName ?: continue
-        val capabilities = connectivity.getNetworkCapabilities(network) ?: continue
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-        ) {
-            roles[name] = Role.UPSTREAM
-        } else if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-            roles.putIfAbsent(name, Role.JOINED)
-            joined[name] = network.networkHandle
+        val capabilities = connectivity.getNetworkCapabilities(network)
+        when (roleOf({ capabilities?.hasTransport(it) == true }, { capabilities?.hasCapability(it) == true })) {
+            Role.UPSTREAM -> roles[name] = Role.UPSTREAM
+            Role.JOINED -> {
+                roles.putIfAbsent(name, Role.JOINED)
+                joined[name] = network.networkHandle
+            }
+            Role.UNCLAIMED -> Unit
         }
     }
     val interfaces = try {

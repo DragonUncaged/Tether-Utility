@@ -50,9 +50,13 @@ func TestAndroidPhones(t *testing.T) {
 	var address string
 	step("one phone turns on its hotspot and shares, with limits", func(t *testing.T) {
 		// The emulator cannot do both, like many phones.
-		sharer.shell("svc wifi disable; sleep 3; cmd wifi start-softap " + wifi + " wpa2 " + wifiPass)
+		sharer.shell("svc wifi disable")
 		sharer.open()
+		sharer.waitText(20*time.Second, "Turn on your phone's hotspot")
+		sharer.screenshot("share-no-network")
+		sharer.shell("cmd wifi start-softap " + wifi + " wpa2 " + wifiPass)
 		sharer.waitText(20*time.Second, "Your phone's hotspot is on")
+		sharer.screenshot("share-start")
 		sharer.tap("Advanced")
 		sharer.fill("1", "0.01")
 		sharer.screenshot("share-advanced")

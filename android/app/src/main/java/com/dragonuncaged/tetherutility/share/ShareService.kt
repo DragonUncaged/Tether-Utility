@@ -127,10 +127,11 @@ class ShareService : LifecycleService() {
             ),
             quota = limits.devices?.let(PairingPayload::Quota),
         )
+        var link = point.link
         var shownDevices = -1
         while (true) {
             val stats = proxy.stats()
-            mutableState.value = ShareState.Sharing(pairing, point.link, stats, limits)
+            mutableState.value = ShareState.Sharing(pairing, link, stats, limits)
             if (stats.devices != shownDevices) {
                 shownDevices = stats.devices
                 showNotification(
@@ -144,6 +145,7 @@ class ShareService : LifecycleService() {
             delay(1000)
             val now = withContext(Dispatchers.IO) { currentInterfaces(connectivity) }
             endOf(point, now, open = credentials == null)?.let { return finish(it) }
+            link = linkOf(point, now)
             if (proxy.isUsedUp) return finish(ShareError.DATA_LIMIT)
             if (!proxy.isRunning) return finish(ShareError.PROXY)
         }

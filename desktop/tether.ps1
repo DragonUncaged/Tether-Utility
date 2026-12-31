@@ -26,7 +26,9 @@ if ($outdated -and (Test-Path -LiteralPath $module) -and (Get-Command go -ErrorA
         Pop-Location
     }
     if ($failed) {
-        [Console]::Error.WriteLine('The build failed. The first build needs an internet connection.')
+        [Console]::Error.WriteLine('The build failed. If this computer has no internet now, connect it to a network that has,')
+        [Console]::Error.WriteLine('run this once, and then join the phone''s hotspot again:')
+        [Console]::Error.WriteLine('  powershell -ExecutionPolicy Bypass -File .\tether.ps1 help')
         exit 1
     }
 }

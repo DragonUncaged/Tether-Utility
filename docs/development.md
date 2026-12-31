@@ -1,20 +1,6 @@
-# Building, testing and what is left to do
+# Testing and what is left to do
 
-## Building the app without Android Studio
-
-You need JDK 17, `adb`, and the Android SDK with platform 36, build tools 35.0.0 and NDK
-28.2.13676358. The build downloads what is missing if you have accepted the SDK licences;
-the NDK alone is about 1 GB. The path of the folder must not have a space in it. In the
-`android` folder, on macOS and Linux:
-
-```sh
-export ANDROID_HOME=/path/to/your/android/sdk
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-In PowerShell, set the path with `$env:ANDROID_HOME = "C:\path\to\your\android\sdk"` and
-write `.\gradlew.bat` for `./gradlew`.
+To build the app and the command, see [Build it yourself](build.md).
 
 ## Testing
 
@@ -52,35 +38,6 @@ go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080; -login makes
 The product name is in one place per platform: `android/app/src/main/res/values/strings.xml`
 and `desktop/internal/brand/brand.go`.
 
-## A signed release
-
-`./gradlew assembleRelease` in `android/` makes a smaller build without debugging. Without
-a key it is `app-release-unsigned.apk`, which no phone accepts. The key is yours: nothing
-in this repository creates one or contains one.
-
-1. Once, make a key and keep it safe. Android only accepts updates signed with the same
-   one, and nobody can replace it for you.
-
-   ```sh
-   keytool -genkeypair -v -keystore ~/tether-release.jks -alias tether -keyalg RSA -keysize 4096 -validity 10000
-   ```
-
-2. Say where it is, in environment variables or as the same four lines in
-   `android/keystore.properties`, which git ignores:
-
-   ```properties
-   TETHER_KEYSTORE=/path/to/tether-release.jks
-   TETHER_KEYSTORE_PASSWORD=...
-   TETHER_KEY_ALIAS=tether
-   TETHER_KEY_PASSWORD=...
-   ```
-
-3. In `android/`, run `./gradlew assembleRelease`. The result is
-   `app/build/outputs/apk/release/app-release.apk`. Raise `versionCode` in
-   `app/build.gradle.kts` for every release.
-
-A phone with a debug build has to remove that first, because its key is another one.
-
 ## What was tested
 
 On 30 and 31 December 2026, on a Mac with Apple silicon:
@@ -88,7 +45,7 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 90 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 89 unit tests for the proxy, limits, the password setting, address rules, network choice, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
+| Android app | 90 unit tests for the proxy, limits, the password setting, address rules, network choice, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot and over a joined Wi-Fi, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
@@ -98,15 +55,21 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
-| A real phone | see below | works, with one open point |
+| A real phone | see below | works |
 
 **The real phone.** One Android phone with its own hotspot, and a Mac with `--mode
-local`. The login was accepted, sing-box was downloaded, and 6 of 6 HTTPS requests
-worked. A separate Chrome window made all of its connections through the app; nobody
+local`, twice.
+
+With the screens as they are now and no login: the app saw that the hotspot was on, `connect`
+found the phone at the gateway with nothing typed, and its test page loaded at the first try.
+Requests were not counted or timed. Small fixes to how the app recognises a hotspot came after
+this test.
+
+With an earlier build, which always asked for a login: the login was accepted, sing-box
+was downloaded, and 6 of 6 HTTPS requests worked. A separate Chrome window made all of its connections through the app; nobody
 checked what the pages looked like. The command's own test page failed right after
 connecting (error 502), and the cause is not known. Requests took 1.7 to 3.9 seconds
-through the app, and 1.6 to 9.8 seconds over the same hotspot without it. This was an
-earlier build, which always asked for a login and had other screens.
+through the app, and 1.6 to 9.8 seconds over the same hotspot without it.
 
 In the emulator tests a cable took the place of Wi-Fi. Of 1,200 requests in whole-computer
 mode through the app, two hung until they timed out. The cause is not known; 800 requests
@@ -114,9 +77,10 @@ through the app alone all worked.
 
 **Not tested:**
 
-- on the real phone: the screens as they are now, the button that opens the hotspot
-  settings, sharing without a login and `connect` finding the phone by itself
+- on the real phone: the button that opens the hotspot settings, and sharing with
+  **Require a password** on
 - the app with TalkBack
+- the app on a Wi-Fi that the phone joined without internet, such as a camera's
 - on the real phone: whether it was on mobile data or on Wi-Fi during the test, its
   Android version, the screen being off, UDP, and whole-computer mode
 - whole-computer mode on a real Mac, and on a Linux desktop outside a container
@@ -131,10 +95,10 @@ through the app alone all worked.
 - the GitHub Actions workflow in `.github/workflows/test.yml`. It includes the Windows
   checks and the Android emulators, and has not run yet. A failure of the emulators does
   not count so far; see the comment there.
-- these steps of the README: installing the app from the download page, building it in
-  Android Studio, the Chrome commands for Linux and Windows, everything else for Windows,
-  and `sudo ./tether.sh connect` and `restore` on macOS
-- `restore --forget`, the PowerShell form of the build commands above, and
+- these steps of the README: installing the app from the download page, the Chrome commands
+  for Linux and Windows, and everything else for Windows
+- building the app in Android Studio, and `sudo ./tether.sh connect` and `restore` on macOS
+- `restore --forget`, the PowerShell form of the [build commands](build.md), and
   [restoring the network by hand](troubleshooting.md#restoring-the-network-by-hand)
 
 ### Checks to do on real devices
@@ -171,5 +135,5 @@ through the app alone all worked.
   `desktop/internal/helper`, `wrapper` and `settings` belong to it, and so do most files
   in `schemas/`.
 - `ios/`: a sketch for using a sharing phone from an iPhone. Never built.
-- IPv6 through the tunnel, and choosing the hotspot's name.
+- IPv6 through the tunnel.
 - Ads, payments and usage statistics: the app has none.

@@ -75,7 +75,10 @@ in, and the app remembers them.
 | Traffic | TCP and UDP over IPv4, and names resolved through the phone. In whole-computer mode and on a connected phone IPv6 is switched off, and `ping` does not work. |
 
 The app is a debug build: there is no signed release yet. The command has no download.
-`tether.sh` and `tether.ps1` build it with Go when they first run.
+`tether.sh` and `tether.ps1` build it with Go when they first run. Go then downloads two
+packages. On a hotspot that gives the computer no internet of its own this fails, because
+the command that could use the phone does not exist yet. So run `help` once before you
+join the hotspot.
 
 ## Good to know
 
@@ -84,7 +87,8 @@ The app is a debug build: there is no signed release yet. The command has no dow
 - Many phones cannot be on Wi-Fi and run a hotspot at the same time.
 - Android does not tell an app who has joined the hotspot, nor its name and password. The
   app says **Connected** once a computer or another phone uses it, and goes back to the
-  instructions about 30 seconds after the last one has gone.
+  instructions about 30 seconds after the last one disconnects, or after several
+  minutes if it just goes out of range or to sleep.
 - The app never shares over a USB cable or Bluetooth.
 - You can leave the app or turn off the screen while sharing. A notification stays,
   with a button to stop.
