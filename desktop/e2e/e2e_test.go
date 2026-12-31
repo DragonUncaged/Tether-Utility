@@ -654,6 +654,18 @@ func TestScriptOfTheDownload(t *testing.T) {
 	if code, out := script(); code != 1 || !strings.Contains(out, "/Tether-Utility/releases") || strings.Contains(out, "Go") {
 		t.Errorf("without the program: exit %d, want 1 and the download page:\n%s", code, out)
 	}
+	// A copy of the code, on a computer without Go.
+	module := filepath.Join(dir, "go.mod")
+	if err := os.WriteFile(module, []byte("module test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", withoutGo(t))
+	if code, out := script(); code != 1 || !strings.Contains(out, "/Tether-Utility/releases") || !strings.Contains(out, "#install-git-and-go") {
+		t.Errorf("without Go: exit %d, want 1 and where to get it:\n%s", code, out)
+	}
+	if err := os.Remove(module); err != nil {
+		t.Fatal(err)
+	}
 	add(program, cli)
 	if err := os.Chmod(dir, 0o555); err != nil {
 		t.Fatal(err)
@@ -662,6 +674,32 @@ func TestScriptOfTheDownload(t *testing.T) {
 	if code, out := script(); code != exitOK || !strings.HasPrefix(out, "Tether Utility:") {
 		t.Errorf("exit %d, want the help text:\n%s", code, out)
 	}
+}
+
+// withoutGo is a PATH that has what the scripts need, but no Go.
+func withoutGo(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		var kept []string
+		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+			if _, err := exec.LookPath(filepath.Join(dir, "go")); err != nil {
+				kept = append(kept, dir)
+			}
+		}
+		return strings.Join(kept, string(os.PathListSeparator))
+	}
+	// Go may be in the same folder as everything else, so take the tools one by one.
+	bin := testdir.New(t)
+	for _, tool := range []string{"sh", "dirname", "find", "id"} {
+		path, err := exec.LookPath(tool)
+		if err == nil {
+			err = os.Symlink(path, filepath.Join(bin, tool))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bin
 }
 
 // playProgram stands in for the command, to see what tether.ps1 does with it.

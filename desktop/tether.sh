@@ -44,7 +44,8 @@ if [ ! -x "$bin" ] && [ ! -f "$here/go.mod" ]; then
 fi
 if [ ! -x "$bin" ]; then
     echo "There is no tether-utility next to this script, and Go is not installed to build it." >&2
-    echo "Install Go from https://go.dev/dl/ and run this again." >&2
+    echo "Only want to use it? Take the ready-made download: https://github.com/DragonUncaged/Tether-Utility/releases" >&2
+    echo "Want to build it? The commands that install Go: https://github.com/DragonUncaged/Tether-Utility#install-git-and-go" >&2
     exit 1
 fi
 

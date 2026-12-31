@@ -7,7 +7,8 @@
                                         do, up to "connect", with the packages in FOLDER in
                                         place of the release
 
---run hides Go, runs "status" and "help" instead of "connect", and does so again in a folder that
+On a Mac with an Apple chip, --run also tries the half of the program for Intel, if Rosetta is there.
+It hides Go, runs "status" and "help" instead of "connect", and does so again in a folder that
 cannot be written to. It works in a temporary folder and changes no setting.
 """
 import functools
@@ -78,13 +79,13 @@ def without_go():
     return env
 
 
-def shell(commands, folder, env):
+def shell(commands, folder, env, prefix=()):
     if SYSTEM == "Windows":
         # PowerShell 5.1 goes on after a program that failed.
         lines = [f"{line}\nif (-not $?) {{ exit 1 }}" for line in commands.strip().splitlines()]
         call = ["powershell", "-NoProfile", "-Command", "\n".join(lines)]
     else:
-        call = ["zsh" if SYSTEM == "Mac" else "bash", "-ec", commands]
+        call = [*prefix, "/bin/zsh" if SYSTEM == "Mac" else "bash", "-ec", commands]
     print(commands, flush=True)
     done = subprocess.run(call, cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     print(done.stdout, flush=True)
@@ -109,7 +110,23 @@ def check_download_mark(folder):
         print("No file has the mark of the web.")
 
 
-def run(packages):
+def run_all(packages):
+    run(packages)
+    if SYSTEM != "Mac" or not ARM:
+        return
+    # Programs that this starts run as Intel ones too, if they have such a half.
+    intel = ("/usr/bin/arch", "-x86_64")
+    if subprocess.run([*intel, "/usr/bin/true"], stderr=subprocess.DEVNULL, check=False).returncode:
+        print("NOT TRIED: the half of the program for Intel. This Mac has no Rosetta.")
+        return
+    translated = subprocess.run([*intel, "/bin/sh", "-c", "sysctl -n sysctl.proc_translated"], capture_output=True, text=True, check=True)
+    if translated.stdout.strip() != "1":
+        sys.exit("the check of the Intel half would not run as Intel")
+    print("\nAgain, with the half of the program for Intel:")
+    run(packages, intel)
+
+
+def run(packages, prefix=()):
     if not SYSTEM:
         sys.exit("The README has no part for this system")
     env = without_go()
@@ -136,7 +153,7 @@ def run(packages):
     folder = os.path.join(work, once.split()[-1])
     try:
         look = "".join(connect.replace(" connect", " " + word) for word in ("status", "help"))
-        outputs = [shell(once + look, work, env)]
+        outputs = [shell(once + look, work, env, prefix)]
         check_download_mark(folder)
         if SYSTEM == "Windows":
             subprocess.run(["icacls", folder, "/deny", "*S-1-1-0:(WD,AD)"], check=True, stdout=subprocess.DEVNULL)
@@ -147,7 +164,7 @@ def run(packages):
             print("This user can write everywhere, so the next run shows nothing new.")
         except PermissionError:
             print("Again, in a folder that cannot be written to:")
-        outputs.append(shell(look, folder, env))
+        outputs.append(shell(look, folder, env, prefix))
         for output in outputs:
             for text in ("Not connected.", "Tether Utility: use your phone's internet"):
                 if text not in output:
@@ -166,4 +183,4 @@ if sys.argv[1:] and (len(sys.argv) != 3 or sys.argv[1] != "--run"):
     sys.exit(__doc__)
 check_links()
 if sys.argv[1:]:
-    run(os.path.abspath(sys.argv[2]))
+    run_all(os.path.abspath(sys.argv[2]))
