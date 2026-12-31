@@ -1,0 +1,11 @@
+// The one place to set who signs the app. Fill in your team's ID (ten letters and
+// digits, on developer.apple.com under Membership details). If the bundle ID below is
+// taken, choose your own; the extension and the App Group follow it.
+//
+// To keep your values out of git, put the same two lines into
+// Signing.local.xcconfig next to this file instead.
+
+DEVELOPMENT_TEAM =
+APP_BUNDLE_ID = com.dragonuncaged.tetherutility
+
+#include? "Signing.local.xcconfig"

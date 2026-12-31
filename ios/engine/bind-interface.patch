@@ -1,0 +1,12 @@
+--- a/src/misc/hev-utils.c
++++ b/src/misc/hev-utils.c
+@@ -109,6 +109,9 @@
+     return setsockopt (fd, SOL_SOCKET, SO_MARK, &mark, sizeof (mark));
+ #elif defined(__FreeBSD__)
+     return setsockopt (fd, SOL_SOCKET, SO_USER_COOKIE, &mark, sizeof (mark));
++#elif defined(__APPLE__)
++    /* The index of the only interface this socket may use. */
++    return setsockopt (fd, IPPROTO_IPV6, IPV6_BOUND_IF, &mark, sizeof (mark));
+ #endif
+     return 0;
+ }

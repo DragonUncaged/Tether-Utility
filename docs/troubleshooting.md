@@ -73,6 +73,34 @@ look through it before you share it.
 
 **A company VPN or another tunnel is running.** Turn it off, or use `--mode local`.
 
+## On an iPhone
+
+**"No sharing phone answers."** Is the iPhone on that phone's hotspot, and does the phone
+still say "Sharing is on"? If it shares over a Wi-Fi instead of its hotspot, open
+**Connection details** on both phones and scan the code.
+
+**"This iPhone could not join the sharing phone's Wi-Fi."** Join it in the Settings app and
+tap **Connect**.
+
+**"The other phone wants a password"**, or it refused the one you typed. Somebody turned on
+**Require a password** on that phone. Type what it shows while it is sharing.
+
+**The iPhone is offline while connected.** That is on purpose when the sharing phone does
+not answer. Bring it back, or tap **Disconnect**. If the app is gone, turn the VPN off in
+iOS's settings.
+
+**The iPhone stays offline after an update of the app.** iOS has a fault with VPNs that are
+on during an update. Restart the iPhone, and disconnect before the next update.
+
+**Xcode cannot sign the app.** "Personal team" in the message means a free account, which
+Apple does not let use VPN and hotspot features. If the name is taken, choose another
+`APP_BUNDLE_ID` in `ios/Config/Signing.xcconfig`.
+
+**The computer cannot find a sharing iPhone.** Open Personal Hotspot in the Settings app,
+stay on that screen, and join from the computer. If it has joined and the command still
+finds nothing, your iOS version may not allow it. This part is
+[an experiment](how-it-works.md#sharing-from-an-iphone).
+
 ## Restoring the network by hand
 
 You need this only if `restore` itself fails. The original settings are in
