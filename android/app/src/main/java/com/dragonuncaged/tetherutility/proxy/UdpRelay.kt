@@ -7,7 +7,6 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.Collections
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * One UDP association (RFC 1928, section 7): a socket towards the client on the
@@ -23,8 +22,7 @@ internal class UdpRelay(
     clientPort: Int,
     private val resolve: (String) -> List<InetAddress>,
     private val targets: TargetPolicy,
-    private val bytesUp: AtomicLong,
-    private val bytesDown: AtomicLong,
+    private val traffic: Traffic,
     private val now: () -> Long,
 ) : Closeable {
     private val inside = DatagramSocket(InetSocketAddress(listen, 0))
@@ -95,8 +93,8 @@ internal class UdpRelay(
         }
         val to = InetSocketAddress(target, port)
         contacted[to] = Unit
+        if (!traffic.up(end - at)) return@receive
         outside.send(DatagramPacket(data, at, end - at, to))
-        bytesUp.addAndGet((end - at).toLong())
         lastActive = now()
     }
 
@@ -104,10 +102,10 @@ internal class UdpRelay(
     fun fromInternet() = receive(outside) { packet ->
         val from = packet.socketAddress as InetSocketAddress
         if (clientPort == 0 || !contacted.containsKey(from)) return@receive
+        if (!traffic.down(packet.length)) return@receive
         val head = byteArrayOf(0, 0, 0) + encodeAddress(from.address, from.port)
         val out = head + packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
         inside.send(DatagramPacket(out, out.size, clientAddress, clientPort))
-        bytesDown.addAndGet(packet.length.toLong())
         lastActive = now()
     }
 

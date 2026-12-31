@@ -376,6 +376,73 @@ class Socks5ServerTest {
     }
 
     @Test
+    fun `lets in no more devices than the limit`() {
+        var time = 0L
+        val d = Devices(linger = 100, limit = 1) { time }
+        val a = InetAddress.getByName("192.168.43.10")
+        val b = InetAddress.getByName("192.168.43.11")
+        fun use(address: InetAddress): Boolean {
+            d.opened(address)
+            return d.requested(address)
+        }
+        d.opened(b); d.closed(b) // only looking, which takes no place
+        assertTrue(use(a))
+        assertTrue("the same device again", use(a))
+        assertFalse(use(b))
+        d.closed(b)
+        assertEquals("a refused device does not count", 1, d.count())
+        d.closed(a); d.closed(a)
+        assertFalse("the first one may be back in a moment", use(b))
+        d.closed(b)
+        time = 200
+        assertTrue(use(b))
+        assertFalse(use(a))
+    }
+
+    @Test
+    fun `tells a device too many that it is not allowed`() {
+        val s = server(Limits(devices = 0))
+        val port = echo()
+        for (command in listOf(1, 3)) {
+            val c = connect(s)
+            assertEquals("the password was right", 0, c.login())
+            assertEquals(REP_NOT_ALLOWED, c.ask(command, LOOPBACK, port))
+            assertTrue(c.isClosed())
+        }
+        assertEquals(0, s.stats().devices)
+        eventually { s.stats().connections == 0 }
+    }
+
+    @Test
+    fun `passes nothing more once the data is used up`() {
+        val port = echo()
+        val s = server(Limits(bytes = 1_000))
+        val c = connect(s)
+        c.login()
+        c.ask(1, LOOPBACK, port)
+        c.send(ByteArray(400))
+        c.read(400)
+        assertFalse(s.isUsedUp)
+        c.send(ByteArray(400)) // 800 there and back again would be 1600
+        assertTrue(c.isClosed())
+        assertTrue(s.isUsedUp)
+        assertTrue(s.stats().run { bytesUp + bytesDown } <= 1_000)
+
+        val next = connect(s)
+        next.login()
+        next.ask(1, LOOPBACK, port)
+        next.send(1)
+        assertTrue(next.isClosed())
+
+        val echo = udpEcho()
+        val udp = connect(s)
+        udp.login()
+        assertEquals(0, udp.ask(3, LOOPBACK, 0))
+        val message = byteArrayOf(0, 0, 0) + encodeAddress(LOOPBACK, echo.localPort) + 1
+        assertEquals(null, udpSocket().exchange(udp.boundPort, message, 300))
+    }
+
+    @Test
     fun `a device that only looks for the phone does not count, one that checks on it stays`() {
         val s = server(Limits(deviceLinger = 400), credentials = null)
         fun greet() {

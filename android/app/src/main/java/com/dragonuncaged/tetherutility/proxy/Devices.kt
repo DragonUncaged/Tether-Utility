@@ -3,12 +3,12 @@ package com.dragonuncaged.tetherutility.proxy
 import java.net.InetAddress
 
 /**
- * Counts the distinct devices that use the proxy. A device counts from its first
- * request on: a computer that is only looking for the phone connects too, but asks for
- * nothing. It stays in the count for [linger] ms after its last connection of any kind,
- * because browsers open and close them all the time.
+ * Counts the distinct devices that use the proxy, and lets in no more than [limit]. A
+ * device counts from its first request on: a computer that is only looking for the phone
+ * connects too, but asks for nothing. It stays in the count for [linger] ms after its
+ * last connection of any kind, because browsers open and close them all the time.
  */
-internal class Devices(private val linger: Long, private val now: () -> Long) {
+internal class Devices(private val linger: Long, private val limit: Int = Int.MAX_VALUE, private val now: () -> Long) {
     private class Entry(var open: Int, var lastSeen: Long, var used: Boolean = false)
 
     private val entries = HashMap<InetAddress, Entry>()
@@ -20,10 +20,13 @@ internal class Devices(private val linger: Long, private val now: () -> Long) {
         e.lastSeen = now()
     }
 
-    /** Comes between [opened] and [closed]. */
+    /** Comes between [opened] and [closed]. Returns false for a device too many. */
     @Synchronized
-    fun requested(address: InetAddress) {
-        entries[address]?.used = true
+    fun requested(address: InetAddress): Boolean {
+        val e = entries[address] ?: return false
+        if (!e.used && count() >= limit) return false
+        e.used = true
+        return true
     }
 
     @Synchronized

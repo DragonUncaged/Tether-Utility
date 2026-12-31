@@ -1,7 +1,8 @@
 import Darwin
 import Foundation
 
-/// Limits of one `SocksServer`, the same as the Android app's. Times are in seconds.
+/// Limits of one `SocksServer`, the same as the Android app's, but without its limits
+/// on devices and data. Times are in seconds.
 public struct SocksLimits: Sendable {
     public var connections = 512
     /// Connections that have not finished the greeting and login, so that these cannot
