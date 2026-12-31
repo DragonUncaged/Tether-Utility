@@ -141,7 +141,7 @@ class ConnectService : VpnService() {
         delay(LINKS_DELAY) // Android reports the networks one by one
         var check = look(pairing)
         val wifi = pairing.wifi
-        if (wifi != null && check.error in listOf(ConnectError.NO_NETWORK, ConnectError.NO_ANSWER, ConnectError.NOT_A_PHONE)) {
+        if (wifi != null && check.error in ELSEWHERE) {
             mutableState.value = ConnectState.Starting(joining = true)
             joined = joiner?.join(wifi) ?: return finish(ConnectError.JOIN_BY_HAND)
             mutableState.value = ConnectState.Starting(joining = false)
@@ -221,7 +221,9 @@ class ConnectService : VpnService() {
                 val (sent, received) = engine.traffic()
                 ConnectState.Connected(phone, sent, received)
             } else {
-                val canRejoin = now == ConnectError.NETWORK_LOST && pairing.wifi?.let(WifiJoiner::canJoin) == true
+                // Often this phone has gone back to a Wi-Fi it knows.
+                val canRejoin = now in ELSEWHERE && pairing.wifi?.let(WifiJoiner::canJoin) == true &&
+                    links?.all().orEmpty().none { it.network == joined }
                 ConnectState.Blocked(phone, now, canRejoin)
             }
             if ((before == null) != (now == null)) showNotification(if (now == null) R.string.connected else R.string.blocked)
@@ -315,6 +317,10 @@ class ConnectService : VpnService() {
         private const val ACTION_REJOIN = "rejoin"
         private const val CHANNEL = "connection"
         private const val NOTIFICATION_ID = 2
+
+        /** What happens when this phone is not on the other phone's Wi-Fi. */
+        private val ELSEWHERE =
+            setOf(ConnectError.NO_NETWORK, ConnectError.NETWORK_LOST, ConnectError.NO_ANSWER, ConnectError.NOT_A_PHONE)
 
         /** From a range for tests between networks (RFC 2544), which no Wi-Fi uses. */
         private const val ADDRESS = "198.18.0.1"

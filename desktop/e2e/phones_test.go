@@ -36,7 +36,12 @@ func TestAndroidPhones(t *testing.T) {
 		sharer.open()
 		sharer.fill("1", "0.01")
 		sharer.tap("Start sharing")
-		sharer.waitText(40*time.Second, "Sharing is on")
+		if sharer.waitText(50*time.Second, "Sharing is on", "Android could not start the hotspot") != "Sharing is on" {
+			// A new emulator cannot at first. What the app says then has to help.
+			sharer.shell("svc wifi disable; sleep 3")
+			sharer.tap("Start sharing")
+			sharer.waitText(50*time.Second, "Sharing is on")
+		}
 		sharer.waitText(5*time.Second, "0 of 1")
 		sharer.screenshot("share-sharing")
 	})
@@ -85,9 +90,7 @@ func TestAndroidPhones(t *testing.T) {
 		guest.screenshot("connect-phone-connected")
 		s := guest.sniff()
 		for _, probe := range []string{"http http://example.com/", "http https://www.wikipedia.org/", "dns tether-udp-test.example.com 1.0.0.1"} {
-			if out := guest.user(probe); !strings.HasPrefix(out, "OK") {
-				t.Errorf("%s: %s", probe, out)
-			}
+			guest.works(t, probe)
 		}
 		flows := s.stop()
 		if !strings.Contains(flows, address+":1080") {
@@ -101,18 +104,15 @@ func TestAndroidPhones(t *testing.T) {
 		guest.shell("svc wifi disable")
 		guest.waitText(30*time.Second, "no longer on the other phone")
 		guest.shell("svc wifi enable")
-		if out := guest.user("http http://example.com/"); !strings.HasPrefix(out, "FAILED") {
-			t.Errorf("mobile data took over: %s", out)
-		}
+		guest.fails(t, "http http://example.com/") // over mobile data, that is
+		time.Sleep(15 * time.Second)               // by then it is back on the Wi-Fi it had before
 		guest.tap("Join the Wi-Fi again")
 		// Android remembers the answer for this Wi-Fi and may not ask again.
 		if guest.waitText(90*time.Second, "All apps on this phone", "wants to use a temporary") != "All apps on this phone" {
 			guest.tap("Connect")
 			guest.waitText(40*time.Second, "All apps on this phone")
 		}
-		if out := guest.user("http http://example.com/"); !strings.HasPrefix(out, "OK") {
-			t.Errorf("after joining again: %s", out)
-		}
+		guest.works(t, "http http://example.com/")
 		checkFlows(t, s.stop(), address)
 	})
 
@@ -120,16 +120,14 @@ func TestAndroidPhones(t *testing.T) {
 	step("sharing stops at its data limit, and the other phone is offline", func(t *testing.T) {
 		s := guest.sniff()
 		eventually(t, "the end of the data", 2*time.Minute, func() bool {
-			return !strings.HasPrefix(guest.user("http https://proof.ovh.net/files/10Mb.dat"), "OK")
+			guest.user("http https://proof.ovh.net/files/10Mb.dat")
+			return slices.ContainsFunc(sharer.texts(), func(s string) bool { return strings.HasPrefix(s, "The data limit you set is used up") })
 		})
-		sharer.waitText(10*time.Second, "The data limit you set is used up")
 		sharer.screenshot("share-data-limit")
 		guest.waitText(40*time.Second, "No internet: the connection to the other phone is broken")
 		guest.screenshot("connect-phone-lost")
 		for _, probe := range []string{"http http://example.com/", "dns tether-lost-test.example.com 1.0.0.1", "send tcp6 [2606:4700:4700::1111]:443"} {
-			if out := guest.user(probe); !strings.HasPrefix(out, "FAILED") {
-				t.Errorf("%s: %s", probe, out)
-			}
+			guest.fails(t, probe)
 		}
 		checkFlows(t, s.stop(), address)
 	})

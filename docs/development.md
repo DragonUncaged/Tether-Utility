@@ -88,10 +88,13 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 88 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 41 unit tests for the proxy, address rules, network choice and QR codes; lint with warnings as errors; debug build | pass |
+| Android app | 66 unit tests for the proxy, limits, address rules, network choice, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, stop, restart with a new password, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; wrong and missing password and private addresses refused | pass |
+| Phone to phone | two linked Android 15 **emulators**: the app's own hotspot, the QR code read by the camera, Android's Wi-Fi and VPN questions, refusing the Wi-Fi, HTTP, HTTPS, DNS over UDP, joining again after losing the Wi-Fi, a data limit that ends sharing | pass |
+| The VPN | Android 15 and 8.0 **emulators**, against a stand-in for the phone: VPN refused, wrong password, a password full of special characters, HTTP, HTTPS, DNS. No app's packet around the VPN, IPv6 included, also with mobile data on and the other phone or the Wi-Fi gone. Ending it from the app, the notification and Android's settings; "Block connections without VPN" with the app killed | pass |
+| Release build | shrunk, signed with a debug key: both tests above on Android 15 | pass |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS** | pass |
@@ -115,8 +118,13 @@ through the app alone all worked.
   Android version, **Create a hotspot**, the screen being off, UDP, and whole-computer mode
 - whole-computer mode on a real Mac, and on a Linux desktop outside a container
 - anything at all on Windows
+- phone to phone on real phones: camera, Wi-Fi, screen off, battery saving, and what phone
+  makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
+  or Bluetooth, and one device more than the limit (unit tests only)
+- a release signed with a key of your own, installed over an older one
 - the GitHub Actions workflow in `.github/workflows/test.yml`. It includes the Windows
-  checks and has not run yet.
+  checks and the Android emulators, and has not run yet. A failure of the emulators does
+  not count so far; see the comment there.
 - these steps of the README: installing the app from the download page, building it in
   Android Studio, the Chrome commands for Linux and Windows, everything else for Windows,
   and `sudo ./tether.sh connect` and `restore` on macOS
@@ -140,6 +148,11 @@ through the app alone all worked.
    `Get-NetAdapterBinding -ComponentID ms_tcpip6`, and killing it in Task Manager.
 8. While connected, open a DNS leak test page: it may show only resolvers reached
    through the phone.
+9. Two Android phones, one on mobile data: follow "Another Android phone" in the README,
+   with both ways of sharing.
+10. Then tap **Stop sharing**. The other phone, with its own mobile data on, must say "No
+    internet", and nothing may load until you tap **Disconnect**.
+11. Connected, with the screens of both phones off for 30 minutes: is it still connected?
 
 ## Not done yet
 

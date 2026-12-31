@@ -51,7 +51,7 @@ start() { # name, port, more options
         echo "emulator-$port is running already. Close it first." >&2
         exit 1
     fi
-    echo no | "$avdmanager" create avd -n "$name" -k "$image" >/dev/null 2>&1
+    echo no | "$avdmanager" create avd -n "$name" -k "$image" -d pixel_6 >/dev/null 2>&1
     {
         echo "hw.ramSize=2048"
         echo "hw.cpu.ncore=2"
@@ -71,7 +71,7 @@ for port in 5580 5584; do
         tries=$((tries + 1))
         [ $tries -lt 150 ] || {
             echo "emulator-$port did not start:" >&2
-            tail -5 "$work"/*.log >&2
+            tail -n 5 "$work"/*.log >&2
             exit 1
         }
         sleep 2
@@ -80,4 +80,9 @@ done
 
 cd desktop
 export TETHER_E2E=android TETHER_ANDROID=emulator-5584 TETHER_ANDROID_SHARER=emulator-5580
-go test -count=1 -v -timeout 20m -run "${TESTS:-TestAndroid}" ./e2e
+go test -count=1 -v -timeout 20m -run "${TESTS:-TestAndroid}" ./e2e || {
+    status=$?
+    echo "The emulators' own messages:" >&2
+    grep -v 'more than one emulator' "$work"/*.log | tail -n 40 >&2
+    exit $status
+}

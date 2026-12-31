@@ -56,18 +56,7 @@ func TestAndroidConnect(t *testing.T) {
 		}
 		return false
 	}
-	ok := func(t *testing.T, args string) {
-		t.Helper()
-		if out := d.user(args); !strings.HasPrefix(out, "OK") {
-			t.Errorf("%s: %s", args, out)
-		}
-	}
-	fails := func(t *testing.T, args string) {
-		t.Helper()
-		if out := d.user(args); !strings.HasPrefix(out, "FAILED") {
-			t.Errorf("%s: %s", args, out)
-		}
-	}
+	ok, fails := d.works, d.fails
 
 	d.open()
 	d.tab("Connect")
@@ -225,9 +214,11 @@ func TestAndroidConnect(t *testing.T) {
 		fails(t, around)
 		d.screenshot("connect-always-on")
 		d.vpnSettings()
-		d.tap("Always-on VPN")
+		d.tap("Always-on VPN") // off again, which makes newer versions end the VPN
 		d.open()
-		d.tap("Disconnect")
+		if d.waitText(10*time.Second, "Scan QR code", "All apps on this phone") != "Scan QR code" {
+			d.tap("Disconnect")
+		}
 		eventually(t, "the end of the VPN", 10*time.Second, func() bool { return !d.hasTunnel() })
 		ok(t, "http http://example.com/")
 	})
@@ -236,7 +227,7 @@ func TestAndroidConnect(t *testing.T) {
 		d.open()
 		d.tap("Connect")
 		d.waitText(20*time.Second, "All apps on this phone")
-		d.shell("am start -S -W -a android.settings.VPN_SETTINGS")
+		d.shell("am force-stop com.android.settings; am start -W -a android.settings.VPN_SETTINGS")
 		d.tap("Tether Utility")
 		d.tap("Disconnect")
 		eventually(t, "the end of the VPN", 10*time.Second, func() bool { return !d.hasTunnel() })

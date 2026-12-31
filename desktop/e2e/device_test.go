@@ -66,6 +66,28 @@ func (d *device) user(args string) string {
 	return d.shell("su shell " + deviceTool + " " + args + " 2>&1 || true")
 }
 
+// works checks that a probe gets an answer. The internet itself loses a request
+// now and then, so there are three tries, and the lost ones are in the log.
+func (d *device) works(t *testing.T, args string) {
+	t.Helper()
+	for range 3 {
+		out := d.user(args)
+		if strings.HasPrefix(out, "OK") {
+			return
+		}
+		t.Logf("%s: %s", args, out)
+	}
+	t.Errorf("%s did not work", args)
+}
+
+// fails checks that a probe gets none. One try has to be enough.
+func (d *device) fails(t *testing.T, args string) {
+	t.Helper()
+	if out := d.user(args); !strings.HasPrefix(out, "FAILED") {
+		t.Errorf("%s: %s", args, out)
+	}
+}
+
 func (d *device) install(t *testing.T) {
 	apk := os.Getenv("TETHER_APK")
 	if apk == "" {
@@ -273,7 +295,8 @@ func quote(text string) string {
 // vpnSettings opens this app's page in Android's VPN settings.
 func (d *device) vpnSettings() {
 	d.t.Helper()
-	d.shell("am start -S -W -a android.settings.VPN_SETTINGS") // afresh, not the page seen last
+	// Afresh, not the page seen last.
+	d.shell("am force-stop com.android.settings; am start -W -a android.settings.VPN_SETTINGS")
 	eventually(d.t, "the list of VPNs", 20*time.Second, func() bool {
 		for _, n := range d.nodes() {
 			if strings.EqualFold(n.Desc, "Settings") { // the gear; this app has the only VPN
