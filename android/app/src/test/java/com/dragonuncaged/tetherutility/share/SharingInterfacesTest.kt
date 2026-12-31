@@ -2,13 +2,23 @@ package com.dragonuncaged.tetherutility.share
 
 import android.net.NetworkCapabilities
 import com.dragonuncaged.tetherutility.proxy.Subnet
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SharingInterfacesTest {
     private fun net(name: String, role: Role, vararg subnets: String) = Interface(name, role, subnets.map(Subnet::of))
 
@@ -89,6 +99,31 @@ class SharingInterfacesTest {
         assertEquals(listOf(Link.WIFI, Link.NONE, Link.HOTSPOT), seen.settled().toList())
         // The first answer does not wait for a second one.
         assertEquals(listOf(Link.NONE), flowOf(Link.NONE).settled().toList())
+    }
+
+    @Test
+    fun `looks at the networks only when something has changed, and then until it is over`() = runBlocking {
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        val count = AtomicInteger()
+        var link = Link.HOTSPOT
+        val seen = Channel<Link>(Channel.UNLIMITED)
+        val watch = launch(Dispatchers.Default) {
+            looks(changes.receiveAsFlow(), pause = 20) { count.incrementAndGet(); link }.collect(seen::send)
+        }
+        assertEquals("at once", Link.HOTSPOT, withTimeout(3_000) { seen.receive() })
+        delay(200)
+        assertEquals("nothing happens, so it does nothing", 1, count.get())
+
+        changes.send(Unit) // Android says so while the old address is still there
+        while (count.get() < 3) delay(1)
+        link = Link.NONE
+        assertEquals(Link.NONE, withTimeout(3_000) { seen.receive() })
+        delay(300)
+        val after = count.get()
+        delay(200)
+        assertEquals("it is over", after, count.get())
+        assertTrue("nothing else to say", seen.isEmpty)
+        watch.cancel()
     }
 
     @Test

@@ -66,13 +66,13 @@ apps send into connections to the sharing phone's proxy.
 ## Limits
 
 Under **Advanced** on the start screen you can set how many devices may use the phone at
-the same time, and after how much data sharing stops. Both are off unless you fill them
-in, and the app remembers them.
+the same time. There is no limit unless you fill it in, and the app remembers it.
 
-- A device counts until 30 seconds after its last connection. One device too many can
-  reach the app, but none of its connections work.
-- Data counts in both directions, from the start of the session. Your carrier may count
-  a little more, because the phone's own apps and the overhead come on top.
+A device counts until 90 seconds after its last connection. One device too many can reach
+the app, but none of its connections work.
+
+The app does not count data. Android does: in its data usage settings, what other devices
+use is listed under this app.
 
 ## What is supported
 
@@ -147,7 +147,7 @@ This is an experiment. Two things stand in the way, and both are Apple's:
 The app has it so that it can be tried, and says on the screen that it is an experiment. The proxy
 has the same rules as the Android app: no login unless you turn on **Require a password**
 under **Advanced**, only the public internet, no record of what is visited. It has no
-[limits](#limits) on devices or data.
+[limit](#limits) on devices.
 The password setting and its login are kept in the iPhone's keychain. The proxy listens only on
 the hotspot's own network, never on mobile data or Wi-Fi. iOS starts the hotspot's network
 when the first device joins, so until then the app shows the address iPhones have always
@@ -160,8 +160,12 @@ used, 172.20.10.1.
 - Many phones cannot be on Wi-Fi and run a hotspot at the same time.
 - Android does not tell an app who has joined the hotspot, nor its name and password. The
   app says **Connected** once a computer or another phone uses it, and goes back to the
-  instructions about 30 seconds after the last one disconnects, or after several
+  instructions about 90 seconds after the last one disconnects, or after several
   minutes if it just goes out of range or to sleep.
+- While nothing happens the app does nothing, to save the battery. It wakes up for the
+  devices that use it, and when Android reports a change of the hotspot or the Wi-Fi. A
+  computer or phone that is connected looks once a minute whether the sharing phone is
+  still there, and every 5 seconds while it is not.
 - The app never shares over a USB cable or Bluetooth.
 - You can leave the app or turn off the screen while sharing. A notification stays,
   with a button to stop.

@@ -1,18 +1,32 @@
 package com.dragonuncaged.tetherutility.share
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import androidx.core.content.ContextCompat
 import com.dragonuncaged.tetherutility.proxy.Subnet
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.SocketException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 
 /** What a network interface is used for, as far as sharing is concerned. */
 enum class Role {
@@ -90,12 +104,69 @@ private val HOTSPOT_NAME = Regex("^(ap|swlan|softap|wlan|wifi|br)")
 private val NEVER = Regex("^(rmnet|r_rmnet|ccmni|pdp|ppp|clat|v4-|tun|ipsec|dummy|lo$|rndis|usb|ncm|bt-pan|p2p)")
 
 /** What the phone could share over, for as long as somebody wants to know. */
-fun watchLink(connectivity: ConnectivityManager): Flow<Link> = flow {
-    while (true) {
-        emit(findSharePoint(currentInterfaces(connectivity))?.link ?: Link.NONE)
-        delay(500)
+fun watchLink(context: Context): Flow<Link> =
+    watchInterfaces(context).map { findSharePoint(it)?.link ?: Link.NONE }.distinctUntilChanged()
+
+/** The phone's interfaces, now and whenever they change. [hints] are more occasions to look. */
+fun watchInterfaces(context: Context, hints: Flow<Unit> = emptyFlow()): Flow<List<Interface>> {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    return looks(merge(networkChanges(context), hints)) { currentInterfaces(connectivity) }.flowOn(Dispatchers.IO)
+}
+
+/**
+ * Says that the phone's networks may have changed. Android tells apps about the networks
+ * the phone joins, and in a broadcast about its own hotspot. Neither runs while nothing
+ * happens. Changes of a network's capabilities are left out: the signal strength is one.
+ */
+private fun networkChanges(context: Context): Flow<Unit> = callbackFlow {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            trySend(Unit)
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+            trySend(Unit)
+        }
+
+        override fun onLost(network: Network) {
+            trySend(Unit)
+        }
     }
-}.settled().flowOn(Dispatchers.IO)
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            trySend(Unit)
+        }
+    }
+    // With or without internet, as in connect/Links.kt.
+    val any = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_TRUSTED).build()
+    connectivity.registerNetworkCallback(any, callback)
+    // Exported, because Android's network process is not the system itself. Only Android may
+    // send this one, and all it does here is to make the app look.
+    ContextCompat.registerReceiver(context, receiver, IntentFilter(TETHERING_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+    awaitClose {
+        connectivity.unregisterNetworkCallback(callback)
+        context.unregisterReceiver(receiver)
+    }
+}
+
+private const val TETHERING_CHANGED = "android.net.conn.TETHER_STATE_CHANGED"
+
+/**
+ * What [look] sees: at once, and for a moment after each of [changes], because Android
+ * takes a network apart step by step and reports only some of the steps.
+ */
+fun <T : Any> looks(changes: Flow<Unit>, pause: Long = 500, look: () -> T): Flow<T> = flow {
+    emit(look())
+    changes.conflate().collect {
+        repeat(LOOKS) {
+            delay(pause)
+            emit(look())
+        }
+    }
+}.settled()
+
+private const val LOOKS = 6
 
 /**
  * Passes on the first value at once, and a change when it has come twice in a row. While

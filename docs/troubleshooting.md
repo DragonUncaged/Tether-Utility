@@ -37,10 +37,10 @@ not ask, another VPN app is set to "Always-on" in Android's VPN settings. Turn t
 
 **A connected phone says "No internet from the other phone".** The sharing phone is out of reach or has
 stopped sharing. It continues by itself when this phone is on the hotspot again and the
-other one shares.
+other one shares. The app looks once a minute, and at once when you open it.
 
 **Connected, but every site is refused.** The sharing phone may have a limit on devices.
-Disconnect another one and wait 30 seconds.
+Disconnect another one and wait a minute and a half.
 
 **No internet after "Disconnect".** "Block connections without VPN" is on in Android's
 VPN settings. Turn it off there, or connect again.

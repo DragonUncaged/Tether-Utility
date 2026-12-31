@@ -20,7 +20,7 @@ sealed interface Screen {
     /** What to do on the other device. [login] is there only when that will ask for it. */
     data class Instructions(val link: Link, val login: PairingPayload.Auth?) : Screen
 
-    data class Connected(val devices: Int, val bytes: Long, val limits: ShareLimits = ShareLimits()) : Screen
+    data class Connected(val devices: Int, val limits: ShareLimits = ShareLimits()) : Screen
 }
 
 /** [link] is what the phone could share over now, or null while that is not known yet. */
@@ -33,10 +33,10 @@ fun screenFor(state: ShareState, link: Link?): Screen = when (state) {
     ShareState.Starting -> Screen.Starting
     is ShareState.Sharing ->
         // Android does not tell who has joined a hotspot, only the proxy knows who uses it.
-        if (state.stats.devices == 0) {
+        if (state.devices == 0) {
             Screen.Instructions(state.link, state.pairing.socks.auth)
         } else {
-            Screen.Connected(state.stats.devices, state.stats.bytesUp + state.stats.bytesDown, state.limits)
+            Screen.Connected(state.devices, state.limits)
         }
 }
 
@@ -48,5 +48,5 @@ fun strangersCanUse(state: ShareState): Boolean =
 enum class OtherDevice { MAC_LINUX, WINDOWS, ANDROID }
 
 /** What to type on a computer, letter for letter as in the README. */
-const val COMMAND_MAC_LINUX = "./tether.sh connect --mode local"
-const val COMMAND_WINDOWS = "powershell -ExecutionPolicy Bypass -File .\\tether.ps1 connect --mode local"
+const val COMMAND_MAC_LINUX = "./tether.sh connect"
+const val COMMAND_WINDOWS = "powershell -ExecutionPolicy Bypass -File .\\tether.ps1 connect"

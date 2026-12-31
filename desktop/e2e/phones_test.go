@@ -51,7 +51,7 @@ func TestAndroidPhones(t *testing.T) {
 	}
 
 	var address string
-	step("one phone turns on its hotspot and shares, with limits", func(t *testing.T) {
+	step("one phone turns on its hotspot and shares, with a limit", func(t *testing.T) {
 		// The emulator cannot do both, like many phones.
 		sharer.shell("svc wifi disable")
 		sharer.needMobileData()
@@ -62,7 +62,7 @@ func TestAndroidPhones(t *testing.T) {
 		sharer.waitText(20*time.Second, "Your phone's hotspot is on")
 		sharer.screenshot("share-start")
 		sharer.tap("Advanced")
-		sharer.fill("1", "0.01")
+		sharer.fill("1")
 		sharer.screenshot("share-advanced")
 		share(t)
 		sharer.screenshot("share-sharing")
@@ -113,14 +113,13 @@ func TestAndroidPhones(t *testing.T) {
 	})
 
 	// The phone still has mobile data, which must not take over.
-	step("sharing stops at its data limit, and the other phone is offline", func(t *testing.T) {
+	step("sharing stops, and the other phone is offline", func(t *testing.T) {
 		check := guest.watch(t, address)
-		eventually(t, "the end of the data", 2*time.Minute, func() bool {
-			guest.user("http https://proof.ovh.net/files/10Mb.dat")
-			return slices.ContainsFunc(sharer.texts(), func(s string) bool { return strings.HasPrefix(s, "The data limit you set is used up") })
-		})
-		sharer.screenshot("share-data-limit")
-		guest.waitText(40*time.Second, "No internet from the other phone")
+		guest.shell("input keyevent KEYCODE_HOME")
+		sharer.tap("Stop sharing")
+		sharer.waitText(10*time.Second, "Your phone's hotspot is on")
+		guest.open() // it looks then, and does not wait for the next time
+		guest.waitText(15*time.Second, "No internet from the other phone")
 		guest.screenshot("connect-phone-lost")
 		for _, probe := range []string{"http http://example.com/", "dns tether-lost-test.example.com 1.0.0.1", "send tcp6 [2606:4700:4700::1111]:443"} {
 			guest.fails(t, probe)
@@ -174,8 +173,40 @@ func TestAndroidPhones(t *testing.T) {
 		guest.works(t, "dns tether-login-test.example.com 1.0.0.1")
 		check()
 		guest.tap("Disconnect")
-		sharer.tap("Stop sharing")
 	})
+
+	// Nobody looks at the app meanwhile, so the service has to notice by itself.
+	unseen := func(t *testing.T, change string, want ...string) {
+		sharer.shell("input keyevent KEYCODE_HOME")
+		if !sharer.isSharing() {
+			t.Fatal("it is not sharing")
+		}
+		sharer.shell(change)
+		eventually(t, "the end of sharing", 10*time.Second, func() bool { return !sharer.isSharing() })
+		sharer.open()
+		sharer.waitText(10*time.Second, want...)
+	}
+	const lost = "The hotspot or Wi-Fi went off, so sharing has stopped"
+
+	step("losing the hotspot ends sharing", func(t *testing.T) {
+		unseen(t, "cmd wifi stop-softap", lost)
+		sharer.screenshot("share-hotspot-lost")
+	})
+
+	step("so does another Wi-Fi without a password", func(t *testing.T) {
+		sharer.shell("svc wifi enable")
+		sharer.waitText(60*time.Second, "Your phone is on Wi-Fi")
+		sharer.tap("Advanced")
+		sharer.tap("Require a password") // off again
+		share(t)
+		// The same Wi-Fi with the same address, but for Android it is a new one.
+		unseen(t, "svc wifi disable; svc wifi enable", lost, "The phone is now on another network")
+	})
+}
+
+// isSharing asks Android, not the app.
+func (d *device) isSharing() bool {
+	return strings.Contains(d.shell("dumpsys activity services "+appID), "ShareService")
 }
 
 // detail returns the value next to a label.

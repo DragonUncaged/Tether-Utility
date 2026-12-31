@@ -80,7 +80,8 @@ class MainActivity : ComponentActivity() {
         login = ShareService.loginStore(this).load()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                watchLink(getSystemService(ConnectivityManager::class.java)).collect { link = it }
+                ConnectService.look()
+                watchLink(this@MainActivity).collect { link = it }
             }
         }
         val app = packageManager.getPackageInfo(packageName, 0)
@@ -129,23 +130,22 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Share(state: ShareState, onOtherPhone: () -> Unit) {
         var devices by rememberSaveable { mutableStateOf(settings.getString(DEVICES, null).orEmpty()) }
-        var gigabytes by rememberSaveable { mutableStateOf(settings.getString(GIGABYTES, null).orEmpty()) }
         var device by rememberSaveable {
             val last = settings.getString(OTHER_DEVICE, null)
             mutableStateOf(OtherDevice.entries.find { it.name == last } ?: OtherDevice.MAC_LINUX)
         }
         ShareScreen(
-            state, link, login, LimitsForm(devices, gigabytes), device, version,
+            state, link, login, LimitsForm(devices), device, version,
             // The service reads the file, so show only what is in there.
             onLogin = { if (ShareService.loginStore(this).save(it)) login = it },
-            onLimits = { devices = it.devices; gigabytes = it.gigabytes },
+            onLimits = { devices = it.devices },
             onDevice = {
                 device = it
                 settings.edit { putString(OTHER_DEVICE, it.name) }
             },
             onHotspotSettings = ::openHotspotSettings,
             onStart = {
-                settings.edit { putString(DEVICES, devices).putString(GIGABYTES, gigabytes) }
+                settings.edit { putString(DEVICES, devices) }
                 share()
             },
             onStop = { ShareService.stop(this) },
@@ -219,7 +219,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startSharing() {
-        val limits = LimitsForm(settings.getString(DEVICES, null).orEmpty(), settings.getString(GIGABYTES, null).orEmpty())
+        val limits = LimitsForm(settings.getString(DEVICES, null).orEmpty())
         ShareService.start(this, limits.limits() ?: ShareLimits())
     }
 
@@ -302,7 +302,6 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val PENDING_TARGET = "target"
         const val DEVICES = "devices"
-        const val GIGABYTES = "gigabytes"
         const val OTHER_DEVICE = "other_device"
     }
 }

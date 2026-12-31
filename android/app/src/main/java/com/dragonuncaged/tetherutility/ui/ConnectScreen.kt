@@ -1,6 +1,5 @@
 package com.dragonuncaged.tetherutility.ui
 
-import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -25,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -164,14 +162,11 @@ private fun Input(
 
 @Composable
 private fun Connected(state: ConnectState.Connected) {
-    val context = LocalContext.current
     Headline(R.string.connected)
     Text(stringResource(R.string.connected_detail))
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            state.phone?.let { Detail(R.string.other_phone, it) }
-            Detail(R.string.sent, Formatter.formatShortFileSize(context, state.sent))
-            Detail(R.string.received, Formatter.formatShortFileSize(context, state.received))
+    state.phone?.let {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) { Detail(R.string.other_phone, it) }
         }
     }
 }

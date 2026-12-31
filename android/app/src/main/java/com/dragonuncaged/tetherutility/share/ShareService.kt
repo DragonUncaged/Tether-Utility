@@ -30,10 +30,15 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -61,10 +66,7 @@ class ShareService : LifecycleService() {
                     if (ConnectService.state.value !is ConnectState.Stopped) {
                         finish(ShareError.CONNECTED)
                     } else {
-                        limits = ShareLimits(
-                            intent.getIntExtra(EXTRA_DEVICES, 0).takeIf { it > 0 },
-                            intent.getLongExtra(EXTRA_BYTES, 0).takeIf { it > 0 },
-                        )
+                        limits = ShareLimits(intent.getIntExtra(EXTRA_DEVICES, 0).takeIf { it > 0 })
                         mutableState.value = ShareState.Starting
                         work = lifecycleScope.launch { share() }
                     }
@@ -90,12 +92,14 @@ class ShareService : LifecycleService() {
         val login = loginStore(this).load()
         if (!login.isUsable) return finish(ShareError.LOGIN)
         val credentials = login.credentials()
+        val proxyChanges = MutableStateFlow(0)
         val proxy = Socks5Server(
             point.subnet.address,
             credentials,
             InternetOnly(::localNetworks),
             peers = { it in point.subnet },
-            limits = Limits(devices = limits.devices ?: Int.MAX_VALUE, bytes = limits.bytes ?: Long.MAX_VALUE),
+            limits = Limits(devices = limits.devices ?: Int.MAX_VALUE),
+            changed = { proxyChanges.update { it + 1 } },
         )
         // Closing sockets counts as network use, which the main thread must not do. The
         // proxy may use up all threads, so the one that closes it has to exist first.
@@ -127,28 +131,28 @@ class ShareService : LifecycleService() {
             ),
             quota = limits.devices?.let(PairingPayload::Quota),
         )
-        var link = point.link
         var shownDevices = -1
-        while (true) {
-            val stats = proxy.stats()
-            mutableState.value = ShareState.Sharing(pairing, link, stats, limits)
-            if (stats.devices != shownDevices) {
-                shownDevices = stats.devices
+        // Everything here waits for something to happen. A device that comes or goes is also an
+        // occasion to look at the networks, in case Android did not report a change.
+        val networks = watchInterfaces(this, hints = proxyChanges.drop(1).map {})
+        val error = combine(networks, proxyChanges) { now, _ ->
+            endOf(point, now, open = credentials == null)?.let { return@combine it }
+            if (!proxy.isRunning) return@combine ShareError.PROXY
+            val devices = proxy.stats().devices
+            mutableState.value = ShareState.Sharing(pairing, linkOf(point, now), devices, limits)
+            if (devices != shownDevices) {
+                shownDevices = devices
                 showNotification(
-                    if (shownDevices == 0) {
+                    if (devices == 0) {
                         getString(R.string.notification_waiting)
                     } else {
-                        resources.getQuantityString(R.plurals.notification_devices, shownDevices, shownDevices)
+                        resources.getQuantityString(R.plurals.notification_devices, devices, devices)
                     },
                 )
             }
-            delay(1000)
-            val now = withContext(Dispatchers.IO) { currentInterfaces(connectivity) }
-            endOf(point, now, open = credentials == null)?.let { return finish(it) }
-            link = linkOf(point, now)
-            if (proxy.isUsedUp) return finish(ShareError.DATA_LIMIT)
-            if (!proxy.isRunning) return finish(ShareError.PROXY)
-        }
+            null
+        }.filterNotNull().first()
+        finish(error)
     }
 
     @Volatile
@@ -224,7 +228,6 @@ class ShareService : LifecycleService() {
         private const val ACTION_START = "start"
         private const val ACTION_STOP = "stop"
         private const val EXTRA_DEVICES = "devices"
-        private const val EXTRA_BYTES = "bytes"
         private const val CHANNEL = "sharing"
         private const val NOTIFICATION_ID = 1
         private val PORTS = 1080..1089
@@ -239,7 +242,6 @@ class ShareService : LifecycleService() {
             Intent(context, ShareService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_DEVICES, limits.devices ?: 0)
-                .putExtra(EXTRA_BYTES, limits.bytes ?: 0L),
         )
 
         fun stop(context: Context) {

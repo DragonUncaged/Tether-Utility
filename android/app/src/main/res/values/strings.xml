@@ -21,10 +21,8 @@
     <string name="login_invalid">Enter a username and a password of at most 63 characters each. Some letters and emoji count as more than one.</string>
     <string name="limit_devices">Devices at the same time</string>
     <string name="limit_devices_wrong">Enter a number from 1 to 64, or leave it empty.</string>
-    <string name="limit_data">Stop sharing after this many GB</string>
-    <string name="limit_data_wrong">Enter a number such as 2 or 0.5, or leave it empty.</string>
     <string name="no_limit">No limit</string>
-    <string name="used_of_limit">%1$s of %2$s</string>
+    <string name="used_of_limit">%1$d of %2$d</string>
     <string name="carrier_note">Your carrier\'s terms still apply to the data you share.</string>
     <string name="version">Version %1$s (%2$d)</string>
 
@@ -41,7 +39,6 @@
     <string name="login_when_asked">When it asks for a login, type:</string>
     <string name="connected">Connected</string>
     <string name="devices">Devices</string>
-    <string name="data_used">Data used</string>
     <string name="strangers_note">Anyone on this Wi-Fi can use the phone\'s internet through the app. To prevent that, stop sharing and turn on “Require a password” under Advanced.</string>
     <string name="connection_details">Connection details</string>
     <string name="address">Address</string>
@@ -55,7 +52,6 @@
     <string name="copied">Pairing text copied</string>
 
     <string name="error_connected">This phone is using another phone\'s internet. Disconnect first, then share.</string>
-    <string name="error_data_limit">The data limit you set is used up, so sharing has stopped.</string>
     <string name="error_network_lost">The hotspot or Wi-Fi went off, so sharing has stopped.</string>
     <string name="error_network_changed">The phone is now on another network, so sharing without a password has stopped. Start it again if you want to share here too.</string>
     <string name="error_proxy">The app could not open a port to share through. Try again.</string>
@@ -88,8 +84,6 @@
     <string name="connect_note">Android asks once whether to allow a VPN. That is how the app reaches the traffic of your other apps. The app sends it to the other phone and nowhere else.</string>
     <string name="connecting">Connecting…</string>
     <string name="connected_detail">All apps on this phone use the other phone\'s internet. If it disappears, they are offline until it is back or you disconnect.</string>
-    <string name="sent">Sent</string>
-    <string name="received">Received</string>
     <string name="blocked">No internet from the other phone</string>
     <string name="blocked_not_found">The other phone does not answer. Is sharing on there, and is this phone on its hotspot?</string>
     <string name="blocked_detail">Nothing goes over this phone\'s own connection meanwhile. It continues by itself when the other phone is back. To use this phone\'s own internet again, tap “Disconnect”.</string>

@@ -1,7 +1,6 @@
 package com.dragonuncaged.tetherutility.ui
 
 import android.os.Build
-import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -246,28 +245,18 @@ private fun Advanced(
             LoginField(R.string.password, login.pass, KeyboardType.Password) { onLogin(login.copy(pass = it)) }
             if (!login.isUsable) Text(stringResource(R.string.login_invalid), color = MaterialTheme.colorScheme.error)
         }
-        Limit(R.string.limit_devices, R.string.limit_devices_wrong, limits.devices, limits.devicesAreWrong) {
-            onLimits(limits.copy(devices = it))
-        }
-        Limit(R.string.limit_data, R.string.limit_data_wrong, limits.gigabytes, limits.gigabytesAreWrong) {
-            onLimits(limits.copy(gigabytes = it))
-        }
+        OutlinedTextField(
+            limits.devices,
+            { onLimits(limits.copy(devices = it)) },
+            Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.limit_devices)) },
+            placeholder = { Text(stringResource(R.string.no_limit)) },
+            supportingText = if (limits.devicesAreWrong) ({ Text(stringResource(R.string.limit_devices_wrong)) }) else null,
+            isError = limits.devicesAreWrong,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
     }
-}
-
-@Composable
-private fun Limit(label: Int, problem: Int, value: String, isWrong: Boolean, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value,
-        onChange,
-        Modifier.fillMaxWidth(),
-        label = { Text(stringResource(label)) },
-        placeholder = { Text(stringResource(R.string.no_limit)) },
-        supportingText = if (isWrong) ({ Text(stringResource(problem)) }) else null,
-        isError = isWrong,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-    )
 }
 
 /** The way to the app's other job. */
@@ -305,7 +294,6 @@ private fun ErrorCard(error: ShareError) {
         ShareError.LOGIN -> R.string.login_invalid
         ShareError.PROXY -> R.string.error_proxy
         ShareError.CONNECTED -> R.string.error_connected
-        ShareError.DATA_LIMIT -> R.string.error_data_limit
     }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer)) {
         Text(stringResource(message), Modifier.padding(16.dp))
@@ -380,16 +368,10 @@ private fun Command(command: String) {
 
 @Composable
 private fun Usage(screen: Screen.Connected) {
-    val context = LocalContext.current
-    fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
-
-    @Composable
-    fun of(value: String, limit: String?) = if (limit == null) value else stringResource(R.string.used_of_limit, value, limit)
+    val limit = screen.limits.devices
+    val devices = if (limit == null) "${screen.devices}" else stringResource(R.string.used_of_limit, screen.devices, limit)
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Detail(R.string.devices, of(screen.devices.toString(), screen.limits.devices?.toString()))
-            Detail(R.string.data_used, of(size(screen.bytes), screen.limits.bytes?.let(::size)))
-        }
+        Column(Modifier.padding(16.dp)) { Detail(R.string.devices, devices) }
     }
 }
 

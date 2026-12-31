@@ -14,27 +14,26 @@ private object Engine {
     external fun run(config: ByteArray, tun: Int): Int
 
     external fun stop()
-
-    external fun traffic(): LongArray
 }
 
 /**
  * One run of the engine on the VPN's file descriptor, which stays the caller's:
- * it must stay open until [close] has returned.
+ * it must stay open until [close] has returned. [onEnd] is called on another thread.
  */
-class EngineRun(config: String, tun: Int) {
+class EngineRun(config: String, tun: Int, onEnd: () -> Unit) {
     @Volatile
     private var closed = false
+
+    @Volatile
+    var isRunning = true
+        private set
 
     private val thread = Thread({
         // The engine keeps its state in global variables, so there can only be one.
         ONE.withLock { if (!closed) Engine.run(config.toByteArray(), tun) }
+        isRunning = false
+        onEnd()
     }, "engine").apply { start() }
-
-    val isRunning: Boolean get() = thread.isAlive
-
-    /** Bytes sent and received by the phone's apps. */
-    fun traffic(): Pair<Long, Long> = Engine.traffic().let { (sent, received) -> sent to received }
 
     /** Takes a moment, so do not call it on the main thread. */
     fun close() {

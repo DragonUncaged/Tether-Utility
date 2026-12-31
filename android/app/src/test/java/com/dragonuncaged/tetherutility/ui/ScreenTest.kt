@@ -1,7 +1,6 @@
 package com.dragonuncaged.tetherutility.ui
 
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
-import com.dragonuncaged.tetherutility.proxy.ProxyStats
 import com.dragonuncaged.tetherutility.share.Link
 import com.dragonuncaged.tetherutility.share.ShareError
 import com.dragonuncaged.tetherutility.share.ShareLimits
@@ -15,8 +14,8 @@ import org.junit.Test
 class ScreenTest {
     private val login = PairingPayload.Auth("user", "pass")
 
-    private fun sharing(link: Link, auth: PairingPayload.Auth? = null, stats: ProxyStats = ProxyStats()) = ShareState.Sharing(
-        PairingPayload.create("Phone", null, PairingPayload.Socks("192.168.43.1", 1080, auth)), link, stats,
+    private fun sharing(link: Link, auth: PairingPayload.Auth? = null, devices: Int = 0) = ShareState.Sharing(
+        PairingPayload.create("Phone", null, PairingPayload.Socks("192.168.43.1", 1080, auth)), link, devices,
     )
 
     @Test
@@ -53,12 +52,11 @@ class ScreenTest {
 
     @Test
     fun `a device that uses the phone replaces the instructions until it is gone`() {
-        val used = ProxyStats(devices = 2, connections = 0, bytesUp = 30, bytesDown = 12)
-        assertEquals(Screen.Connected(2, 42), screenFor(sharing(Link.HOTSPOT, login, used), Link.HOTSPOT))
+        val used = sharing(Link.HOTSPOT, login, devices = 2)
+        assertEquals(Screen.Connected(2), screenFor(used, Link.HOTSPOT))
         val limits = ShareLimits(devices = 3)
-        assertEquals(Screen.Connected(2, 42, limits), screenFor(sharing(Link.HOTSPOT, login, used).copy(limits = limits), Link.HOTSPOT))
-        val gone = used.copy(devices = 0)
-        assertEquals(Screen.Instructions(Link.HOTSPOT, login), screenFor(sharing(Link.HOTSPOT, login, gone), Link.HOTSPOT))
+        assertEquals(Screen.Connected(2, limits), screenFor(used.copy(limits = limits), Link.HOTSPOT))
+        assertEquals(Screen.Instructions(Link.HOTSPOT, login), screenFor(used.copy(devices = 0), Link.HOTSPOT))
     }
 
     @Test
