@@ -2,8 +2,9 @@
 
 Use your Android phone's internet on your computer.
 
-> Tried on one real Android phone with a Mac, for one app at a time. Not tried on Windows
-> yet, or for a whole Mac. See [what was tested](docs/development.md#what-was-tested).
+> An earlier version was tried on one real Android phone with a Mac, for one app at a time;
+> this version only on an emulator. Not tried on Windows, or for a whole Mac.
+> See [what was tested](docs/development.md#what-was-tested).
 
 ## 1. Put the app on your phone
 
@@ -15,6 +16,20 @@ You need an Android phone (8.0 or newer) and a computer with macOS, Linux, or Wi
 
    ```sh
    git clone https://github.com/DragonUncaged/Tether-Utility.git
+   ```
+
+4. While the computer still has its normal internet, open a terminal in the `desktop` folder and run this once.
+
+   macOS and Linux:
+
+   ```sh
+   ./tether.sh help
+   ```
+
+   Windows, in PowerShell:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\tether.ps1 help
    ```
 
 ## 2. Start sharing on the phone

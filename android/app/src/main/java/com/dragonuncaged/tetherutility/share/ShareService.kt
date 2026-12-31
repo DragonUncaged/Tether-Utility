@@ -113,10 +113,11 @@ class ShareService : LifecycleService() {
                 credentials?.let { PairingPayload.Auth(it.user, it.pass) },
             ),
         )
+        var link = point.link
         var shownDevices = -1
         while (true) {
             val stats = proxy.stats()
-            mutableState.value = ShareState.Sharing(pairing, point.link, stats)
+            mutableState.value = ShareState.Sharing(pairing, link, stats)
             if (stats.devices != shownDevices) {
                 shownDevices = stats.devices
                 showNotification(
@@ -130,6 +131,7 @@ class ShareService : LifecycleService() {
             delay(1000)
             val now = withContext(Dispatchers.IO) { currentInterfaces(connectivity) }
             endOf(point, now, open = credentials == null)?.let { return finish(it) }
+            link = linkOf(point, now)
             if (!proxy.isRunning) return finish(ShareError.PROXY)
         }
     }

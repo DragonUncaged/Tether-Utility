@@ -53,7 +53,7 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 90 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 58 unit tests for the proxy, address rules, network choice, the screens, the password setting and QR codes; lint with warnings as errors; debug build | pass |
+| Android app | 59 unit tests for the proxy, address rules, network choice, the screens, the password setting and QR codes; lint with warnings as errors; debug build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot and over a joined Wi-Fi, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
@@ -79,6 +79,7 @@ through the app alone all worked.
 - on the real phone: the screens as they are now, the button that opens the hotspot
   settings, sharing without a login and `connect` finding the phone by itself
 - the app with TalkBack
+- the app on a Wi-Fi that the phone joined without internet, such as a camera's
 - on the real phone: whether it was on mobile data or on Wi-Fi during the test, its
   Android version, the screen being off, UDP, and whole-computer mode
 - whole-computer mode on a real Mac, and on a Linux desktop outside a container
@@ -123,4 +124,4 @@ through the app alone all worked.
 - `android/unfinished/phone-to-phone/`: using a sharing phone from another phone. Not
   part of the app.
 - `ios/`: a sketch for using a sharing phone from an iPhone. Never built.
-- IPv6 through the tunnel, a limit on data or devices, and choosing the hotspot's name.
+- IPv6 through the tunnel, and a limit on data or devices.

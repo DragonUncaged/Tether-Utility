@@ -32,7 +32,7 @@
     <string name="connected">Connected</string>
     <string name="devices">Devices</string>
     <string name="data_used">Data used</string>
-    <string name="strangers_note">Anyone on this Wi-Fi can use the phone\'s internet through the app. “Require a password” under Advanced prevents that.</string>
+    <string name="strangers_note">Anyone on this Wi-Fi can use the phone\'s internet through the app. To prevent that, stop sharing and turn on “Require a password” under Advanced.</string>
     <string name="connection_details">Connection details</string>
     <string name="address">Address</string>
     <string name="port">Port</string>
