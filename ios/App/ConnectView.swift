@@ -99,8 +99,8 @@ struct ConnectView: View {
             otherWays
         case let .login(_, refused): login(refused)
         case .busy: Waiting()
-        case let .connected(bytes):
-            Section { LabeledContent("Data used", value: dataUsed(bytes)) } footer: {
+        case .connected:
+            Section { Text("All of this iPhone's internet goes through the other phone.") } footer: {
                 Text("Disconnect before you update this app, or this iPhone may stay offline until it restarts.")
             }
             connectionDetails

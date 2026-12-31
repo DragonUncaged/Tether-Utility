@@ -297,8 +297,6 @@ struct SocksServerTests {
             for try await intact in group { #expect(intact) }
         }
         #expect(eventually { s.stats.connections == 0 })
-        #expect(s.stats.bytesUp == 40 * 200_000)
-        #expect(s.stats.bytesDown == 40 * 200_000)
         #expect(s.stats.devices == 1)
     }
 
@@ -384,6 +382,60 @@ struct SocksServerTests {
         #expect(d.count(now: 300, linger: 100) == 0)
     }
 
+    @Test func saysWhenTheNumberOfDevicesChangesAndWhenToLookAgain() {
+        var d = Devices()
+        let a = IPAddress("172.20.10.2")!
+        func look(_ now: TimeInterval, _ changed: Bool, until: TimeInterval = .infinity, _ line: Int = #line) {
+            let answer = d.changed(now: now, linger: 100)
+            #expect(answer == changed && d.until == until, "line \(line)")
+        }
+        look(0, false)
+        d.opened(a, now: 0)
+        look(0, false)
+        d.requested(a)
+        look(0, true)
+        d.opened(a, now: 1) // a second connection is no second device
+        look(1, false)
+        d.closed(a, now: 5); d.closed(a, now: 7)
+        look(7, false, until: 107)
+        look(106, false, until: 107)
+        look(107, true)
+    }
+
+    @Test func tellsWhenADeviceComesAndGoesAndSleepsInBetween() async throws {
+        try await blocking {
+            let (echo, count) = (TestServer.echo(), Counter())
+            var limits = SocksLimits()
+            (limits.handshakeTimeout, limits.deviceLinger) = (0.4, 0.4)
+            let server = SocksServer(credentials: nil, targets: TargetPolicy { _ in true }, limits: limits)
+            server.devicesChanged = { count.add() }
+            try server.start(address: loopback, port: 0)
+            defer { server.stop() }
+            /// How long the server sleeps now if nobody says anything.
+            func rest() -> TimeInterval? {
+                let (answer, done) = (Box<TimeInterval?>(0), DispatchSemaphore(value: 0))
+                server.events.post { answer.value = server.tick(); done.signal() }
+                done.wait()
+                return answer.value
+            }
+            #expect(rest() == nil)
+            let c = try TestSocket.connect(server.port)
+            c.send([5, 1, 0])
+            _ = try c.read(2)
+            #expect(count.value == 0)
+            _ = try c.ask(1, loopback, echo.port)
+            #expect(eventually { count.value == 1 })
+            #expect(eventually { (rest() ?? 0) > 200 }, "an open connection only has its 300 seconds")
+            c.send([1])
+            #expect(try c.read(1) == [1])
+            c.close()
+            #expect(eventually { server.stats.connections == 0 })
+            #expect((rest() ?? 9) <= 0.4)
+            #expect(eventually { count.value == 2 })
+            #expect(server.stats.devices == 0 && rest() == nil)
+        }
+    }
+
     @Test func aDeviceThatOnlyLooksForThePhoneDoesNotCountAndOneThatChecksOnItStays() async throws {
         try await blocking {
             let echo = TestServer.echo()
@@ -404,7 +456,7 @@ struct SocksServerTests {
             _ = try used.ask(1, loopback, echo.port)
             #expect(s.stats.devices == 1)
             used.close()
-            // The desktop command says hello every few seconds, also when nothing is loaded.
+            // A connected device says hello now and then, also when nothing is loaded.
             for _ in 0..<8 {
                 usleep(100_000)
                 try greet()
@@ -431,7 +483,6 @@ struct SocksServerTests {
             #expect(mine.exchange(say("hi"), with: relay.port) == say("hi"))
             let named = [0, 0, 0, 3, 4] + "echo".utf8 + [UInt8(echo.port >> 8), UInt8(echo.port & 255)]
             #expect(mine.exchange(named + "yo".utf8, with: relay.port) == say("yo"))
-            #expect(eventually { s.stats.bytesUp == 4 && s.stats.bytesDown == 4 })
 
             #expect(TestSocket.udp().exchange(say("no"), with: relay.port, wait: 0.3) == nil, "another socket")
             var fragment = say("no")
@@ -580,8 +631,10 @@ struct ShareSessionTests {
     // This computer's loopback interface plays the hotspot.
     private let link = Link(interface: "lo0", index: if_nametoindex("lo0"), subnet: Subnet("127.0.0.1/8"))
 
+    private let changes = Counter()
+
     private func session(_ port: Int, _ hotspot: Hotspot, _ login: Credentials? = nil) -> ShareSession {
-        ShareSession(port: port, login: login, hotspot: { hotspot.link }) { login, _ in
+        ShareSession(port: port, login: login, hotspot: { hotspot.link }, changed: { [changes] in changes.add() }) { login, _ in
             SocksServer(credentials: login, targets: TargetPolicy { _ in true }, resolver: resolver())
         }
     }
@@ -591,16 +644,20 @@ struct ShareSessionTests {
         try await blocking { [self] in
             let (port, hotspot, echo) = (TestSocket.udp().port, Hotspot(), TestServer.echo())
             let session = session(port, hotspot, login)
-            session.start(every: 0.05)
+            try session.start()
             defer { session.stop() }
             #expect(session.status.login == login)
             #expect(session.status.phase == .waitingForHotspot)
             #expect(session.status.host == "172.20.10.1")
             #expect(throws: SocketError.self) { try TestSocket.connect(port) }
 
-            for round in 1...2 {
+            for _ in 1...2 {
                 hotspot.link = link
-                #expect(eventually { session.status.phase == .sharing })
+                session.lookNow()
+                #expect(session.status.phase == .sharing)
+                let before = changes.value
+                session.lookNow() // some other network has changed
+                #expect(changes.value == before)
                 #expect(session.status.host == "127.0.0.1")
                 let c = try TestSocket.connect(port)
                 if let login {
@@ -612,10 +669,13 @@ struct ShareSessionTests {
                 #expect(try c.ask(1, loopback, echo.port).code == 0)
                 c.send([1, 2, 3])
                 #expect(try c.read(3) == [1, 2, 3])
+                #expect(eventually { changes.value == before + 1 }, "a device came")
+                #expect(session.status.stats.devices == 1)
                 hotspot.link = nil
+                session.lookNow()
                 #expect(try c.isClosed())
-                #expect(eventually { session.status.phase == .waitingForHotspot })
-                #expect(session.status.stats.bytesUp == Int64(3 * round))
+                #expect(session.status.phase == .waitingForHotspot)
+                #expect(changes.value == before + 2)
             }
         }
     }
@@ -626,13 +686,70 @@ struct ShareSessionTests {
             let hotspot = Hotspot()
             hotspot.link = link
             let session = session(other!.port, hotspot)
-            session.start(every: 0.05)
+            try session.start(retryAfter: 0.05)
             defer { session.stop() }
-            #expect(eventually { session.status.phase == .portTaken })
+            #expect(session.status.phase == .portTaken)
             other = nil
             #expect(eventually { session.status.phase == .sharing })
+            #expect(changes.value == 2, "tries that change nothing are not told")
         }
     }
+
+    @Test func listensOnlyToMessagesAboutAddresses() async throws {
+        try await blocking {
+            var pair: [Int32] = [-1, -1]
+            #expect(socketpair(AF_UNIX, SOCK_DGRAM, 0, &pair) == 0)
+            pair.forEach(prepare)
+            let (count, end) = (Counter(), TestSocket(fd: pair[1]))
+            let queue = DispatchQueue(label: "events")
+            let events = NetworkEvents(pair[0], on: queue) { count.add() }
+            func say(_ type: Int32) { end.send([4, 0, 5, UInt8(type)]) }
+            say(RTM_ADD); say(RTM_DELETE)
+            usleep(100_000)
+            #expect(count.value == 0)
+            for (i, type) in [RTM_NEWADDR, RTM_DELADDR, RTM_IFINFO].enumerated() {
+                say(type)
+                #expect(eventually { count.value == i + 1 })
+            }
+            withExtendedLifetime(events) {}
+        }
+    }
+
+    #if os(macOS)
+    /// Makes a real network like the one of an iPhone's hotspot, so it needs a computer
+    /// where nobody minds and sudo asks for no password. GitHub's are like that.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TETHER_CHANGE_NETWORK"] == "1"))
+    func seesARealHotspotComeAndGo() async throws {
+        try await blocking { [changes] in
+            func ifconfig(_ arguments: String...) throws {
+                let process = Process()
+                process.executableURL = URL(filePath: "/usr/bin/sudo")
+                process.arguments = ["-n", "/sbin/ifconfig", "bridge77"] + arguments
+                try process.run()
+                process.waitUntilExit()
+                try #require(process.terminationStatus == 0)
+            }
+            let session = ShareSession(port: TestSocket.udp().port, login: nil) { changes.add() }
+            try session.start()
+            defer { session.stop() }
+            #expect(session.status.phase == .waitingForHotspot)
+            for _ in 1...2 {
+                try ifconfig("create")
+                do {
+                    try ifconfig("inet", "172.20.10.1/28", "up")
+                    #expect(eventually { session.status.phase == .sharing })
+                    #expect(session.status.host == "172.20.10.1")
+                } catch {
+                    try? ifconfig("destroy")
+                    throw error
+                }
+                try ifconfig("destroy")
+                #expect(eventually { session.status.phase == .waitingForHotspot })
+            }
+            #expect(changes.value == 4)
+        }
+    }
+    #endif
 }
 
 struct ConnectDetailsTests {

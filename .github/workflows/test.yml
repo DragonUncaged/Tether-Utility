@@ -161,6 +161,8 @@ jobs:
           cache-dependency-path: desktop/go.sum
       - run: xcodebuild -version -sdk iphoneos
       - name: Test the package with the real engine on macOS
+        env:
+          TETHER_CHANGE_NETWORK: 1 # makes and removes a network like an iPhone hotspot
         run: scripts/test.sh ios
       # The steps below run after a failure too, to show everything that is wrong at once.
       - name: Pick a simulator

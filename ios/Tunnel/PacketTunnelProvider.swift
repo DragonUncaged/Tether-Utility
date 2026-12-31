@@ -11,9 +11,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     )
 
     private let queue = DispatchQueue(label: "provider")
+    private let signal = StatusSignal()
     // All below belongs to the queue.
     private var connection: (details: ConnectDetails, link: Link)?
-    private var engine: TunnelEngine?
+    private var engine: TunnelEngine? {
+        didSet { if (engine == nil) != (oldValue == nil) { signal.post() } }
+    }
     private var session: ShareSession?
     /// Which start this is. A stop counts too, so what an earlier start still waits for
     /// comes to nothing.
@@ -57,13 +60,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             if let session {
                 completionHandler?(try? JSONEncoder().encode(TunnelStatus.sharing(session.status)))
             } else if let connection {
-                let traffic = engine?.traffic ?? .init()
                 let failure = engine == nil ? TunnelFailure.engineFailed : nil
                 // Waits for the phone, so not on the queue.
                 DispatchQueue.global().async {
                     let details = connection.details
                     let problem = failure ?? details.check(over: connection.link.index, timeout: 3)
-                    let status = ConnectionStatus(host: details.host, port: details.port, traffic: traffic, problem: problem)
+                    let status = ConnectionStatus(host: details.host, port: details.port, problem: problem)
                     completionHandler?(try? JSONEncoder().encode(TunnelStatus.connected(status)))
                 }
             } else {
@@ -168,8 +170,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             queue.async { [self] in
                 guard attempt == self.attempt else { return done(CancellationError()) }
                 if let error { return done(error) }
-                let session = ShareSession(port: usualPorts.lowerBound, login: login)
-                session.start()
+                let session = ShareSession(port: usualPorts.lowerBound, login: login) { [signal] in signal.post() }
+                do { try session.start() } catch { return done(error) }
                 self.session = session
                 done(nil)
             }

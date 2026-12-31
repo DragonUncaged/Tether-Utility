@@ -38,11 +38,8 @@ struct ShareView: View {
         case let .instructions(login, waiting):
             instructions(login, waiting)
             connectionDetails(showsLogin: false)
-        case let .connected(devices, bytes):
-            Section {
-                LabeledContent("Devices", value: String(devices))
-                LabeledContent("Data used", value: dataUsed(bytes))
-            }
+        case let .connected(devices):
+            Section { LabeledContent("Devices", value: String(devices)) }
             connectionDetails(showsLogin: true)
         case let .portTaken(port):
             Problem(text: String(localized: "Another app uses port \(String(port)). Close it, and this goes on by itself."))

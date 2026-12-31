@@ -79,5 +79,3 @@ struct Field: View {
         }
     }
 }
-
-func dataUsed(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }

@@ -10,16 +10,20 @@ public final class ShareSession: @unchecked Sendable {
     private let port: Int
     private let hotspot: @Sendable () -> Link?
     private let makeServer: @Sendable (Credentials?, Link) -> SocksServer
+    private let changed: @Sendable () -> Void
     private let queue = DispatchQueue(label: "share")
-    private var timer: (any DispatchSourceTimer)?
+    // All below belongs to the queue.
+    private var events: NetworkEvents?
+    private var retry: DispatchWorkItem?
+    private var retryAfter: TimeInterval = 2
     private var link: Link?
     private var server: SocksServer?
     private var portTaken = false
-    private var earlier = ShareStats() // what former servers of this session carried
 
-    public convenience init(port: Int, login: Credentials?) {
+    /// `changed` is called whenever `status` may be another one.
+    public convenience init(port: Int, login: Credentials?, changed: @escaping @Sendable () -> Void) {
         let networks = LocalNetworks { Interface.current().flatMap(\.subnets) }
-        self.init(port: port, login: login, hotspot: { Link.hotspot(Interface.current()) }) { login, link in
+        self.init(port: port, login: login, hotspot: { Link.hotspot(Interface.current()) }, changed: changed) { login, link in
             SocksServer(
                 credentials: login,
                 targets: .internetOnly { networks.subnets },
@@ -30,71 +34,109 @@ public final class ShareSession: @unchecked Sendable {
 
     init(
         port: Int, login: Credentials?, hotspot: @escaping @Sendable () -> Link?,
+        changed: @escaping @Sendable () -> Void = {},
         makeServer: @escaping @Sendable (Credentials?, Link) -> SocksServer
     ) {
         self.login = login
         self.port = port
         self.hotspot = hotspot
+        self.changed = changed
         self.makeServer = makeServer
     }
 
-    public func start(every interval: TimeInterval = 2) {
-        queue.sync {
-            guard timer == nil else { return }
-            let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.schedule(deadline: .now(), repeating: interval, leeway: .milliseconds(200))
-            timer.setEventHandler { [weak self] in self?.look() }
-            timer.activate()
-            self.timer = timer
+    /// Looks for the hotspot now and whenever a network of this iPhone changes. Only
+    /// while the port is taken it also tries again every `retryAfter` seconds.
+    public func start(retryAfter: TimeInterval = 2) throws {
+        try queue.sync {
+            guard events == nil else { return }
+            self.retryAfter = retryAfter
+            events = try NetworkEvents(on: queue) { [weak self] in self?.look() }
+            look()
         }
     }
 
     public func stop() {
         queue.sync {
-            timer?.cancel()
-            timer = nil
+            events = nil
             end()
         }
     }
 
     public var status: ShareStatus {
         queue.sync {
-            var stats = server?.stats ?? ShareStats()
-            stats.bytesUp += earlier.bytesUp
-            stats.bytesDown += earlier.bytesDown
-            return ShareStatus(
-                phase: server != nil ? .sharing : portTaken ? .portTaken : .waitingForHotspot,
-                host: link?.subnet.address.description ?? Link.usualHotspotAddress,
-                port: port, login: login, stats: stats
+            ShareStatus(
+                phase: phase, host: link?.subnet.address.description ?? Link.usualHotspotAddress,
+                port: port, login: login, stats: server?.stats ?? ShareStats()
             )
         }
     }
 
+    private var phase: ShareStatus.Phase { server != nil ? .sharing : portTaken ? .portTaken : .waitingForHotspot }
+
+    /// The same as when a network changes.
+    func lookNow() { queue.sync { look() } }
+
     private func look() {
         let now = hotspot()
-        if now == link, server?.isRunning == true || now == nil { return }
+        if now == link, server != nil || now == nil { return }
+        let before = (phase, link)
+        defer { if before != (phase, link) { changed() } }
         end()
         link = now
         guard let now else { return }
         let server = makeServer(login, now)
+        server.devicesChanged = changed
         do {
             try server.start(address: now.subnet.address, port: UInt16(port), interface: now.index)
             self.server = server
-        } catch { // tried again at the next look
+        } catch {
             portTaken = (error as? SocketError)?.code == EADDRINUSE
             server.stop()
+            let again = DispatchWorkItem { [weak self] in self?.look() }
+            retry = again
+            queue.asyncAfter(deadline: .now() + retryAfter, execute: again)
         }
     }
 
     private func end() {
-        if let server {
-            server.stop()
-            earlier.bytesUp += server.stats.bytesUp
-            earlier.bytesDown += server.stats.bytesDown
-        }
+        retry?.cancel()
+        retry = nil
+        server?.stop()
         server = nil
         link = nil
         portTaken = false
+    }
+}
+
+/// Tells when an interface or an address of this device comes or goes. The kernel says
+/// so on a routing socket, which a VPN extension may open too.
+final class NetworkEvents {
+    private let source: any DispatchSourceRead
+
+    convenience init(on queue: DispatchQueue, _ changed: @escaping @Sendable () -> Void) throws {
+        try self.init(makeSocket(PF_ROUTE, SOCK_RAW), on: queue, changed)
+    }
+
+    /// Takes over `fd`.
+    init(_ fd: Int32, on queue: DispatchQueue, _ changed: @escaping @Sendable () -> Void) {
+        source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        source.setEventHandler { if Self.isAboutAddresses(fd) { changed() } }
+        source.setCancelHandler { close(fd) }
+        source.activate()
+    }
+
+    deinit { source.cancel() }
+
+    /// Reads all there is. Most messages are about single routes, and there are many.
+    private static func isAboutAddresses(_ fd: Int32) -> Bool {
+        var (found, message) = (false, [UInt8](repeating: 0, count: 2048))
+        while true {
+            let count = recv(fd, &message, message.count, 0)
+            if count < 0, errno == ENOBUFS { found = true; continue } // some were lost
+            guard count > 0 else { return found }
+            // Every message starts with its length, a version and the type.
+            if count > 3, [RTM_NEWADDR, RTM_DELADDR, RTM_IFINFO].contains(Int32(message[3])) { found = true }
+        }
     }
 }
 
