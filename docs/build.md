@@ -167,7 +167,7 @@ This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
 [the Android app needs](#without-android-studio). The example is version 0.1.0.
 
 1. In `android/app/build.gradle.kts`, set `versionName` and raise `versionCode`. In `README.md`, write the version into the
-   four download links. This checks that they agree:
+   four download links. This compares only the links in the README with each other, not with the version of the app:
 
    ```sh
    scripts/check-readme.py
@@ -190,7 +190,14 @@ This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
    scripts/check-apk.py android/app/build/outputs/apk/debug/app-debug.apk
    ```
 
-   This is the debug build, which is what the README offers today. For [a signed release](#a-signed-release), use
+   This shows the `versionCode` and `versionName` of the app you built. They must be the ones from step 1, and `versionName`
+   the version in the links:
+
+   ```sh
+   "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging android/app/build/outputs/apk/debug/app-debug.apk | head -1
+   ```
+
+   This app is the debug build, which is what the README offers today. For [a signed release](#a-signed-release), use
    `assembleRelease` and its file instead. Android installs an update only if it has the same key as the version before. The
    debug key is in `~/.android/debug.keystore` on the computer that built it, so keep that file.
 3. Build the packages for the computers, and try the one for your Mac as the README tells people to:

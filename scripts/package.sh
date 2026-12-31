@@ -76,8 +76,11 @@ package() { # NAME SCRIPT PROGRAM NAME_OF_PROGRAM
     set -- "$name" "$name/LICENCES.txt" "$name/$script" "$name/$4"
     case $script in
     *.ps1) (cd "$work" && /usr/bin/zip -qX9 "$out/$name.zip" "$@") ;;
-    *) /usr/bin/tar -C "$work" --format ustar --no-xattrs --no-mac-metadata --uid 0 --gid 0 --uname root --gname root \
-        -n -cf - "$@" | /usr/bin/gzip -n9 >"$out/$name.tar.gz" ;;
+    *)
+        /usr/bin/tar -C "$work" --format ustar --no-xattrs --no-mac-metadata --uid 0 --gid 0 --uname root --gname root \
+            -b 20 -n -cf "$work/$name.tar" "$@"
+        /usr/bin/gzip -n9 <"$work/$name.tar" >"$out/$name.tar.gz"
+        ;;
     esac
 }
 
