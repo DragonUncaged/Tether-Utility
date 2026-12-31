@@ -42,8 +42,9 @@ class Socks5ServerTest {
         peers: (InetAddress) -> Boolean = { true },
         resolve: (String) -> List<InetAddress> = { throw UnknownHostException(it) },
         threads: ExecutorService = Executors.newCachedThreadPool(),
+        credentials: Credentials? = Credentials(USER, PASS),
     ): Socks5Server {
-        val s = Socks5Server(LOOPBACK, Credentials(USER, PASS), targets, peers, resolve, limits, threads = threads)
+        val s = Socks5Server(LOOPBACK, credentials, targets, peers, resolve, limits, threads = threads)
         s.start(0)
         cleanup.addFirst(s::stop)
         return s
@@ -149,6 +150,40 @@ class Socks5ServerTest {
             assertTrue(c.isClosed())
         }
         assertEquals(0, s.stats().devices)
+    }
+
+    @Test
+    fun `needs no login when it has none`() {
+        val s = server(credentials = null)
+        val port = echo()
+        for (methods in listOf(intArrayOf(5, 1, 0), intArrayOf(5, 2, 2, 0))) {
+            val c = connect(s)
+            c.send(*methods)
+            assertEquals(listOf(5, 0), c.read(2))
+            assertEquals(REP_SUCCEEDED, c.ask(1, LOOPBACK, port))
+            c.send("hello".toByteArray())
+            assertEquals("hello", c.text(5))
+        }
+        // This one insists on logging in.
+        val c = connect(s)
+        c.send(5, 1, 2)
+        assertEquals(listOf(5, 0xFF), c.read(2))
+        assertTrue(c.isClosed())
+    }
+
+    @Test
+    fun `keeps its limits without a login`() {
+        val s = server(Limits(handshakeTimeout = 300), targets = { false }, credentials = null)
+        val refused = connect(s)
+        refused.send(5, 1, 0)
+        assertEquals(listOf(5, 0), refused.read(2))
+        assertEquals(REP_NOT_ALLOWED, refused.ask(1, LOOPBACK, 80))
+        val silent = connect(s)
+        silent.send(5, 1, 0)
+        assertEquals(listOf(5, 0), silent.read(2))
+        assertTrue(silent.isClosed())
+        val stranger = connect(server(peers = { false }, credentials = null))
+        assertTrue(stranger.isClosed())
     }
 
     @Test

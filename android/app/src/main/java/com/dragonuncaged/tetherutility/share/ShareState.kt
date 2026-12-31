@@ -13,6 +13,8 @@ enum class ShareError {
     HOTSPOT_STOPPED,
     NO_NETWORK,
     NETWORK_LOST,
+    NETWORK_CHANGED,
+    LOGIN,
     PROXY,
 }
 
@@ -22,5 +24,10 @@ sealed interface ShareState {
 
     data class Starting(val method: Method) : ShareState
 
-    data class Sharing(val pairing: PairingPayload, val stats: ProxyStats = ProxyStats()) : ShareState
+    /** [joined] tells that the network is one the phone has joined, where strangers may be. */
+    data class Sharing(
+        val pairing: PairingPayload,
+        val joined: Boolean,
+        val stats: ProxyStats = ProxyStats(),
+    ) : ShareState
 }
