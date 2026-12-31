@@ -1,0 +1,293 @@
+package e2e
+
+import (
+	"bytes"
+	"fmt"
+	"net"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
+)
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// A password with everything that could trip up the engine's settings file.
+const trickyPass = `p"w\ #:{}%'x`
+
+// TestAndroidConnect connects the real app on an emulator to a stand-in for the
+// sharing phone on this computer, which the emulator sees as 10.0.2.2.
+func TestAndroidConnect(t *testing.T) {
+	need(t, "android")
+	d := newDevice(t, "TETHER_ANDROID")
+	d.install(t)
+
+	options := socks5test.Options{User: "tu-test", Pass: trickyPass}
+	phone, err := socks5test.Listen(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { phone.Close() }()
+	_, port := phone.HostPort()
+	options.Addr = fmt.Sprintf("127.0.0.1:%d", port)
+	asked := func(cmd byte, host string, port int) bool {
+		for _, r := range phone.Requests() {
+			if r.Cmd == cmd && (host == "" || r.Host == host) && (port == 0 || r.Port == port) {
+				return true
+			}
+		}
+		return false
+	}
+	ok := func(t *testing.T, args string) {
+		t.Helper()
+		if out := d.user(args); !strings.HasPrefix(out, "OK") {
+			t.Errorf("%s: %s", args, out)
+		}
+	}
+	fails := func(t *testing.T, args string) {
+		t.Helper()
+		if out := d.user(args); !strings.HasPrefix(out, "FAILED") {
+			t.Errorf("%s: %s", args, out)
+		}
+	}
+
+	d.open()
+	d.tab("Connect")
+	login := func(pass string) { d.fill("10.0.2.2", fmt.Sprint(port), "tu-test", pass) }
+
+	step := func(name string, f func(t *testing.T)) {
+		if !t.Failed() {
+			t.Run(name, func(t *testing.T) { d.t = t; f(t); d.t = t })
+			d.t = t
+		}
+	}
+
+	step("a refused VPN permission is reported", func(t *testing.T) {
+		login("wrong")
+		d.tap("Connect")
+		d.waitText(10*time.Second, "Connection request")
+		d.screenshot("connect-permission")
+		d.tap("Cancel")
+		d.waitText(10*time.Second, "Android did not allow the VPN")
+	})
+
+	step("a wrong password is refused", func(t *testing.T) {
+		d.tap("Connect")
+		d.waitText(10*time.Second, "Connection request")
+		d.tap("OK")
+		d.waitText(20*time.Second, "refused the username or password")
+		d.screenshot("connect-wrong-password")
+		if d.hasTunnel() {
+			t.Error("there is a VPN all the same")
+		}
+	})
+
+	step("everything goes through the other phone", func(t *testing.T) {
+		ok(t, "http http://example.com/") // the emulator is online without the VPN
+		login(trickyPass)
+		d.tap("Connect")
+		d.waitText(20*time.Second, "All apps on this phone")
+		d.screenshot("connect-connected")
+		if len(d.shell("dumpsys vpn_management | grep -i "+appID)) == 0 {
+			t.Error("Android does not know about the VPN")
+		}
+
+		s := d.sniff()
+		ok(t, "http http://example.com/")
+		ok(t, "http https://www.wikipedia.org/")
+		ok(t, "dns tether-udp-test.example.com 1.0.0.1")
+		if !asked(3, "", 0) {
+			t.Error("no UDP went through the phone")
+		}
+		if !asked(1, "", 80) || !asked(1, "", 443) {
+			t.Errorf("the phone was asked for %v", phone.Requests())
+		}
+		// Android's own resolver, which most apps use.
+		if out := d.shell("su shell ping -c 1 -W 1 tether-system-test.example.org"); !strings.Contains(out, "nknown host") {
+			t.Errorf("a name that does not exist: %s", out)
+		}
+		if out := d.shell("su shell ping -c 1 -W 1 example.net"); !strings.Contains(out, "PING example.net (") {
+			t.Errorf("a name that exists: %s", out)
+		}
+
+		fails(t, "send tcp6 [2606:4700:4700::1111]:443")
+		fails(t, "send udp6 [2606:4700:4700::1111]:53")
+		flows := s.stop()
+		if !strings.Contains(flows, fmt.Sprintf("10.0.2.2:%d", port)) {
+			t.Errorf("the packets to the proxy are not in the list, so it is worth nothing:\n%s", flows)
+		}
+		checkFlows(t, flows, "10.0.2.2")
+	})
+
+	step("sharing at the same time is refused", func(t *testing.T) {
+		d.tab("Share")
+		d.tap("Start sharing")
+		d.waitText(10*time.Second, "Disconnect first, then share")
+		d.tab("Connect")
+	})
+
+	step("nothing gets out when the other phone disappears", func(t *testing.T) {
+		s := d.sniff()
+		phone.Close()
+		d.waitText(40*time.Second, "No internet: the connection to the other phone is broken")
+		d.screenshot("connect-blocked")
+		fails(t, "http http://example.com/")
+		fails(t, "dns tether-lost-test.example.com 1.0.0.1")
+		fails(t, "send tcp6 [2606:4700:4700::1111]:443")
+		if !d.hasTunnel() {
+			t.Error("the VPN is gone, so traffic is free to go elsewhere")
+		}
+		checkFlows(t, s.stop(), "10.0.2.2")
+	})
+
+	step("it continues when the other phone is back", func(t *testing.T) {
+		if phone, err = socks5test.Listen(options); err != nil {
+			t.Fatal(err)
+		}
+		d.waitText(30*time.Second, "All apps on this phone")
+		ok(t, "http http://example.com/")
+	})
+
+	step("losing the Wi-Fi does not switch to mobile data", func(t *testing.T) {
+		s := d.sniff()
+		d.shell("svc wifi disable")
+		d.waitText(30*time.Second, "no longer on the other phone")
+		fails(t, "http http://example.com/")
+		fails(t, "dns tether-lost-test.example.com 1.0.0.1")
+		checkFlows(t, s.stop(), "10.0.2.2")
+		d.shell("svc wifi enable")
+		d.waitText(60*time.Second, "All apps on this phone")
+		ok(t, "http http://example.com/")
+	})
+
+	step("disconnecting gives everything back", func(t *testing.T) {
+		d.tap("Disconnect")
+		d.waitText(10*time.Second, "What the other phone shows", "Scan QR code")
+		eventually(t, "the end of the VPN", 10*time.Second, func() bool { return !d.hasTunnel() })
+		before := len(phone.Requests())
+		ok(t, "http http://example.com/")
+		if len(phone.Requests()) != before {
+			t.Error("this still went through the other phone")
+		}
+	})
+
+	step("the notification has a button to stop", func(t *testing.T) {
+		d.tap("Connect")
+		d.waitText(20*time.Second, "All apps on this phone")
+		d.shell("cmd statusbar expand-notifications")
+		d.waitText(10*time.Second, "Using another phone's internet", "Using another phone’s internet")
+		d.screenshot("connect-notification")
+		d.tap("Disconnect")
+		eventually(t, "the end of the VPN", 10*time.Second, func() bool { return !d.hasTunnel() })
+		d.shell("cmd statusbar collapse")
+	})
+
+	// Without this setting, Android lets programs tie a connection to a network
+	// card, past any VPN, and lifts the VPN when its app dies.
+	step("Android can block everything without the VPN", func(t *testing.T) {
+		around := "send tcp4 1.1.1.1:80 wlan0"
+		// It has to work now, or else the rest shows nothing. Old kernels never allow it.
+		if out := d.user(around); !strings.HasPrefix(out, "OK") && !strings.Contains(out, "not permitted") {
+			t.Fatalf("%s: %s", around, out)
+		}
+		d.vpnSettings()
+		d.tap("Always-on VPN")
+		d.tap("Block connections without VPN")
+		d.waitText(5*time.Second, "Turn on")
+		d.tap("Turn on")
+		d.shell("am force-stop " + appID)
+		fails(t, "http http://example.com/")
+		fails(t, around)
+		d.open()
+		d.tab("Connect")
+		login(trickyPass)
+		d.tap("Connect")
+		d.waitText(20*time.Second, "All apps on this phone")
+		ok(t, "http http://example.com/")
+		fails(t, around)
+		d.screenshot("connect-always-on")
+		d.vpnSettings()
+		d.tap("Always-on VPN")
+		d.open()
+		d.tap("Disconnect")
+		eventually(t, "the end of the VPN", 10*time.Second, func() bool { return !d.hasTunnel() })
+		ok(t, "http http://example.com/")
+	})
+
+	step("a VPN turned off in the settings is reported", func(t *testing.T) {
+		d.open()
+		d.tap("Connect")
+		d.waitText(20*time.Second, "All apps on this phone")
+		d.shell("am start -S -W -a android.settings.VPN_SETTINGS")
+		d.tap("Tether Utility")
+		d.tap("Disconnect")
+		eventually(t, "the end of the VPN", 10*time.Second, func() bool { return !d.hasTunnel() })
+		d.open()
+		d.waitText(10*time.Second, "Another VPN app took over, or the VPN was turned off")
+		d.screenshot("connect-revoked")
+	})
+}
+
+// checkFlows fails for every packet that left the phone other than to the proxy,
+// apart from what Android itself sends to look after its networks.
+func checkFlows(t *testing.T, flows, phone string) {
+	t.Helper()
+	for _, line := range strings.Split(strings.TrimSpace(flows), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 { // READY
+			continue
+		}
+		host, port, _ := net.SplitHostPort(f[3])
+		switch {
+		case host == phone && port != "53": // the tunnel itself
+		case strings.HasPrefix(f[1], "icmp"), strings.HasPrefix(f[3], "224."), strings.HasPrefix(f[3], "ff0"),
+			strings.HasPrefix(f[3], "[ff0"), port == "67":
+			// neighbour discovery, multicast in the local network, DHCP
+		case androidsOwn(f):
+		default:
+			t.Errorf("went around the VPN: %s", line)
+		}
+	}
+}
+
+// androidsOwn is true for what Android sends on every network, whatever VPN there
+// is: the test pages with which it finds out whether the network is online, the
+// lookups for those at the network's own server, and a try whether a DNS server
+// speaks TLS. For the servers of the VPN that happens while it is being set up.
+func androidsOwn(flow []string) bool {
+	host, port, err := net.SplitHostPort(flow[3])
+	if err != nil || len(flow) != 5 {
+		return false
+	}
+	ip := net.ParseIP(host)
+	local := ip.IsPrivate() || strings.HasPrefix(host, "fec0:") // where emulators have it
+	switch port {
+	case "53":
+		return local && googles.MatchString(flow[4])
+	case "80", "443":
+		return flow[4] == "uid=1073" || flow[4] == "uid=1000" // the network stack and, before Android 10, the system
+	case "853":
+		return flow[1] == "tcp" && (local || host == "8.8.8.8" || host == "1.1.1.1")
+	}
+	return false
+}
+
+var googles = regexp.MustCompile(`(^|\.)(google|gstatic|googleapis)\.com$`)

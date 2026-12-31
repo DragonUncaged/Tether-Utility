@@ -1,0 +1,83 @@
+#!/bin/sh
+# Tests the Android app on emulators of its own: one phone uses the internet of
+# another one. Needs Go, a JDK 17 and ANDROID_HOME with the emulator and the
+# system image below. The emulators live in a temporary folder and are gone
+# afterwards; ones that are running already are left alone.
+#
+#   scripts/test-android-emulator.sh             the debug build
+#   scripts/test-android-emulator.sh app.apk     this file, for example a release
+#
+# TETHER_E2E_SHOTS=folder keeps screenshots there. TESTS=TestAndroidConnect or
+# TESTS=TestAndroidPhones runs only one of the two. ABI and API choose another image.
+set -eu
+cd "$(dirname "$0")/.."
+
+: "${ANDROID_HOME:?Set ANDROID_HOME to your Android SDK.}"
+export ANDROID_HOME
+case $(uname -m) in arm64 | aarch64) abi=arm64-v8a ;; *) abi=x86_64 ;; esac
+image="system-images;android-${API:-35};google_apis;${ABI:-$abi}"
+[ -d "$ANDROID_HOME/$(echo "$image" | tr ';' /)" ] || {
+    echo "Install the system image first: sdkmanager \"$image\"" >&2
+    exit 1
+}
+avdmanager=$(find "$ANDROID_HOME/cmdline-tools" -name avdmanager -type f | head -1)
+adb=$ANDROID_HOME/platform-tools/adb
+
+apk=${1:-}
+if [ -z "$apk" ]; then
+    (cd android && ./gradlew --console=plain -q assembleDebug)
+    apk=android/app/build/outputs/apk/debug/app-debug.apk
+fi
+TETHER_APK=$(cd "$(dirname "$apk")" && pwd)/$(basename "$apk")
+export TETHER_APK
+
+work=$(mktemp -d)
+export ANDROID_AVD_HOME="$work/avd"
+mkdir "$ANDROID_AVD_HOME"
+emulators=
+cleanup() {
+    for pid in $emulators; do kill "$pid" 2>/dev/null || true; done
+    wait
+    rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+# The two are linked, so each one sees the other one's Wi-Fi.
+start() { # name, port, more options
+    name=$1 port=$2
+    shift 2
+    if "$adb" devices | grep -q "^emulator-$port"; then
+        echo "emulator-$port is running already. Close it first." >&2
+        exit 1
+    fi
+    echo no | "$avdmanager" create avd -n "$name" -k "$image" >/dev/null 2>&1
+    {
+        echo "hw.ramSize=2048"
+        echo "hw.cpu.ncore=2"
+        echo "disk.dataPartition.size=3G"
+        echo "hw.keyboard=yes"
+        echo "hw.camera.back=virtualscene"
+    } >>"$ANDROID_AVD_HOME/$name.avd/config.ini"
+    "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -no-window -no-audio -no-boot-anim \
+        -no-snapshot -no-metrics -gpu swiftshader_indirect "$@" >"$work/$name.log" 2>&1 &
+    emulators="$emulators $!"
+}
+start tether-e2e-share 5580 -wifi-server-port 5590
+start tether-e2e-connect 5584 -wifi-client-port 5590
+for port in 5580 5584; do
+    tries=0
+    until [ "$("$adb" -s "emulator-$port" shell getprop sys.boot_completed 2>/dev/null)" = 1 ]; do
+        tries=$((tries + 1))
+        [ $tries -lt 150 ] || {
+            echo "emulator-$port did not start:" >&2
+            tail -5 "$work"/*.log >&2
+            exit 1
+        }
+        sleep 2
+    done
+done
+
+cd desktop
+export TETHER_E2E=android TETHER_ANDROID=emulator-5584 TETHER_ANDROID_SHARER=emulator-5580
+go test -count=1 -v -timeout 20m -run "${TESTS:-TestAndroid}" ./e2e
