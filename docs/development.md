@@ -77,7 +77,7 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 92 unit tests with race detection; `go vet` for all three systems. The last run was without PowerShell 7, which skips the tests of the Windows network code. They passed in an earlier run, in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 91 unit tests for the proxy, limits, the password setting, address rules, network choice, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
+| Android app | 93 unit tests for the proxy, limits, the password setting, address rules, network choice, the screens, what the user types, the VPN engine's settings and QR codes. The last run left out 24 of them, for the pairing text, address rules, the password setting and network choice. They passed in an earlier run, and what they test has not changed since; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot and over a joined Wi-Fi, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused; with a limit of one device, a second one refused while the first goes on | pass |
@@ -103,10 +103,10 @@ not exempt, because the test looks for leaks as the shell.
 The test prints every connection of these apps that it excuses, with address, user ID and
 package name, and ends with their number, also if that is 0 or a step has failed. Android's own
 checks are among them if the program behind them has the permission. In the last run there
-were 3 with one phone and 1 with two, all of Play services.
+were 2 with one phone and 1 with two, all of Play services.
 
 The checks begin when the VPN takes over and leave no gaps between the steps. Before the
-last run they only began when the app showed "Connected", about a second later, so the
+last two runs they only began when the app showed "Connected", about a second later, so the
 earlier runs say nothing about that second.
 
 **One packet is still unexplained.** On the same day another run failed with one line, just
@@ -124,8 +124,8 @@ from user ID 0. It was seen this once.
 
 So Android's own check may have sent it, and so may Play services. Nobody recorded who did.
 Now the recorder runs from before the VPN until the end of the test and notes who opens each
-connection. Since then the packet has not come back in 7 complete runs of the test with one
-phone and 6 of the test with two. In these runs another program also goes on using
+connection. Since then the packet has not come back in 8 complete runs of the test with one
+phone and 7 of the test with two. In these runs another program also goes on using
 connections from before the VPN and opens new ones all the time; none of its packets went
 around the VPN.
 

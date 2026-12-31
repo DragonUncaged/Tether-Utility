@@ -39,6 +39,8 @@ apps send into connections to the sharing phone's proxy.
 - Android cuts the connections that apps had open before. They open them again, then
   through the sharing phone.
 - IPv6 is refused while connected, so that nothing gets out that way.
+- The app keeps at most 256 connections open. One more ends the one that has been quiet
+  the longest.
 - When the sharing phone disappears, the VPN stays and nothing gets through. The app
   says so, and continues by itself when the phone is back. Only **Disconnect** returns
   to the phone's own internet.
@@ -137,8 +139,9 @@ This is an experiment. Two things stand in the way, and both are Apple's:
 
 The app has it so that it can be tried, and says on the screen that it is an experiment. The proxy
 has the same rules as the Android app: no login unless you turn on **Require a password**
-under **Advanced**, the same limits, only the public internet, no record of what is visited.
-That setting and its login are kept in the iPhone's keychain. The proxy listens only on
+under **Advanced**, only the public internet, no record of what is visited. It has no
+[limits](#limits) on devices or data.
+The password setting and its login are kept in the iPhone's keychain. The proxy listens only on
 the hotspot's own network, never on mobile data or Wi-Fi. iOS starts the hotspot's network
 when the first device joins, so until then the app shows the address iPhones have always
 used, 172.20.10.1.
@@ -211,14 +214,12 @@ from the project's own releases and keeps its licence file next to it.
 hev-socks5-tunnel and the libraries in it (hev-socks5-core, hev-task-system, lwIP and
 LibYAML) are under the MIT and BSD licences. Their source is not in this repository
 either: the build downloads one pinned version, checks its SHA-256 hash and compiles it
-into the app. AndroidX, Jetpack Compose, CameraX, Kotlin and ZXing are under the Apache
+into the Android app. AndroidX, Jetpack Compose, CameraX, Kotlin and ZXing are under the Apache
 License 2.0. The app shows all these licences under **Licences**, on the
 screen for connecting to another phone.
 
-The iPhone app contains hev-socks5-tunnel, which is built from source into it. It is
-under the MIT licence, and so are the parts it brings along: hev-task-system,
-hev-socks5-core and yaml. Another, lwIP, is under the 3-clause BSD licence. Whoever passes
-the built app on has to pass their licence texts on with it. They are in the source
-archive that `ios/engine/build.sh` downloads.
+The iPhone app contains hev-socks5-tunnel and its libraries too, but does not show their
+licences. Whoever passes the built app on has to pass the texts on with it. They are in the
+source archive that `ios/engine/build.sh` downloads.
 
 This repository has no licence file yet.
