@@ -19,7 +19,6 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 
 /** Limits of one [Socks5Server]. Times are in milliseconds. */
 data class Limits(
@@ -70,6 +69,7 @@ class Socks5Server(
     private var stopped = false
 
     private val open: MutableSet<Closeable> = ConcurrentHashMap.newKeySet()
+    private val relays: MutableSet<Relay> = ConcurrentHashMap.newKeySet()
     private val connections = AtomicInteger()
     private val handshakes = AtomicInteger()
     private val traffic = Traffic(limits.bytes)
@@ -119,9 +119,18 @@ class Socks5Server(
     }
 
     private fun accept(socket: ServerSocket) {
+        val pause = (limits.idleTimeout / 4).coerceAtLeast(1)
+        var lastCheck = now()
         while (!stopped) {
+            if (now() - lastCheck >= pause) {
+                lastCheck = now()
+                relays.forEach { it.closeIfIdle() }
+            }
             val client = try {
+                socket.soTimeout = pause
                 socket.accept()
+            } catch (_: SocketTimeoutException) {
+                continue
             } catch (_: IOException) {
                 if (socket.isClosed) return
                 Thread.sleep(50) // for example out of file descriptors; let some go
@@ -250,16 +259,35 @@ class Socks5Server(
         output.write(reply(failure))
     }
 
+    /**
+     * A connection that passes data on. The accept thread closes it when nothing has
+     * moved for too long, whether its threads wait for data or for somebody to take
+     * it: a socket's own timeout covers reading only.
+     */
+    private inner class Relay(val client: Socket, val server: Socket) {
+        @Volatile
+        var lastActive = now()
+
+        fun closeIfIdle() {
+            if (now() - lastActive >= limits.idleTimeout) close()
+        }
+
+        fun close() {
+            client.quietClose()
+            server.quietClose()
+        }
+    }
+
     private fun relay(client: Socket, server: Socket) {
-        val lastActive = AtomicLong(now())
-        client.soTimeout = limits.idleTimeout
-        server.soTimeout = limits.idleTimeout
-        val upload = threads.submit { pump(client, server, traffic::up, lastActive) }
-        pump(server, client, traffic::down, lastActive)
+        client.soTimeout = 0
+        val relay = Relay(client, server)
+        relays.add(relay)
         try {
+            val upload = threads.submit { pump(client, server, traffic::up, relay) }
+            pump(server, client, traffic::down, relay)
             upload.get()
-        } catch (_: Exception) {
-            // Its failure closed both sockets, which is all there is to do.
+        } finally {
+            relays.remove(relay)
         }
     }
 
@@ -267,28 +295,21 @@ class Socks5Server(
      * Copies one direction. At the end of the data it closes only the sending half
      * of [to], so the other direction can finish. Any error ends both.
      */
-    private fun pump(from: Socket, to: Socket, mayPass: (Int) -> Boolean, lastActive: AtomicLong) {
+    private fun pump(from: Socket, to: Socket, mayPass: (Int) -> Boolean, relay: Relay) {
         try {
             val input = from.getInputStream()
             val output = to.getOutputStream()
             val buffer = ByteArray(BUFFER_SIZE)
             while (true) {
-                val n = try {
-                    input.read(buffer)
-                } catch (e: SocketTimeoutException) {
-                    // Quiet in this direction. The other one may well be busy.
-                    if (now() - lastActive.get() >= limits.idleTimeout) throw e
-                    continue
-                }
+                val n = input.read(buffer)
                 if (n < 0) break
                 if (!mayPass(n)) throw IOException("the data limit is used up")
                 output.write(buffer, 0, n)
-                lastActive.set(now())
+                relay.lastActive = now()
             }
             to.shutdownOutput()
         } catch (_: Throwable) { // see serve()
-            from.quietClose()
-            to.quietClose()
+            relay.close()
         }
     }
 
@@ -296,8 +317,7 @@ class Socks5Server(
         val relay = try {
             UdpRelay(
                 address, client.inetAddress, clientPort,
-                find = { host, name, port -> addresses(Target(host, name, port)).firstOrNull() },
-                traffic, now,
+                resolve, targets, traffic, now,
             )
         } catch (_: IOException) {
             return output.write(reply(REP_GENERAL_FAILURE))

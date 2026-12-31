@@ -26,26 +26,38 @@ class SharingInterfacesTest {
     @Test
     fun `the hotspot wins over the Wi-Fi the phone has joined`() {
         assertEquals("192.168.43.1", findExisting(listOf(mobile, homeWifi, usb, hotspot))?.subnet?.address?.hostAddress)
-        assertEquals("rndis0", findExisting(listOf(mobile, homeWifi, usb))?.interfaceName)
         assertEquals("wlan0", findExisting(listOf(mobile, homeWifi))?.interfaceName)
     }
 
     @Test
+    fun `never shares over USB tethering`() {
+        for (name in listOf("rndis0", "usb0", "ncm0")) {
+            for (role in listOf(Role.UNCLAIMED, Role.JOINED)) {
+                val cable = net(name, role, "192.168.42.129/24")
+                assertEquals("wlan0", findExisting(listOf(mobile, cable, homeWifi))?.interfaceName)
+                assertNull(findExisting(listOf(mobile, cable)))
+                assertNull(findOwnHotspot(listOf(cable), emptyList()))
+                assertNull(findOwnHotspot(listOf(cable), listOf(cable), acceptOld = true))
+            }
+        }
+    }
+
+    @Test
     fun `finds the hotspot that has just appeared`() {
-        val before = listOf(mobile, homeWifi, usb)
-        // USB tethering was there already. It must not be taken for the hotspot
-        // while that has no address yet.
+        val cable = net("eth5", Role.UNCLAIMED, "10.0.0.1/24")
+        val before = listOf(mobile, homeWifi, usb, cable)
+        // This was there already. It must not be taken for the hotspot while that has
+        // no address yet.
         assertNull(findOwnHotspot(before, before))
-        assertEquals("rndis0", findOwnHotspot(before, before, acceptOld = true)?.interfaceName)
+        assertEquals("eth5", findOwnHotspot(before, before, acceptOld = true)?.interfaceName)
         assertEquals("ap0", findOwnHotspot(before + hotspot, before + hotspot, acceptOld = true)?.interfaceName)
         assertEquals("ap0", findOwnHotspot(before + hotspot, before)?.interfaceName)
         // Under a name nobody has thought of, being new is enough.
         val odd = net("xyz7", Role.UNCLAIMED, "192.168.99.1/24")
         assertEquals("xyz7", findOwnHotspot(before + odd, before)?.interfaceName)
         // The same interface with a new address counts as new.
-        val moved = net("rndis0", Role.UNCLAIMED, "192.168.77.1/24")
-        assertEquals("rndis0", findOwnHotspot(listOf(moved, net("eth5", Role.UNCLAIMED, "10.0.0.1/24")),
-            listOf(usb, net("eth5", Role.UNCLAIMED, "10.0.0.1/24")))?.interfaceName)
+        val moved = net("xyz7", Role.UNCLAIMED, "192.168.77.1/24")
+        assertEquals("192.168.77.1", findOwnHotspot(listOf(cable, moved), listOf(cable, odd))?.subnet?.address?.hostAddress)
     }
 
     @Test

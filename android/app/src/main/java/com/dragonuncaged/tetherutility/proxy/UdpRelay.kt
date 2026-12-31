@@ -20,8 +20,8 @@ internal class UdpRelay(
     private val clientAddress: InetAddress,
     /** The port the client announced, or 0 when it did not know yet. */
     clientPort: Int,
-    /** Resolves and checks a target. Null means it is not allowed. */
-    private val find: (address: InetAddress?, name: String?, port: Int) -> InetAddress?,
+    private val resolve: (String) -> List<InetAddress>,
+    private val targets: TargetPolicy,
     private val traffic: Traffic,
     private val now: () -> Long,
 ) : Closeable {
@@ -42,7 +42,7 @@ internal class UdpRelay(
 
     val port: Int get() = inside.localPort
 
-    private val names = lru<String, InetAddress>(64)
+    private val names = lru<String, List<InetAddress>>(64)
     private val contacted = Collections.synchronizedMap(lru<InetSocketAddress, Unit>(1024))
 
     override fun close() {
@@ -83,8 +83,14 @@ internal class UdpRelay(
         at += 2
         if (port == 0) return@receive
 
-        val target = name?.let { names[it] } ?: find(address, name, port) ?: return@receive
-        if (name != null) names[name] = target
+        // Only the lookup is remembered. The policy is asked for every datagram,
+        // because an address can become a local one when the phone changes networks.
+        val known = if (name == null) listOfNotNull(address) else names[name] ?: resolve(name).also { names[name] = it }
+        val target = known.firstOrNull(targets::allows)
+        if (target == null) {
+            names.remove(name) // so that the next one looks it up again
+            return@receive
+        }
         val to = InetSocketAddress(target, port)
         contacted[to] = Unit
         if (!traffic.up(end - at)) return@receive

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/netguard"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/probe"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/proc"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
 )
@@ -38,22 +40,42 @@ func cmdRestore(args []string) int {
 	if code := parse(fs, args); code >= 0 {
 		return code
 	}
+	if err := trustDirs(); err != nil {
+		return fail(err)
+	}
 	if err := stopOrphans(); err != nil {
 		return fail(err)
 	}
-	store := stateStore()
-	st, err := store.Pending()
+	s, st, err := unfinished()
 	if err != nil {
 		return fail(err)
 	}
-	s, serr := readSession(tunnelSessionPath())
-	if st == nil && s == nil && serr == nil {
+	if s == nil && st == nil {
 		say("Nothing to restore. The network settings are as they should be.")
 		return exitOK
 	}
 	if !proc.IsAdmin() {
 		return fail(errNeedAdmin("restore"))
 	}
+	return restoreTunnel(*forget, runCommand)
+}
+
+// unfinished reads what a whole-computer session has left. If one of the two
+// records cannot be read, neither may be acted on or deleted.
+func unfinished() (*session, *netguard.State, error) {
+	st, err := stateStore().Pending()
+	if err != nil {
+		return nil, nil, err
+	}
+	s, err := readSession(tunnelSessionPath())
+	if err != nil {
+		return nil, nil, fmt.Errorf("cannot tell whether the engine is still running, so nothing was restored: %w. Restart the computer, delete that file and run \"restore\" again", err)
+	}
+	return s, st, nil
+}
+
+// restoreTunnel stops the engine if it is still there and puts the settings back.
+func restoreTunnel(forget string, run netguard.Runner) int {
 	lock, err := proc.TryLock(lockPath())
 	if errors.Is(err, proc.ErrLocked) {
 		return fail(errRunning)
@@ -63,6 +85,11 @@ func cmdRestore(args []string) int {
 	}
 	defer lock.Unlock()
 
+	// Only now can no other command change the records any more.
+	s, st, err := unfinished()
+	if err != nil {
+		return fail(err)
+	}
 	// After a hard kill on macOS the engine is still running.
 	if s != nil && s.engineRunning() {
 		say("Stopping the engine that was left running...")
@@ -71,15 +98,16 @@ func cmdRestore(args []string) int {
 		}
 	}
 	if st != nil {
-		if *forget != "" {
-			if err := forgetLink(st, *forget); err != nil {
+		if forget != "" {
+			if err := forgetLink(st, forget); err != nil {
 				return fail(err)
 			}
 		}
-		guard, err := netguard.New(runtime.GOOS, runCommand)
+		guard, err := netguard.New(runtime.GOOS, run)
 		if err != nil {
 			return fail(err)
 		}
+		store := stateStore()
 		if err := guard.Restore(*st); err != nil {
 			fmt.Fprintln(os.Stderr, "Error: the network settings could not be put back:", err)
 			fmt.Fprintln(os.Stderr, "They are still saved in", store.Path)
@@ -171,29 +199,30 @@ func cmdStatus(args []string) int {
 	if code := parse(flag.NewFlagSet("status", flag.ContinueOnError), args); code >= 0 {
 		return code
 	}
-	connected, tunnelUp, code := false, false, exitOK
+	if err := trustDirs(); err != nil {
+		return fail(err)
+	}
+	running, tunnelUp, code := false, false, exitOK
 	s, err := readSession(tunnelSessionPath())
 	if err != nil {
 		return fail(err)
 	}
 	if s != nil && proc.Alive(s.PID) && s.engineRunning() {
-		connected, tunnelUp = true, true
-		say("Connected: the whole computer uses the phone at %s, since %s.",
-			net.JoinHostPort(s.Host, strconv.Itoa(s.Port)), s.Since.Local().Format("15:04 on 2 Jan"))
+		running, tunnelUp = true, true
+		s.report("the whole computer")
 	}
 	for _, l := range localSessions() {
 		if !l.engineRunning() {
 			continue
 		}
-		connected = true
-		say("Connected: the proxy at 127.0.0.1:%d uses the phone at %s, since %s.",
-			l.LocalPort, net.JoinHostPort(l.Host, strconv.Itoa(l.Port)), l.Since.Local().Format("15:04 on 2 Jan"))
+		running = true
+		l.report(fmt.Sprintf("the proxy at 127.0.0.1:%d", l.LocalPort))
 		if !proc.Alive(l.PID) {
 			say("The command that started it is gone. Run \"restore\" to stop it.")
 			code = exitNotRestored
 		}
 	}
-	if !connected {
+	if !running {
 		say("Not connected.")
 	}
 	st, err := stateStore().Pending()
@@ -206,6 +235,24 @@ func cmdStatus(args []string) int {
 		code = exitNotRestored
 	}
 	return code
+}
+
+// report says how a running connection is doing. The engine runs on when the phone
+// is gone, so ask the phone. That needs no password.
+func (s session) report(what string) {
+	phone := net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
+	if !s.Ready {
+		say("Starting: %s does not use the phone at %s yet.", what, phone)
+		return
+	}
+	switch answer := probe.Probe(context.Background(), s.Host, s.Port, 3*time.Second); {
+	case !answer.OK || !answer.AuthRequired:
+		say("No connection: the phone at %s does not answer. Until it does, %s has no internet.", phone, what)
+	case s.Refused:
+		say("No connection: the phone at %s has a new password, because sharing was restarted. Press Ctrl-C and connect again.", phone)
+	default:
+		say("Connected: %s uses the phone at %s, since %s.", what, phone, s.Since.Local().Format("15:04 on 2 Jan"))
+	}
 }
 
 // explain adds what to do about the errors people are likely to meet.

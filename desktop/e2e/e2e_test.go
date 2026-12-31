@@ -10,6 +10,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -19,7 +20,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -27,7 +27,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/engine"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/testdir"
 )
 
 const (
@@ -48,7 +51,7 @@ func TestMain(m *testing.M) {
 		if os.Getenv("TETHER_E2E") == "" {
 			return m.Run()
 		}
-		dir, err := os.MkdirTemp("", "tether-e2e-")
+		dir, err := testdir.Make()
 		if err != nil {
 			panic(err)
 		}
@@ -229,17 +232,21 @@ func checkNoPassword(t *testing.T, dirs ...string) {
 	}
 }
 
-var enginePID = regexp.MustCompile(`"enginePid": (\d+)`)
-
 // readEnginePID finds the running engine through the command's own record.
 func readEnginePID(t *testing.T, pattern string) *os.Process {
 	t.Helper()
 	files, _ := filepath.Glob(pattern)
 	for _, f := range files {
+		var record struct{ EnginePID int }
 		b, err := os.ReadFile(f)
-		if m := enginePID.FindSubmatch(b); err == nil && m != nil {
-			pid, _ := strconv.Atoi(string(m[1]))
-			p, err := os.FindProcess(pid)
+		if err == nil {
+			err = json.Unmarshal(b, &record)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		if record.EnginePID > 0 {
+			p, err := os.FindProcess(record.EnginePID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -248,6 +255,39 @@ func readEnginePID(t *testing.T, pattern string) *os.Process {
 	}
 	t.Fatalf("no engine recorded in %s", pattern)
 	return nil
+}
+
+// TestConfigs has the pinned engine check every kind of config we can produce,
+// for all three systems.
+func TestConfigs(t *testing.T) {
+	need(t, "local")
+	f := &engine.Fetcher{Dir: filepath.Join(cacheDir, "engine")}
+	bin, err := f.Ensure(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []engine.Mode{engine.ModeTunnel, engine.ModeLocal} {
+		for _, platform := range []string{"linux", "darwin", "windows"} {
+			for _, uplink := range []string{"", "wlan0"} {
+				cfg, err := engine.Build(engine.Options{
+					Host: "192.168.43.1", Port: 1080, Auth: socks5.Auth{User: "user", Pass: `pa"ss\`},
+					Mode: mode, Platform: platform, LocalPort: 2080, Uplink: uplink,
+				})
+				if err == nil {
+					err = engine.Check(t.Context(), bin, cfg)
+				}
+				if err != nil {
+					t.Errorf("%s, %s, uplink %q: %v", mode, platform, uplink, err)
+				}
+			}
+		}
+	}
+	if engine.Check(t.Context(), bin, []byte(`{"inbounds":[{"type":"nonsense"}]}`)) == nil {
+		t.Error("the engine accepted nonsense, so the checks above prove nothing")
+	}
+	if out, err := exec.Command(bin, "version").Output(); err != nil || !strings.Contains(string(out), engine.Version) {
+		t.Errorf("engine is %q (%v), pinned is %s", out, err, engine.Version)
+	}
 }
 
 func TestLocal(t *testing.T) {
@@ -264,7 +304,7 @@ func TestLocal(t *testing.T) {
 	defer plain.Close()
 	defer secure.Close()
 
-	state := t.TempDir()
+	state := testdir.New(t)
 	env := []string{"TETHER_PASSWORD=" + socks5test.Pass, "TETHER_STATE_DIR=" + state}
 	sessions := filepath.Join(cacheDir, "sessions", "*.json")
 	args := func(localPort int) []string {
@@ -341,6 +381,35 @@ func TestLocal(t *testing.T) {
 		run(t, exitOK, env, "status")
 	})
 
+	t.Run("status notices that the phone has gone", func(t *testing.T) {
+		phone, err := socks5test.Start(socks5test.ModeOK)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer phone.Close()
+		_, port := phone.HostPort()
+		local := strconv.Itoa(freePort(t))
+		c := start(t, env, "connect", "--mode", "local", "--host", host, "--port", strconv.Itoa(port), "--user", socks5test.User, "--local-port", local)
+		c.waitFor("Connected.", time.Minute)
+		if out := run(t, exitOK, env, "status"); !strings.Contains(out, "Connected: the proxy at 127.0.0.1:"+local) {
+			t.Errorf("status says %q", out)
+		}
+		phone.Close()
+		if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "does not answer") {
+			t.Errorf("without the phone, status says %q", out)
+		}
+		// Sharing starts again, with another password.
+		again, err := socks5test.Listen(socks5test.Options{Addr: net.JoinHostPort(host, strconv.Itoa(port)), User: "new", Pass: "new"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer again.Close()
+		c.waitFor("different password", 30*time.Second)
+		if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "new password") {
+			t.Errorf("with a new password, status says %q", out)
+		}
+	})
+
 	t.Run("a wrong password is refused", func(t *testing.T) {
 		out := run(t, exitFailed, []string{"TETHER_PASSWORD=wrong", "TETHER_STATE_DIR=" + state}, args(freePort(t))...)
 		if !strings.Contains(out, "refused the username or password") {
@@ -374,9 +443,24 @@ func TestScript(t *testing.T) {
 	defer pairing.Close()
 	cmd := exec.CommandContext(ctx, script[0], append(script[1:], "qr")...)
 	cmd.Stdin = pairing
-	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), `"192.168.43.1"`) || strings.Contains(string(out), "Ex4mple") {
-		t.Errorf("%v: %s", err, out)
+	var got struct {
+		Socks struct {
+			H    string
+			P    int
+			Auth struct{ User, Pass string }
+		}
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err == nil {
+		err = json.Unmarshal(out, &got)
+	}
+	if s := got.Socks; err != nil || s.H != "192.168.43.1" || s.P != 1080 || s.Auth.Pass != "(hidden)" {
+		t.Errorf("%v: %s\n%s", err, out, stderr.String())
+	}
+	if all := string(out) + stderr.String(); strings.Contains(all, "Ex4mple") {
+		t.Errorf("a password was printed: %s", all)
 	}
 	cmd = exec.CommandContext(ctx, script[0], append(script[1:], "connect", "--mode", "nonsense")...)
 	if out, _ := cmd.CombinedOutput(); cmd.ProcessState.ExitCode() != 2 {

@@ -15,7 +15,7 @@ enum class Role {
     /** The Wi-Fi or Ethernet network this phone has joined. */
     JOINED,
 
-    /** Belongs to no network the phone is a client of: a hotspot, or USB tethering. */
+    /** Belongs to no network the phone is a client of, as a hotspot does. */
     UNCLAIMED,
 }
 
@@ -55,8 +55,11 @@ private fun sharePoints(interfaces: List<Interface>): List<SharePoint> = interfa
 
 private val HOTSPOT_NAME = Regex("^(ap|swlan|softap|wlan|wifi|br)")
 
-/** Mobile data and tunnels by name, in case Android does not list them as networks. */
-private val NEVER = Regex("^(rmnet|r_rmnet|ccmni|pdp|ppp|clat|v4-|tun|ipsec|dummy|lo$)")
+/**
+ * Mobile data and tunnels by name, in case Android does not list them as networks,
+ * and USB tethering: a computer that joins the Wi-Fi cannot reach that address.
+ */
+private val NEVER = Regex("^(rmnet|r_rmnet|ccmni|pdp|ppp|clat|v4-|tun|ipsec|dummy|lo$|rndis|usb|ncm)")
 
 /** Reads the phone's interfaces as they are now. */
 fun currentInterfaces(connectivity: ConnectivityManager): List<Interface> {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/engine"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/testdir"
 )
 
 // world is the network a tunnel test runs in.
@@ -23,15 +25,17 @@ type world struct {
 	host string // the phone
 	port int
 
-	url      string // a page to load
-	viaPhone func() bool
+	url      string      // a page to load
+	viaPhone func() bool // loads a page and tells whether that came through the phone
 	// settings describes everything the command may change, for comparing.
 	settings func(t *testing.T) map[string]string
 
 	// The rest needs a network made for the test, and is nil elsewhere.
-	lose, regain map[string]func(t *testing.T) // ways for the phone to disappear
-	leaks        func() []string               // packets that left on the normal connection since the last call
-	more         func(t *testing.T)            // further checks while connected
+	lose, regain map[string]func(t *testing.T)         // ways for the phone to disappear
+	leaks        func() []string                       // packets that left on the normal connection since the last call
+	udp          func(t *testing.T, msg string) string // sends msg to a server that repeats it, and returns the answer
+	more         func(t *testing.T)                    // further checks while connected
+	addRule      func(t *testing.T) (left func() bool) // makes a routing rule with a number the engine uses
 }
 
 func installEngine(t *testing.T, dir string) {
@@ -55,7 +59,7 @@ func installEngine(t *testing.T, dir string) {
 
 func TestTunnel(t *testing.T) {
 	need(t, "tunnel")
-	state := t.TempDir()
+	state := testdir.New(t)
 	installEngine(t, filepath.Join(state, "engine")) // the test's own internet has no downloads
 	w := newWorld(t)
 	env := []string{"TETHER_PASSWORD=" + socks5test.Pass, "TETHER_STATE_DIR=" + state}
@@ -107,7 +111,6 @@ func TestTunnel(t *testing.T) {
 		if w.leaks != nil {
 			w.leaks()
 		}
-		w.viaPhone()
 		if err := page(); err != nil {
 			t.Error(err)
 		}
@@ -170,8 +173,13 @@ func TestTunnel(t *testing.T) {
 					t.Error("a page loaded without the phone")
 				}
 			}
-			net.DialTimeout("udp", "203.0.113.80:9999", time.Second)
+			if got := w.udp(t, "lost"); strings.HasSuffix(got, ":lost") {
+				t.Errorf("UDP got an answer without the phone: %q", got)
+			}
 			c.waitFor("The phone has stopped answering", 40*time.Second)
+			if out := run(t, exitOK, env, "status"); strings.Contains(out, "Connected") || !strings.Contains(out, "does not answer") {
+				t.Errorf("status says %q", out)
+			}
 			if l := w.leaks(); len(l) > 0 {
 				t.Errorf("packets went around the phone: %v", l)
 			}
@@ -256,6 +264,50 @@ func TestTunnel(t *testing.T) {
 		c.exitCode()
 		run(t, exitNotRestored, env, "status")
 		run(t, exitOK, env, "restore")
+		checkRestored(t)
+	})
+
+	if w.addRule != nil {
+		t.Run("restore keeps the routing rules of others", func(t *testing.T) {
+			c := connect(t)
+			left := w.addRule(t)
+			killBoth(c.cmd.Process, readEnginePID(t, sessionFile))
+			c.exitCode()
+			run(t, exitOK, env, "restore")
+			if !left() {
+				t.Error("restore deleted the rule of another program")
+			}
+			checkRestored(t)
+		})
+		t.Run("a taken rule number changes nothing", func(t *testing.T) {
+			left := w.addRule(t)
+			if out := run(t, exitFailed, env, args...); !strings.Contains(out, "routing rule numbers") {
+				t.Errorf("connect says %q", out)
+			}
+			if !left() {
+				t.Error("connect deleted the rule of another program")
+			}
+			checkRestored(t)
+		})
+	}
+
+	t.Run("an open folder is refused", func(t *testing.T) {
+		open := t.TempDir()
+		if runtime.GOOS != "windows" {
+			if err := os.Chmod(open, 0o777); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range []string{"TETHER_STATE_DIR=", "TETHER_CACHE_DIR="} {
+			for _, args := range [][]string{args, {"status"}, {"restore"}} {
+				if out := run(t, exitFailed, append(env[:len(env):len(env)], name+open), args...); !strings.Contains(out, "not safe to use with admin rights") {
+					t.Errorf("%s with an open %s says %q", args[0], name, out)
+				}
+			}
+		}
+		if left, _ := os.ReadDir(open); len(left) > 0 {
+			t.Errorf("something was written there: %v", left)
+		}
 		checkRestored(t)
 	})
 

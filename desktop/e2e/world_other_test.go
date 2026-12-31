@@ -3,14 +3,21 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/netguard"
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5"
 	"github.com/DragonUncaged/Tether-Utility/desktop/internal/socks5test"
 )
 
@@ -47,15 +54,11 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := 0
+	const site = "http://example.com/"
 	return &world{
 		host: host, port: port,
-		url: "http://example.com/",
-		viaPhone: func() bool {
-			before := seen
-			seen = len(phone.Requests())
-			return seen > before
-		},
+		url:      site,
+		viaPhone: func() bool { return cameThrough(phone, (&net.Dialer{}).DialContext, site) },
 		settings: func(t *testing.T) map[string]string {
 			st, err := guard.Snapshot([]string{link.Name})
 			if err != nil {
@@ -69,6 +72,75 @@ func newWorld(t *testing.T) *world {
 		},
 	}
 }
+
+// cameThrough loads a page and looks for that very connection among the ones the
+// phone has made since. Whatever else uses the phone does not count.
+func cameThrough(phone *socks5test.Server, dial func(ctx context.Context, network, addr string) (net.Conn, error), url string) bool {
+	var to string
+	client := http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := dial(ctx, network, addr)
+			if err == nil {
+				to = c.RemoteAddr().String()
+			}
+			return c, err
+		},
+	}}
+	before := len(phone.Requests())
+	if _, err := get(&client, url); err != nil {
+		return false
+	}
+	for _, r := range phone.Requests()[before:] {
+		if net.JoinHostPort(r.Host, strconv.Itoa(r.Port)) == to {
+			return true
+		}
+	}
+	return false
+}
+
+func TestCameThrough(t *testing.T) {
+	need(t, "local")
+	phone, err := socks5test.Start(socks5test.ModeOK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer phone.Close()
+	host, port := phone.HostPort()
+	page := func() *url.URL {
+		s := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		t.Cleanup(s.Close)
+		u, _ := url.Parse(s.URL)
+		return u
+	}
+	target, other := page(), page()
+	through := func(ctx context.Context, u *url.URL) (net.Conn, error) {
+		p, _ := strconv.Atoi(u.Port())
+		c, err := socks5.Dial(ctx, host, port, socks5.Auth{User: socks5test.User, Pass: socks5test.Pass}, u.Hostname(), p, 5*time.Second)
+		return remote{c, u.Host}, err
+	}
+	if !cameThrough(phone, func(ctx context.Context, _, _ string) (net.Conn, error) { return through(ctx, target) }, target.String()) {
+		t.Error("a page through the phone was not noticed")
+	}
+	// Older requests, and others at the same moment, say nothing about this one.
+	if cameThrough(phone, func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if c, err := through(ctx, other); err == nil {
+			c.Close()
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}, target.String()) {
+		t.Error("a direct page counts as one through the phone")
+	}
+}
+
+// remote is a connection through the phone that names its real target, as one
+// through the tunnel does.
+type remote struct {
+	net.Conn
+	to string
+}
+
+func (r remote) RemoteAddr() net.Addr { a, _ := net.ResolveTCPAddr("tcp", r.to); return a }
 
 func interfaceOf(t *testing.T, own netip.Addr) *net.Interface {
 	links, err := net.Interfaces()

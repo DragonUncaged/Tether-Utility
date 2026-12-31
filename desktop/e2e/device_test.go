@@ -274,15 +274,16 @@ func quote(text string) string {
 func (d *device) vpnSettings() {
 	d.t.Helper()
 	d.shell("am start -S -W -a android.settings.VPN_SETTINGS") // afresh, not the page seen last
-	d.waitText(10*time.Second, "Tether Utility")
-	for _, n := range d.nodes() {
-		if n.Desc == "Settings" {
-			d.tapNode(n)
-			d.waitText(10*time.Second, "Always-on VPN")
-			return
+	eventually(d.t, "the list of VPNs", 20*time.Second, func() bool {
+		for _, n := range d.nodes() {
+			if strings.EqualFold(n.Desc, "Settings") { // the gear; this app has the only VPN
+				d.tapNode(n)
+				return true
+			}
 		}
-	}
-	d.t.Fatalf("no button for settings, only %q", d.texts())
+		return false
+	})
+	d.waitText(10*time.Second, "Always-on VPN")
 }
 
 func (d *device) hasTunnel() bool {

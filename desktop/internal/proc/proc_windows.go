@@ -2,14 +2,18 @@ package proc
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/DragonUncaged/Tether-Utility/desktop/internal/brand"
 )
 
 // Isolate gives the child its own process group, so Ctrl-C reaches only us.
@@ -19,6 +23,10 @@ func Isolate(cmd *exec.Cmd) {
 
 // Shield keeps Ctrl-C away from a short-lived tool.
 func Shield(cmd *exec.Cmd) { Isolate(cmd) }
+
+// IgnoreInterrupts does nothing here: a tool gets a group of its own from the
+// start, and ignoring Ctrl-C would make Go end this process.
+func IgnoreInterrupts() {}
 
 // job closes, and so ends the child, when our process ends for any reason.
 var job = sync.OnceValues(func() (windows.Handle, error) {
@@ -57,6 +65,29 @@ func Interrupt(p *os.Process) error {
 
 // IsAdmin reports whether we may change network settings.
 func IsAdmin() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
+// AdminOnly returns an error unless only an admin can change what is in dir. On
+// Windows that means a folder of ours in Program Files, where nobody else may
+// create one.
+func AdminOnly(dir string) error {
+	programs, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	if err != nil {
+		return err
+	}
+	at, real, err := existing(dir)
+	if err != nil {
+		return err
+	}
+	rest, err := filepath.Rel(at, dir)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(programs, filepath.Join(real, rest))
+	if err != nil || !strings.HasPrefix(strings.ToLower(rel), brand.ID) {
+		return fmt.Errorf("%s is not safe to use with admin rights, because it is not a folder of this program in %s", dir, programs)
+	}
+	return nil
+}
 
 // Alive reports whether pid exists.
 func Alive(pid int) bool {
