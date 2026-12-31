@@ -71,6 +71,20 @@ checked what the pages looked like. The command's own test page failed right aft
 connecting (error 502), and the cause is not known. Requests took 1.7 to 3.9 seconds
 through the app, and 1.6 to 9.8 seconds over the same hotspot without it.
 
+**On GitHub.** `.github/workflows/test.yml` runs for every change of a pull request, and all of
+these must pass. The computers are GitHub's own, with a stand-in for the phone:
+
+| Check | On | What it runs |
+|---|---|---|
+| `desktop` | Ubuntu, macOS, Windows Server 2025 | the Go tests, and `--mode local` with the real sing-box: pages, Ctrl-C, engine crash, hard kill, wrong password, phone gone. Pairing text through a pipe, on Windows with PowerShell 5.1 |
+| `tunnel-experimental` | macOS, Windows Server 2025 | `--mode tunnel` on the computer itself: pages and name lookups through the stand-in, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. On Windows also that a lookup around the phone is blocked |
+| `tunnel-linux` | Ubuntu | `scripts/test-tunnel-linux.sh` |
+| `scripts`, `shellcheck` | Windows, Ubuntu | `tether.ps1` and the shell scripts, without running them |
+| `android` | Ubuntu | unit tests, lint and debug build |
+
+On Windows the stand-in phone asks for names over HTTPS. It runs on the same computer, where
+sing-box blocks lookups outside the tunnel for every other program. A real phone is not affected.
+
 In the emulator tests a cable took the place of Wi-Fi. Of 1,200 requests in whole-computer
 mode through the app, two hung until they timed out. The cause is not known; 800 requests
 through the app alone all worked.
@@ -83,18 +97,20 @@ through the app alone all worked.
 - the app on a Wi-Fi that the phone joined without internet, such as a camera's
 - on the real phone: whether it was on mobile data or on Wi-Fi during the test, its
   Android version, the screen being off, UDP, and whole-computer mode
-- whole-computer mode on a real Mac, and on a Linux desktop outside a container
-- anything at all on Windows. That includes Ctrl-C after piped input, Windows PowerShell 5.1,
-  and network adapters with names like "以太网"
+- whole-computer mode on somebody's own Mac or Windows computer over Wi-Fi, and on a Linux
+  desktop outside a container
+- on macOS and Windows: that nothing goes around the phone when it disappears in
+  whole-computer mode
+- on Windows: Windows 10 and 11, ARM64, a real phone, Ctrl-C in `tether.ps1` after piped
+  input, and network adapters with names like "以太网"
 - phone to phone on real phones: camera, Wi-Fi, screen off, battery saving, and what phone
   makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
   or Bluetooth, and one device more than the limit (unit tests only)
 - joining the Wi-Fi of a code that has one with Android's own dialog: only an earlier version
   was tested. The app does not make such codes for Android's own hotspot
 - a release signed with a key of your own, installed over an older one
-- the GitHub Actions workflow in `.github/workflows/test.yml`. It includes the Windows
-  checks and the Android emulators, and has not run yet. A failure of the emulators does
-  not count so far; see the comment there.
+- on GitHub: the job `android-emulator`, with the two emulators. It has never run there, so a
+  failure does not count yet; see the comment in the workflow.
 - these steps of the README: installing the app from the download page, the Chrome commands
   for Linux and Windows, and everything else for Windows
 - building the app in Android Studio, and `sudo ./tether.sh connect` and `restore` on macOS

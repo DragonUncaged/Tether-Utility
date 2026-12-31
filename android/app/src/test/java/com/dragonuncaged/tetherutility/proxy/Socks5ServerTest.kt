@@ -510,13 +510,14 @@ class Socks5ServerTest {
         val port = echo.localPort
         val named = byteArrayOf(0, 0, 0, 3, 4) + "echo".toByteArray() + (port shr 8).toByte() + port.toByte()
         assertArrayEquals(header + "yo".toByteArray(), mine.exchange(c.boundPort, named + "yo".toByteArray()))
-        assertEquals(4L, s.stats().bytesUp)
-        assertEquals(4L, s.stats().bytesDown)
+        // A datagram is counted once it is sent, so its answer can be here first.
+        eventually { s.stats().run { bytesUp == 4L && bytesDown == 4L } }
 
         assertEquals("another socket", null, udpSocket().exchange(c.boundPort, header + "no".toByteArray(), 300))
         val fragment = header.copyOf().also { it[2] = 1 }
         assertEquals("a fragment", null, mine.exchange(c.boundPort, fragment + "no".toByteArray(), 300))
         for (length in 0 until header.size) mine.exchange(c.boundPort, header.copyOf(length), 1) // must not break it
+        assertEquals("refused datagrams do not count", listOf(4L, 4L), s.stats().run { listOf(bytesUp, bytesDown) })
         assertArrayEquals(header + "ok".toByteArray(), mine.exchange(c.boundPort, header + "ok".toByteArray()))
 
         c.socket.close()

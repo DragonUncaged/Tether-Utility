@@ -34,9 +34,16 @@ func newWorld(t *testing.T) *world {
 	probe.Close()
 	link := interfaceOf(t, own)
 
+	dial, more := phoneDial(t, &net.Dialer{Control: bindTo(link.Index), Timeout: 10 * time.Second})
 	phone, err := socks5test.Listen(socks5test.Options{
-		Addr:   netip.AddrPortFrom(own, 0).String(),
-		Dialer: net.Dialer{Control: bindTo(link.Index)},
+		Addr: netip.AddrPortFrom(own, 0).String(),
+		Dial: func(network, addr string) (net.Conn, error) {
+			c, err := dial(network, addr)
+			if err != nil {
+				t.Logf("the stand-in phone could not reach %s: %v", addr, err)
+			}
+			return c, err
+		},
 		ListenPacket: func() (net.PacketConn, error) {
 			return (&net.ListenConfig{Control: bindTo(link.Index)}).ListenPacket(t.Context(), "udp4", ":0")
 		},
@@ -59,6 +66,7 @@ func newWorld(t *testing.T) *world {
 		host: host, port: port,
 		url:      site,
 		viaPhone: func() bool { return cameThrough(phone, (&net.Dialer{}).DialContext, site) },
+		more:     more,
 		settings: func(t *testing.T) map[string]string {
 			st, err := guard.Snapshot([]string{link.Name})
 			if err != nil {

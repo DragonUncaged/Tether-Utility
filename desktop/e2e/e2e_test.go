@@ -226,6 +226,10 @@ func checkNoPassword(t *testing.T, dirs ...string) {
 			if err != nil || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), "sing-box") {
 				return err
 			}
+			// The lock file is empty, and Windows lets nobody read it while it is locked.
+			if info, err := os.Stat(path); err != nil || info.Size() == 0 {
+				return err
+			}
 			b, err := os.ReadFile(path)
 			if bytes.Contains(b, []byte(socks5test.Pass)) {
 				t.Errorf("the password is in %s", path)
