@@ -16,3 +16,8 @@
 *.keystore
 
 .DS_Store
+
+/ios/**/.build/
+/ios/build/
+/ios/Config/Signing.local.xcconfig
+xcuserdata/

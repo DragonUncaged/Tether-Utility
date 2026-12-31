@@ -35,7 +35,7 @@ suite_e2e() {
 }
 suite_shell() {
     command -v shellcheck >/dev/null || { skip "shellcheck is not installed"; return; }
-    shellcheck desktop/tether.sh scripts/*.sh
+    shellcheck desktop/tether.sh ios/engine/build.sh scripts/*.sh
 }
 suite_android() {
     [ -n "${ANDROID_HOME:-}" ] || [ -f android/local.properties ] || { skip "ANDROID_HOME is not set"; return; }
@@ -43,7 +43,22 @@ suite_android() {
     ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug
 }
 
-[ $# -gt 0 ] || set -- go vet e2e shell android
+# The iPhone app's package, on this Mac: the real tunnel engine included, the app
+# itself not. That needs Xcode; see docs/development.md.
+suite_ios() {
+    [ "$(uname)" = Darwin ] || { skip "needs a Mac"; return; }
+    built=$PWD/ios/build/tests
+    ios/engine/build.sh "$built/engine" macosx "$(uname -m)" & engine=$!
+    (cd desktop && go build -o "$built/testphone" ./e2e/testphone)
+    wait "$engine"
+    export TETHER_ENGINE="$built/engine" TETHER_TESTPHONE="$built/testphone"
+    # Without Xcode, Swift does not find its own testing plugin.
+    plugins=$(xcode-select -p)/usr/lib/swift/host/plugins/testing
+    if [ -d "$plugins" ]; then set -- -Xswiftc -plugin-path -Xswiftc "$plugins"; else set --; fi
+    swift test --package-path ios/TetherKit "$@"
+}
+
+[ $# -gt 0 ] || set -- go vet e2e shell android ios
 for suite in "$@"; do
     # "if" would switch off "set -e" inside the suite.
     (

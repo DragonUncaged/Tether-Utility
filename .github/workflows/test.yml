@@ -118,7 +118,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: shellcheck desktop/tether.sh scripts/*.sh
+      - run: shellcheck desktop/tether.sh ios/engine/build.sh scripts/*.sh
 
   android:
     runs-on: ubuntu-latest
@@ -147,3 +147,73 @@ jobs:
           name: android-reports
           path: android/app/build/reports
           retention-days: 7
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: desktop/go.sum
+      - run: xcodebuild -version -sdk iphoneos
+      - name: Test the package with the real engine on macOS
+        run: scripts/test.sh ios
+      # The steps below run after a failure too, to show everything that is wrong at once.
+      - name: Pick a simulator
+        if: ${{ !cancelled() }}
+        run: |
+          id=$(xcrun simctl list devices available --json |
+            jq -r '[.devices | to_entries | sort_by(.key)[] | select(.key | test("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last.udid')
+          echo "SIMULATOR=$id" >>"$GITHUB_ENV"
+          xcrun simctl boot "$id"
+      - name: Test the package in the simulator
+        if: ${{ !cancelled() }}
+        working-directory: ios/TetherKit
+        run: |
+          xcodebuild test -scheme TetherKit-Package -destination "id=$SIMULATOR" \
+            -derivedDataPath ../build/package -resultBundlePath ../build/tests.xcresult
+      - name: Build the app and the extension for the simulator
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        run: |
+          xcodebuild build -project TetherUtility.xcodeproj -scheme TetherUtility \
+            -destination "id=$SIMULATOR" -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO
+      - name: Build for a real iPhone, unsigned
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        run: |
+          xcodebuild build -project TetherUtility.xcodeproj -scheme TetherUtility -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO
+      - name: Start the app and take pictures of both screens
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        run: |
+          app=build/simulator/Build/Products/Debug-iphonesimulator/TetherUtility.app
+          test -d "$app/PlugIns/TetherTunnel.appex"
+          xcrun simctl bootstatus "$SIMULATOR"
+          xcrun simctl install "$SIMULATOR" "$app"
+          pictures() { # NAME
+            for tab in connect share; do
+              xcrun simctl launch --terminate-running-process "$SIMULATOR" com.dragonuncaged.tetherutility -tab $tab
+              sleep 8
+              xcrun simctl spawn "$SIMULATOR" launchctl list | grep com.dragonuncaged.tetherutility
+              xcrun simctl io "$SIMULATOR" screenshot "build/$tab-$1.png"
+            done
+          }
+          pictures light
+          xcrun simctl ui "$SIMULATOR" appearance dark
+          pictures dark
+          xcrun simctl ui "$SIMULATOR" content_size accessibility-extra-large
+          pictures large-text
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-results
+          path: |
+            ios/build/*.png
+            ios/build/tests.xcresult
+          retention-days: 14
