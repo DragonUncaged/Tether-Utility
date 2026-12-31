@@ -41,7 +41,7 @@ and `desktop/internal/brand/brand.go`. On iOS it is in the texts and in both `In
 
 ### The iPhone app
 
-Open `ios/TetherUtility.xcodeproj` with Xcode 16 or newer. The steps are in the
+Open `ios/TetherUtility.xcodeproj` with Xcode 16 or newer. The steps are in
 [Build it yourself](build.md#iphone-app). More detail:
 
 - **Membership.** The app needs the capabilities Network Extensions, Hotspot and App
@@ -84,7 +84,7 @@ The iPhone app, on 31 December 2026 on the same Mac:
 
 | What | How | Result |
 |---|---|---|
-| Package | 73 tests: pairing against `testdata/qr`, address rules, which screen is shown when, finding the phone's port, the proxy server and the password setting, with a login and without; also with the thread sanitizer | pass |
+| Package | 79 tests: pairing against `testdata/qr`, address rules, which screen is shown when, finding the phone's port, the proxy server and the password setting, with a login and without. An earlier version also with the thread sanitizer | pass |
 | Tunnel | 12 tests with the real engine, built for macOS, and hand-made packets: DNS, TCP, UDP, IPv6, phone gone and back, wrong interface, restarts, 256 connections (13 MB); with a login and without, against the stand-in for the phone and the app's own proxy | pass |
 | Proxy server | on macOS, with the desktop command in `--mode local`, with a login and without: real HTTPS sites, 30 requests at once, a 10 MB download, private addresses refused | pass |
 | App and extension | built by GitHub with Xcode 26.6, for the simulator and, unsigned, for an iPhone; the tunnel engine too | pass |

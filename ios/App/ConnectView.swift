@@ -1,8 +1,9 @@
 import SwiftUI
 import TetherKit
 
-/// Connects this iPhone to a phone that shares. Whatever is typed or scanned here is
-/// kept in memory only.
+/// Connects this iPhone to a phone that shares. The app saves nothing that is typed or
+/// scanned here. iOS keeps the phone's address with the VPN's settings, and a scanned
+/// Wi-Fi until `Hotspot.leave`.
 struct ConnectView: View {
     @Environment(Tunnel.self) private var tunnel
     @Environment(Nearby.self) private var nearby

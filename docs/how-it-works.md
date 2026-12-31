@@ -53,7 +53,8 @@ router's address. So **Connect** finds the phone with nothing to scan or type, o
 1080 to 1089 like the desktop command. If the phone shares over a Wi-Fi it has joined, it is
 not the router. Then scan the QR code, which is under **Connection details** on both phones.
 A code that has a Wi-Fi name and password, as another program may write it, makes the
-iPhone join by itself. So does the code in Android's own hotspot settings.
+iPhone join by itself. So does the code in Android's own hotspot settings. The iPhone
+leaves a Wi-Fi that it joined this way when you disconnect.
 
 The app then starts a VPN. That is only what iOS calls it: there is no VPN server, and the
 traffic goes to the sharing phone. An app extension takes every packet and gives it to
@@ -69,14 +70,15 @@ the proxy, with a login if the phone wants one.
   connection to a watch and other accessories.
 - **If iOS ends the extension**, for example for using too much memory, the VPN is off and
   the iPhone may use its own connection again. The app does not ask iOS to start it again,
-  because it does not save what it was connected to.
+  because it does not save the port and the login.
 - **Names** are looked up on the sharing phone. The iPhone gets a placeholder address from
   198.19.0.0/16 for each. Only address lookups are answered, so an app that asks DNS for
   other things, such as mail servers, finds nothing. `ping` does not work.
 - Carrier services such as MMS and calls over Wi-Fi go into the tunnel too and may not work
   while connected.
-- What the app connects to, a login included, is passed to the extension and never saved.
-  So you cannot start the VPN from iOS's settings, only from the app.
+- The app passes the port and the login to the extension and never saves them. iOS keeps
+  the phone's address with the VPN's settings. That is not enough to connect, so you
+  cannot start the VPN from iOS's settings, only from the app.
 
 ### Sharing from an iPhone
 
@@ -94,9 +96,10 @@ This is an experiment. Two things stand in the way, and both are Apple's:
 The app has it so that it can be tried, and says on the screen that it is an experiment. The proxy
 has the same rules as the Android app: no login unless you turn on **Require a password**
 under **Advanced**, the same limits, only the public internet, no record of what is visited.
-That setting and its login are kept in the iPhone's keychain. The proxy listens only on the hotspot's own network, never on mobile data or
-Wi-Fi. iOS starts the hotspot's network when the first device joins, so until then the app
-shows the address iPhones have always used, 172.20.10.1.
+That setting and its login are kept in the iPhone's keychain. The proxy listens only on
+the hotspot's own network, never on mobile data or Wi-Fi. iOS starts the hotspot's network
+when the first device joins, so until then the app shows the address iPhones have always
+used, 172.20.10.1.
 
 ## Good to know
 

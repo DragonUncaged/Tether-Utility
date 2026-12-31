@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/DragonUncaged/Tether-Utility/schemas/qr-payload.v1.json",
   "title": "Tether Utility pairing payload v1",
-  "description": "The JSON in the pairing QR code and in the app's \"Copy pairing text\". Written and read by desktop/internal/qrpayload, by PairingPayload.kt in the Android app and by Pairing.swift in the iPhone app; testdata/qr holds files that the first two write and the tests of all three read. Parsers must reject unknown fields and unknown versions. The desktop also accepts host:port and WIFI: strings, which are outside this schema.",
+  "description": "The JSON in the pairing QR code and in the app's \"Copy pairing text\". Written and read by desktop/internal/qrpayload, by PairingPayload.kt in the Android app and by Pairing.swift in the iPhone app; testdata/qr holds files that the first two write and the tests of all three read. Parsers must reject unknown fields and unknown versions. The desktop and the iPhone app also accept host:port and WIFI: strings, which are outside this schema.",
   "type": "object",
   "additionalProperties": false,
   "required": ["v", "t", "socks"],
