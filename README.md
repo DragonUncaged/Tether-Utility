@@ -1,6 +1,6 @@
 # Tether Utility
 
-Use your Android phone's internet on your computer.
+Use your Android phone's internet on your computer or on another Android phone.
 
 > Not tried yet on a real phone with mobile data, or for a whole Mac or Windows PC.
 > See [what was tested](docs/development.md#what-was-tested).
@@ -76,6 +76,15 @@ The username and password are new every time you start sharing.
 Your whole computer now uses the phone. Press **Ctrl-C** to disconnect, then tap
 **Stop sharing** on the phone.
 
+## Connect another Android phone
+
+1. Put the app on that phone too, as in step 1.
+2. Open it, choose **Connect** and tap **Scan QR code**. The code is at the bottom of
+   the sharing phone's screen.
+3. Tap **Connect**. Allow the Wi-Fi and the VPN when Android asks.
+
+Everything on that phone now uses the sharing phone. Tap **Disconnect** when you are done.
+
 ## Use the phone for one app only
 
 This needs no admin rights and leaves your network settings alone. On Windows, add
@@ -96,6 +105,7 @@ and "Proxy DNS when using SOCKS v5".
 | The app cannot create a hotspot | Turn off Wi-Fi on the phone. If it still fails, turn on the phone's own hotspot and choose **Use my phone's hotspot or current Wi-Fi**. |
 | "The phone does not answer" | Check that sharing is on and the computer is on the phone's Wi-Fi. |
 | "The phone refused the username or password" | Type them again from the phone. They change every time. |
+| The other phone does not join the Wi-Fi | Join it in Android's Wi-Fi settings, go back to the app and tap **Connect**. |
 | No internet after a crash or restart | macOS and Linux: `sudo ./tether.sh restore`. Windows: the `connect` command above with `restore` in place of `connect`. |
 
 [More troubleshooting](docs/troubleshooting.md)

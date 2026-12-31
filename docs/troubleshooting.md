@@ -11,6 +11,27 @@ only this and sends no password.
 **"The phone refused the username or password."** They change every time you start
 sharing. Take them from the app again.
 
+**The connecting phone does not join the Wi-Fi.** Android shows a window with the name
+of the Wi-Fi; choose it there. Before Android 10, or if that fails, join it in Android's
+Wi-Fi settings and tap **Connect** again. If Android says that the Wi-Fi has no
+internet, stay connected. That is normal here.
+
+**"Android did not allow the VPN."** Tap **Connect** again and choose OK. If Android does
+not ask, another VPN app is set to "Always-on" in Android's VPN settings. Turn that off.
+
+**A connected phone says "No internet".** The sharing phone is out of reach or has
+stopped sharing. It continues by itself when the phone is back. If sharing was started
+again, there is a new password: tap **Disconnect** and scan the new code.
+
+**Connected, but every site is refused.** The sharing phone may have a limit on devices.
+Disconnect another one and wait 30 seconds.
+
+**No internet after "Disconnect".** "Block connections without VPN" is on in Android's
+VPN settings. Turn it off there, or connect again.
+
+**The connection ends by itself after a while.** Some phone makers stop apps in
+the background. Allow this one to run there, in Android's battery settings.
+
 **"The last session did not end cleanly."** Run `sudo ./tether.sh restore`, on Windows
 `tether.ps1 restore` as administrator. This is needed after the command was killed or
 the computer lost power while connected. After `--mode local` no admin rights are
