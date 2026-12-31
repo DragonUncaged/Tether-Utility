@@ -133,6 +133,9 @@ Only this Chrome window uses the phone. You can also use it for
 **Can I add a password?** Yes. Before you start sharing, open **Advanced** in the app and turn on **Require a password**.
 The computer then asks for it. Without it, everyone who has your hotspot's password can use the app.
 
+**Is there an iPhone app?** Yes, for using a sharing phone from an iPhone. You have to
+[build it yourself](docs/build.md#iphone-app), and nobody has tried it on an iPhone yet.
+
 **Something does not work?** See [Troubleshooting](docs/troubleshooting.md).
 
 **Has it been tested?** Yes, on one real Android phone with a Mac. Nobody has used it on a real Windows computer yet.
