@@ -104,7 +104,7 @@ func (c *connection) run(ctx context.Context) int {
 	}
 	f := &engine.Fetcher{
 		Dir: filepath.Join(dir, "engine"),
-		// On the app's own hotspot the only way out is through the phone.
+		// On a hotspot the only way out may be through the phone.
 		Dialers: []engine.DialFunc{(&net.Dialer{Timeout: 5 * time.Second}).DialContext, c.dialThroughPhone},
 		Log:     func(s string) { say("%s", s) },
 	}

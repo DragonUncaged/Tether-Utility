@@ -3,14 +3,18 @@
 **Android does not install the app.** An older copy may be in the way: debug builds from
 different computers have different keys. Uninstall the old one first.
 
-**The app cannot start a hotspot.** Turn off Wi-Fi and Android's own hotspot. Before
-Android 13, Location must be on. If the phone does not let apps do it, use its own
-hotspot with the second option.
+**Which version of the app is this?** The start screen shows it at the bottom, for
+example "Version 0.1.0 (3)". The number in brackets is higher in every newer build.
 
-**"No sharing phone found."** or **"The phone does not answer."** Is sharing still on? Is
-the computer on the phone's Wi-Fi? Some shared Wi-Fi networks keep devices apart; use the
-phone's hotspot there. If a cable or another network is connected too, give the address
-that the app shows with `--host`, and `--port` if it is not 1080. `./tether.sh probe --host ADDRESS` checks only this and sends no password.
+**The app says "Your phone is on Wi-Fi", but you want to use the hotspot.** Turn the
+hotspot on. The app always prefers it, and the screen changes by itself.
+
+**"No sharing phone found."** or **"The phone does not answer."** Is sharing still on?
+Is the computer on the phone's Wi-Fi? Some shared Wi-Fi networks keep devices apart; use
+the phone's hotspot there. If a cable or another network is connected too, give the
+address that the app shows under **Connection details** with `--host`, and `--port` if
+it is not 1080. `./tether.sh probe --host ADDRESS` checks only this and sends no
+password.
 
 **"The phone refused the username or password"**, or `status` says that the login is new,
 wanted or no longer taken. Somebody changed **Require a password** in the app. Connect

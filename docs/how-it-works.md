@@ -38,18 +38,17 @@ The app is a debug build: there is no signed release yet. The command has no dow
 
 ## Good to know
 
-- Android asks for "Nearby devices", or for location before Android 13, because it
-  requires that of any app that starts a hotspot. The app does not read your location.
+- The app shares over the phone's own hotspot, or over the Wi-Fi the phone is on when the
+  hotspot is off. It does not turn the hotspot on or off itself.
 - Many phones cannot be on Wi-Fi and run a hotspot at the same time.
-- **Create a hotspot** starts a Wi-Fi network that belongs to the app, with a name and
-  password that Android picks. It has no internet of its own, so everything has to go
-  through the app. Not every phone allows it, and it has not been tried on a real one.
-- **Use my phone's hotspot or current Wi-Fi** also works when the phone and the computer
-  are on the same Wi-Fi. The app never shares over a USB cable.
+- Android does not tell an app who has joined the hotspot, nor its name and password. The
+  app says **Connected** once a computer loads something through it, and goes back to the
+  instructions about 30 seconds after the last computer has gone.
+- The app never shares over a USB cable or Bluetooth.
 - You can leave the app or turn off the screen while sharing. A notification stays,
   with a button to stop.
-- The QR code and **Copy pairing text** hold everything the screen shows, passwords
-  included.
+- **Connection details** has the address, the port, a QR code and **Copy pairing text**.
+  Both of those hold the username and password too, if the app asks for them.
 - `connect` first looks for the phone at this computer's gateway, which is where it is on
   a hotspot. If it is not there, `connect` looks through the network and asks you before
   it uses what it finds.

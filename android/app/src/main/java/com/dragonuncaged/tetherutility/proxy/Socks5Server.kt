@@ -201,6 +201,7 @@ class Socks5Server(
     private fun request(client: Socket, input: DeadlineReader, output: OutputStream) {
         val head = input.bytes(4)
         if (head[0].toInt() != VERSION) return
+        devices.requested(client.inetAddress)
         val target = when (head[3].toInt()) {
             ATYP_IPV4 -> Target(InetAddress.getByAddress(input.bytes(4)), null, input.port())
             ATYP_IPV6 -> Target(InetAddress.getByAddress(input.bytes(16)), null, input.port())

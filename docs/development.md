@@ -35,7 +35,7 @@ go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080; -login makes
 
 | Folder | |
 |---|---|
-| `android/app/` | the app: `proxy/` (server), `share/` (hotspot, service), `pairing/` (QR), `ui/` |
+| `android/app/` | the app: `proxy/` (server), `share/` (which network, service), `pairing/` (QR), `ui/` |
 | `desktop/tether.sh`, `tether.ps1` | find or build the command and start it |
 | `desktop/cmd/tether-utility/` | the command |
 | `desktop/internal/` | `engine` (sing-box), `netguard` (save and restore settings), `socks5`, `qrpayload`, … |
@@ -53,22 +53,22 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 90 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 49 unit tests for the proxy, address rules, network choice, the password setting and QR codes; lint with warnings as errors; debug build | pass |
+| Android app | 58 unit tests for the proxy, address rules, network choice, the screens, the password setting and QR codes; lint with warnings as errors; debug build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
-| The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, another network with the same address, stop, the password setting on and off and after an app restart, many quick taps on start and stop | pass |
+| The app | Android 15 **emulator**: every screen over the phone's hotspot and over a joined Wi-Fi, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
 | A real phone | see below | works, with one open point |
 
-**The real phone.** One Android phone, with its own hotspot and **Use my phone's hotspot or
-current Wi-Fi**, and a Mac with `--mode local`. The login was accepted, sing-box was
-downloaded, and 6 of 6 HTTPS requests worked. A separate Chrome window made all of its
-connections through the app; nobody checked what the pages looked like. The command's own
-test page failed right after connecting (error 502), and the cause is not known. Requests
-took 1.7 to 3.9 seconds through the app, and 1.6 to 9.8 seconds over the same hotspot
-without it. This was an earlier build, which always asked for a login.
+**The real phone.** One Android phone with its own hotspot, and a Mac with `--mode
+local`. The login was accepted, sing-box was downloaded, and 6 of 6 HTTPS requests
+worked. A separate Chrome window made all of its connections through the app; nobody
+checked what the pages looked like. The command's own test page failed right after
+connecting (error 502), and the cause is not known. Requests took 1.7 to 3.9 seconds
+through the app, and 1.6 to 9.8 seconds over the same hotspot without it. This was an
+earlier build, which always asked for a login and had other screens.
 
 In the emulator tests a cable took the place of Wi-Fi. Of 1,200 requests in whole-computer
 mode through the app, two hung until they timed out. The cause is not known; 800 requests
@@ -76,9 +76,11 @@ through the app alone all worked.
 
 **Not tested:**
 
-- on the real phone: sharing without a login and `connect` finding the phone by itself
+- on the real phone: the screens as they are now, the button that opens the hotspot
+  settings, sharing without a login and `connect` finding the phone by itself
+- the app with TalkBack
 - on the real phone: whether it was on mobile data or on Wi-Fi during the test, its
-  Android version, **Create a hotspot**, the screen being off, UDP, and whole-computer mode
+  Android version, the screen being off, UDP, and whole-computer mode
 - whole-computer mode on a real Mac, and on a Linux desktop outside a container
 - anything at all on Windows. That includes Ctrl-C after piped input, Windows PowerShell 5.1,
   and network adapters with names like "以太网"
@@ -95,7 +97,8 @@ through the app alone all worked.
 1. Phone on mobile data, Wi-Fi off, its own hotspot on: follow the README with
    `--mode local` and open a few sites. Does `connect` find the phone with nothing to
    type? Does the first test page load now?
-2. The same with **Create a hotspot** and the phone's own hotspot off.
+2. With the hotspot and Wi-Fi off, open the app and tap **Open hotspot settings**. Does it
+   open the right page? Does the app go on by itself when you come back with it on?
 3. Screen off for 30 minutes during a download: does it continue?
 4. On a Mac, note `networksetup -getdnsservers Wi-Fi` and
    `networksetup -getinfo Wi-Fi`. Run `sudo ./tether.sh connect`, open sites, press

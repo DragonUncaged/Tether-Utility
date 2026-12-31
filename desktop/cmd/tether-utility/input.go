@@ -169,13 +169,13 @@ func (in *input) find(port int) (string, int, error) {
 	}
 	found, ok := in.scan(port)
 	if !ok {
-		return "", 0, errors.New("no sharing phone found. Check that sharing is on and that this computer is on the phone's Wi-Fi, or give the address and port shown in the app with --host and --port")
+		return "", 0, errors.New("no sharing phone found. Check that sharing is on and that this computer is on the phone's Wi-Fi, or give the address and port with --host and --port. The app shows them under Connection details")
 	}
 	if !in.terminal {
-		return "", 0, fmt.Errorf("a device at %s answers like the sharing phone, but anybody on this network could do that. If the app shows this address, add --host %s", found.Host, found.Host)
+		return "", 0, fmt.Errorf("a device at %s answers like the sharing phone, but anybody on this network could do that. If the app shows this address under Connection details, add --host %s", found.Host, found.Host)
 	}
 	say("A device at %s answers like the sharing phone. Anybody on this network could do", found.Host)
-	say("that, so check that the app shows the same address.")
+	say("that, so check that the app shows the same address, under Connection details.")
 	answer, err := in.ask("Is it the same? yes or no", "no", "")
 	if err != nil {
 		return "", 0, err

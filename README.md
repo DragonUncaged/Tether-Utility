@@ -19,14 +19,14 @@ You need an Android phone (8.0 or newer) and a computer with macOS, Linux, or Wi
 
 ## 2. Start sharing on the phone
 
-1. Turn **on** the hotspot in Android's settings. Turn Wi-Fi off, so the phone uses mobile data.
-2. Open **Tether Utility** and choose **Use my phone's hotspot or current Wi-Fi**.
-3. Tap **Start sharing**.
+1. Turn **on** the phone's hotspot. Turn Wi-Fi off, so the phone uses mobile data.
+2. Open **Tether Utility**.
+3. Tap **Start sharing**. The app now shows what to do on the computer.
 
 <p>
-  <img src="docs/images/start.jpg" width="240" alt="Start screen. The second option, Use my phone's hotspot or current Wi-Fi, is marked.">
-  <img src="docs/images/sharing.jpg" width="240" alt="Sharing is on. The screen shows the address and port.">
-  <img src="docs/images/qr.jpg" width="240" alt="Further down, the QR code.">
+  <img src="docs/images/start.jpg" width="240" alt="Start screen: Your phone's hotspot is on, with the button Start sharing.">
+  <img src="docs/images/sharing.jpg" width="240" alt="Sharing is on: join this phone's hotspot and run the command that is shown.">
+  <img src="docs/images/connected.jpg" width="240" alt="Connected: one device and the data used.">
 </p>
 
 Keep the hotspot on the whole time. Everyone who has its password can use the app.
@@ -71,7 +71,7 @@ To ask for another password as well, turn on **Require a password** under **Adva
    Start-Process chrome "--user-data-dir=$env:TEMP\tether-chrome --proxy-server=socks5://127.0.0.1:2080"
    ```
 
-4. Open any website in that window. **Data used** on the phone goes up.
+4. Open any website in that window. The phone shows **Connected**, and **Data used** goes up.
 
 Only that window uses the app. To use another app, set its SOCKS5 proxy to `127.0.0.1`, port `2080`.
 

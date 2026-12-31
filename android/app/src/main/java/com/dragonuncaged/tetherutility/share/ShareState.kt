@@ -3,15 +3,7 @@ package com.dragonuncaged.tetherutility.share
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.proxy.ProxyStats
 
-enum class Method { HOTSPOT, EXISTING }
-
 enum class ShareError {
-    PERMISSION,
-    LOCATION_OFF,
-    HOTSPOT_FAILED,
-    HOTSPOT_NOT_ALLOWED,
-    HOTSPOT_STOPPED,
-    NO_NETWORK,
     NETWORK_LOST,
     NETWORK_CHANGED,
     LOGIN,
@@ -22,12 +14,11 @@ enum class ShareError {
 sealed interface ShareState {
     data class Stopped(val error: ShareError? = null) : ShareState
 
-    data class Starting(val method: Method) : ShareState
+    data object Starting : ShareState
 
-    /** [joined] tells that the network is one the phone has joined, where strangers may be. */
     data class Sharing(
         val pairing: PairingPayload,
-        val joined: Boolean,
+        val link: Link,
         val stats: ProxyStats = ProxyStats(),
     ) : ShareState
 }

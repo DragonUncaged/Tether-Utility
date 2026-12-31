@@ -363,6 +363,8 @@ class Socks5ServerTest {
         val a = InetAddress.getByName("192.168.43.10")
         val b = InetAddress.getByName("192.168.43.11")
         d.opened(a); d.opened(a); d.opened(b)
+        assertEquals(0, d.count()) // nobody has asked for anything yet
+        d.requested(a); d.requested(b)
         assertEquals(2, d.count())
         d.closed(a); d.closed(b)
         time = 101
@@ -371,6 +373,34 @@ class Socks5ServerTest {
         assertEquals(1, d.count()) // and lingers after its last one
         time = 300
         assertEquals(0, d.count())
+    }
+
+    @Test
+    fun `a device that only looks for the phone does not count, one that checks on it stays`() {
+        val s = server(Limits(deviceLinger = 400), credentials = null)
+        fun greet() {
+            val c = connect(s)
+            c.send(5, 1, 0)
+            assertEquals(listOf(5, 0), c.read(2))
+            c.socket.close()
+        }
+        greet()
+        eventually { s.stats().connections == 0 }
+        assertEquals(0, s.stats().devices)
+
+        val used = connect(s)
+        used.send(5, 1, 0)
+        used.read(2)
+        used.ask(1, LOOPBACK, echo())
+        assertEquals(1, s.stats().devices)
+        used.socket.close()
+        // The desktop command says hello every few seconds, also when nothing is loaded.
+        repeat(8) {
+            Thread.sleep(100)
+            greet()
+            assertEquals(1, s.stats().devices)
+        }
+        eventually { s.stats().devices == 0 }
     }
 
     // ---- UDP
