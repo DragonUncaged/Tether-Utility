@@ -24,12 +24,13 @@ private final class Running: @unchecked Sendable {
     var stats: ShareStats { server.stats }
 
     init(
-        _ limits: SocksLimits = SocksLimits(), names: [String: [IPAddress]] = [:],
+        _ limits: SocksLimits = SocksLimits(), login: Credentials? = Credentials(user: "user", pass: "pass"),
+        names: [String: [IPAddress]] = [:],
         allows: @escaping @Sendable (IPAddress) -> Bool = { _ in true },
         peers: @escaping @Sendable (IPAddress) -> Bool = { _ in true }
     ) throws {
         server = SocksServer(
-            credentials: Credentials(user: "user", pass: "pass"), targets: TargetPolicy(allows: allows),
+            credentials: login, targets: TargetPolicy(allows: allows),
             peers: peers, resolver: resolver(names), limits: limits
         )
         try server.start(address: loopback, port: 0)
@@ -61,6 +62,55 @@ struct SocksServerTests {
             #expect(try c.read(2) == [5, 0xFF])
             #expect(try c.isClosed())
             #expect(s.stats.devices == 0)
+        }
+    }
+
+    @Test func needsNoLoginWithoutOne() async throws {
+        try await blocking {
+            let echo = TestServer.echo()
+            let s = try Running(login: nil)
+            for greeting in [[5, 1, 0], [5, 3, 1, 2, 0]] as [[UInt8]] {
+                let c = try s.connect()
+                c.send(greeting)
+                #expect(try c.read(2) == [5, 0])
+                #expect(s.stats.devices == 1)
+                #expect(try c.ask(1, loopback, echo.port).code == 0)
+                c.send([1, 2])
+                #expect(try c.read(2) == [1, 2])
+            }
+            let udp = UDPEcho()
+            let c = try s.connect()
+            c.send([5, 1, 0])
+            _ = try c.read(2)
+            let relay = try c.ask(3, loopback, 0)
+            let message: [UInt8] = [0, 0, 0] + Endpoint(loopback, UInt16(udp.port)).socks + [9]
+            #expect(TestSocket.udp().exchange(message, with: relay.port) == message)
+        }
+    }
+
+    @Test(arguments: [[5, 1, 2], [5, 2, 1, 2], [5, 0]] as [[UInt8]])
+    func takesNoLoginWithoutOne(_ greeting: [UInt8]) async throws {
+        try await blocking {
+            let s = try Running(login: nil)
+            let c = try s.connect()
+            c.send(greeting)
+            #expect(try c.read(2) == [5, 0xFF])
+            #expect(try c.isClosed())
+        }
+    }
+
+    /// Whoever says nothing is a stranger, also where no login is needed.
+    @Test func capsStrangersWithoutALoginToo() async throws {
+        try await blocking {
+            let s = try Running(limits { $0.handshakes = 1; $0.handshakeTimeout = 0.4 }, login: nil)
+            let silent = try s.connect()
+            #expect(eventually { s.stats.connections == 1 })
+            #expect(try s.connect().isClosed())
+            #expect(try silent.isClosed())
+            let greetedOnly = try s.connect()
+            greetedOnly.send([5, 1, 0])
+            #expect(try greetedOnly.read(2) == [5, 0])
+            #expect(try greetedOnly.isClosed())
         }
     }
 
@@ -367,6 +417,33 @@ struct SocksServerTests {
         }
     }
 
+    /// An address can become a local one when the phone changes networks.
+    @Test func asksThePolicyAboutEveryDatagramToAName() async throws {
+        final class Switch: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = true
+            var on: Bool {
+                get { lock.withLock { value } }
+                set { lock.withLock { value = newValue } }
+            }
+        }
+        try await blocking {
+            let (echo, allowed) = (UDPEcho(), Switch())
+            let s = try Running(names: ["echo": [loopback]], allows: { _ in allowed.on })
+            let c = try s.connect()
+            _ = try c.login()
+            let relay = try c.ask(3, loopback, 0)
+            let port = [UInt8(echo.port >> 8), UInt8(echo.port & 255)]
+            let message: [UInt8] = [0, 0, 0, 3, 4] + "echo".utf8 + port + [1]
+            let client = TestSocket.udp()
+            #expect(client.exchange(message, with: relay.port) != nil)
+            allowed.on = false
+            for _ in 1...2 { #expect(client.exchange(message, with: relay.port, wait: 0.3) == nil) }
+            allowed.on = true
+            #expect(client.exchange(message, with: relay.port) != nil)
+        }
+    }
+
     @Test func closesAnIdleUDPAssociation() async throws {
         try await blocking {
             let s = try Running(limits { $0.udpIdleTimeout = 0.3 })
@@ -448,18 +525,20 @@ struct ShareSessionTests {
     // This computer's loopback interface plays the hotspot.
     private let link = Link(interface: "lo0", index: if_nametoindex("lo0"), subnet: Subnet("127.0.0.1/8"))
 
-    private func session(_ port: Int, _ hotspot: Hotspot) -> ShareSession {
-        ShareSession(port: port, hotspot: { hotspot.link }) { login, _ in
+    private func session(_ port: Int, _ hotspot: Hotspot, _ login: Credentials? = nil) -> ShareSession {
+        ShareSession(port: port, login: login, hotspot: { hotspot.link }) { login, _ in
             SocksServer(credentials: login, targets: TargetPolicy { _ in true }, resolver: resolver())
         }
     }
 
-    @Test func followsTheHotspotAndKeepsItsLogin() async throws {
+    @Test(arguments: [nil, Credentials(user: "anna", pass: "secret")])
+    func followsTheHotspotAndKeepsItsLogin(_ login: Credentials?) async throws {
         try await blocking { [self] in
             let (port, hotspot, echo) = (TestSocket.udp().port, Hotspot(), TestServer.echo())
-            let session = session(port, hotspot)
+            let session = session(port, hotspot, login)
             session.start(every: 0.05)
             defer { session.stop() }
+            #expect(session.status.login == login)
             #expect(session.status.phase == .waitingForHotspot)
             #expect(session.status.host == "172.20.10.1")
             #expect(throws: SocketError.self) { try TestSocket.connect(port) }
@@ -469,7 +548,12 @@ struct ShareSessionTests {
                 #expect(eventually { session.status.phase == .sharing })
                 #expect(session.status.host == "127.0.0.1")
                 let c = try TestSocket.connect(port)
-                #expect(try c.login(session.login.user, session.login.pass) == 0)
+                if let login {
+                    #expect(try c.login(login.user, login.pass) == 0)
+                } else {
+                    c.send([5, 1, 0])
+                    #expect(try c.read(2) == [5, 0])
+                }
                 #expect(try c.ask(1, loopback, echo.port).code == 0)
                 c.send([1, 2, 3])
                 #expect(try c.read(3) == [1, 2, 3])
@@ -514,6 +598,27 @@ struct ConnectDetailsTests {
             let start = monotonicTime()
             #expect(details(silent.port).check(over: lo, timeout: 0.5) == .notAProxy)
             #expect(monotonicTime() - start < 2)
+        }
+    }
+
+    @Test func offersOnlyWhatItHas() async throws {
+        try await blocking {
+            let lo = if_nametoindex("lo0")
+            let (open, closed) = (try Running(login: nil), try Running())
+            #expect(ConnectDetails(host: "127.0.0.1", port: open.server.port).check(over: lo) == nil)
+            #expect(ConnectDetails(host: "127.0.0.1", port: closed.server.port).check(over: lo) == .loginWanted)
+            #expect(details(open.server.port).check(over: lo) == .loginNotWanted)
+            // Offers one method, and is not talked into another one.
+            for (login, greeting, other) in [(nil, [5, 1, 0], 2), (Credentials(user: "u", pass: "p"), [5, 1, 2], 0)]
+                as [(Credentials?, [UInt8], UInt8)] {
+                let phone = TestServer { (s: TestSocket) throws in
+                    #expect(try s.read(3) == greeting)
+                    s.send([5, other])
+                    #expect(try s.readAll().isEmpty)
+                }
+                let details = ConnectDetails(host: "127.0.0.1", port: phone.port, login: login)
+                #expect(details.check(over: lo) == .notAProxy)
+            }
         }
     }
 

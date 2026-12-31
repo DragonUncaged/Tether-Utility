@@ -4,7 +4,8 @@ import Foundation
 /// Limits of one `SocksServer`, the same as the Android app's. Times are in seconds.
 public struct SocksLimits: Sendable {
     public var connections = 512
-    /// Connections that have not logged in yet, so strangers cannot use up `connections`.
+    /// Connections that have not finished the greeting and login, so that these cannot
+    /// use up `connections`.
     public var handshakes = 128
     public var handshakeTimeout: TimeInterval = 10
     public var connectTimeout: TimeInterval = 10
@@ -28,13 +29,13 @@ public struct ShareStats: Equatable, Codable, Sendable {
 /// when there is no such name. May block.
 public typealias Resolver = @Sendable (String) throws -> [IPAddress]
 
-/// A SOCKS5 server (RFC 1928) that always asks for a username and password
-/// (RFC 1929). It supports CONNECT and UDP ASSOCIATE.
+/// A SOCKS5 server (RFC 1928) with CONNECT and UDP ASSOCIATE. It asks for a username
+/// and password (RFC 1929) if it has `credentials`, and for nothing if they are nil.
 ///
 /// It listens on one address only, never on all interfaces. What clients ask for is
 /// neither logged nor kept.
 public final class SocksServer: @unchecked Sendable {
-    let credentials: Credentials
+    let credentials: Credentials?
     let targets: TargetPolicy
     let limits: SocksLimits
     private let peers: @Sendable (IPAddress) -> Bool
@@ -58,7 +59,7 @@ public final class SocksServer: @unchecked Sendable {
     var scratch = [UInt8](repeating: 0, count: 65_535)
 
     public init(
-        credentials: Credentials,
+        credentials: Credentials?,
         targets: TargetPolicy,
         peers: @escaping @Sendable (IPAddress) -> Bool = { _ in true },
         resolver: @escaping Resolver = systemResolver,

@@ -21,9 +21,10 @@ public struct Pairing: Equatable, Sendable {
     public var wifi: Wifi?
     public var host: String
     public var port: Int
-    public var login: Credentials
+    /// Nil when the proxy needs no login.
+    public var login: Credentials?
 
-    public init(name: String? = nil, wifi: Wifi? = nil, host: String, port: Int, login: Credentials) {
+    public init(name: String? = nil, wifi: Wifi? = nil, host: String, port: Int, login: Credentials? = nil) {
         self.name = name
         self.wifi = wifi
         self.host = host
@@ -40,7 +41,7 @@ public enum PairingError: Error, Equatable {
 }
 
 /// A text someone scanned, pasted or typed. Only the first kind is complete: the
-/// other two come from other apps and carry no proxy login.
+/// other two come from other apps and do not say whether the proxy needs a login.
 public enum PairingText: Equatable, Sendable {
     case pairing(Pairing)
     case address(host: String, port: Int)
@@ -140,9 +141,12 @@ extension Pairing {
         try socks.allow(["h", "p", "auth"])
         host = try socks.string("h")
         port = try socks.int("p")
-        guard let auth = try socks.object("auth") else { throw PairingError.invalid("auth") }
-        try auth.allow(["user", "pass"])
-        login = Credentials(user: try auth.string("user"), pass: try auth.string("pass"))
+        // Only a missing login means "none". A null one is a mistake of the writer.
+        guard !socks.isNull("auth") else { throw PairingError.invalid("auth") }
+        if let auth = try socks.object("auth") {
+            try auth.allow(["user", "pass"])
+            login = Credentials(user: try auth.string("user"), pass: try auth.string("pass"))
+        }
         if let quota = try top.object("quota") {
             try quota.allow(["devices"])
             guard (1...64).contains(try quota.int("devices")) else { throw PairingError.invalid("quota") }
@@ -158,8 +162,9 @@ extension Pairing {
         if let wifi {
             out += #","wifi":{"s":\#(quote(wifi.ssid)),"p":\#(quote(wifi.password)),"sec":\#(quote(wifi.security))}"#
         }
-        out += #","socks":{"h":\#(quote(host)),"p":\#(port),"#
-        out += #""auth":{"user":\#(quote(login.user)),"pass":\#(quote(login.pass))}}}"#
+        out += #","socks":{"h":\#(quote(host)),"p":\#(port)"#
+        if let login { out += #","auth":{"user":\#(quote(login.user)),"pass":\#(quote(login.pass))}"# }
+        out += "}}"
         guard out.utf8.count <= PairingText.maxBytes else { throw PairingError.tooLong }
         return out
     }
@@ -169,6 +174,7 @@ extension Pairing {
         if let name, name.unicodeScalars.count > 64 { throw PairingError.invalid("name") }
         if let wifi { try Self.check(wifi: wifi) }
         try Self.check(host: host, port: port)
+        guard let login else { return }
         guard (1...255).contains(login.user.utf8.count) else { throw PairingError.invalid("username") }
         guard (1...255).contains(login.pass.utf8.count) else { throw PairingError.invalid("password") }
     }
@@ -194,8 +200,14 @@ extension Pairing {
 /// Typed access to a decoded JSON object.
 private struct Fields {
     private let values: [String: Any]
+    private let nulls: Set<String>
 
-    init(_ values: [String: Any]) { self.values = values.filter { !($0.value is NSNull) } }
+    init(_ values: [String: Any]) {
+        self.values = values.filter { !($0.value is NSNull) }
+        nulls = Set(values.keys).subtracting(self.values.keys)
+    }
+
+    func isNull(_ key: String) -> Bool { nulls.contains(key) }
 
     func allow(_ names: Set<String>) throws {
         if let unknown = values.keys.first(where: { !names.contains($0) }) { throw PairingError.invalid(unknown) }

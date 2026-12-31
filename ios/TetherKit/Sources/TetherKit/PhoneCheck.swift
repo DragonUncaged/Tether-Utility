@@ -3,13 +3,17 @@ import Foundation
 
 /// Why connecting did not work. Travels from the extension to the app as an NSError.
 public enum TunnelFailure: Int, Error, CaseIterable, Codable, CustomNSError, Sendable {
-    /// Started from iOS's Settings, where nobody can enter the login.
+    /// Started from iOS's Settings, which do not know what to connect to or how to share.
     case missingDetails = 1
     case notOnPhonesNetwork
     case phoneUnreachable
     case notAProxy
     case loginRefused
     case engineFailed
+    /// The phone wants a login and there is none.
+    case loginWanted
+    /// There is a login and the phone takes none.
+    case loginNotWanted
 
     public static let errorDomain = "TetherUtility.TunnelFailure"
     public var errorCode: Int { rawValue }
@@ -26,15 +30,16 @@ public enum TunnelFailure: Int, Error, CaseIterable, Codable, CustomNSError, Sen
 public struct ConnectDetails: Codable, Equatable, Sendable {
     public var host: String
     public var port: Int
-    public var login: Credentials
+    /// Nil when the phone wants none.
+    public var login: Credentials?
 
-    public init(host: String, port: Int, login: Credentials) {
+    public init(host: String, port: Int, login: Credentials? = nil) {
         self.host = host
         self.port = port
         self.login = login
     }
 
-    /// Logs in to the phone's proxy once, over the interface with the index
+    /// Connects to the phone's proxy once and logs in if there is a login, over the interface with the index
     /// `interface` only. Blocks for `timeout` seconds at most. Nil means all is well.
     public func check(over interface: UInt32, timeout: TimeInterval = 5) -> TunnelFailure? {
         guard let address = IPAddress(host), address.isIPv4, let port = UInt16(exactly: port),
@@ -69,9 +74,14 @@ public struct ConnectDetails: Codable, Equatable, Sendable {
             getsockopt(fd, SOL_SOCKET, SO_ERROR, &code, &length)
             guard code == 0 else { return .phoneUnreachable }
         }
-        guard ask([Socks.version, 1, Socks.passwordMethod]) == [Socks.version, Socks.passwordMethod] else {
-            return .notAProxy
+        // Offers just the one method that the engine will offer.
+        let method = Socks.method(for: login)
+        switch ask([Socks.version, 1, method]) {
+        case [Socks.version, method]: break
+        case [Socks.version, Socks.noAcceptableMethod]: return login == nil ? .loginWanted : .loginNotWanted
+        default: return .notAProxy
         }
+        guard let login else { return nil }
         let (user, pass) = (Array(login.user.utf8), Array(login.pass.utf8))
         guard (1...255).contains(user.count), (1...255).contains(pass.count) else { return .loginRefused }
         let answer = ask([Socks.loginVersion, UInt8(user.count)] + user + [UInt8(pass.count)] + pass)

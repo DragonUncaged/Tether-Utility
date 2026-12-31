@@ -145,21 +145,23 @@ public final class TunnelEngine: @unchecked Sendable {
 
 extension ConnectDetails {
     /// The engine's configuration, for a phone reached over the interface with the
-    /// index `interface`. It holds the password: do not write it anywhere.
+    /// index `interface`. It can hold a password: do not write it anywhere.
     ///
     /// Names are not looked up here. The engine answers every DNS question with a
     /// made-up address and gives the phone the name when something connects there.
     public func engineConfig(interface: UInt32, connections: Int = 256) throws -> String {
         guard let address = IPAddress(host), address.isIPv4 else { throw TunnelFailure.phoneUnreachable }
-        guard !login.user.utf8.contains(0), !login.pass.utf8.contains(0) else { throw TunnelFailure.loginRefused }
+        var auth = "" // without these lines the engine offers "no login" and nothing else
+        if let login {
+            guard !login.user.utf8.contains(0), !login.pass.utf8.contains(0) else { throw TunnelFailure.loginRefused }
+            auth = "\n  username: \(Self.yaml(login.user))\n  password: \(Self.yaml(login.pass))"
+        }
         return """
         tunnel:
           mtu: \(TunnelEngine.mtu)
         socks5:
           address: '\(address)'
-          port: \(port)
-          username: \(Self.yaml(login.user))
-          password: \(Self.yaml(login.pass))
+          port: \(port)\(auth)
           udp: 'udp'
           udp-address: '\(address)'
           mark: \(interface)

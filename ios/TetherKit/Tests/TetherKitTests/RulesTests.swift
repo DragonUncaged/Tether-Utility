@@ -1,4 +1,5 @@
 import Foundation
+import PairingImage
 import Testing
 @testable import TetherKit
 
@@ -90,6 +91,88 @@ struct CredentialsTests {
     }
 }
 
+// The cases are those of the Android app's LoginSettingTest.
+struct LoginSettingTests {
+    private struct Broken: Error {}
+
+    private func setting(_ user: String, _ pass: String) -> LoginSetting {
+        var setting = LoginSetting()
+        (setting.user, setting.pass) = (user, pass)
+        setting.require(true)
+        return setting
+    }
+
+    @Test func isOffAtFirst() {
+        let setting = LoginSetting { nil }
+        #expect(setting == LoginSetting())
+        #expect(!setting.required && setting.isUsable && setting.credentials == nil)
+    }
+
+    @Test func makesALoginTheFirstTimeAndKeepsIt() {
+        var setting = LoginSetting()
+        setting.require(true)
+        let first = setting.credentials
+        #expect(first?.pass.count == 16)
+        setting.require(false)
+        #expect(setting.credentials == nil)
+        setting.require(true)
+        #expect(setting.credentials == first)
+        #expect(setting != self.setting("", ""), "each one is different")
+        #expect(self.setting("anna", "").user == "anna", "what somebody typed stays")
+    }
+
+    @Test func staysTheSameWhenSaved() throws {
+        for on in [true, false] {
+            var before = setting("anna", "é🧪")
+            before.require(on)
+            let data = try JSONEncoder().encode(before)
+            #expect(LoginSetting { data } == before)
+        }
+    }
+
+    @Test func wantsAPasswordWhenTheSavedSettingCannotBeRead() {
+        for saved in [{ throw Broken() }, { Data("nonsense".utf8) }, { Data("{}".utf8) }] as [() throws -> Data?] {
+            let setting = LoginSetting(saved: saved)
+            #expect(setting.required && setting.credentials?.pass.count == 16)
+        }
+    }
+
+    @Test func refusesWhatCannotWork() {
+        let long = String(repeating: "x", count: 63)
+        #expect(setting(long, long).isUsable)
+        for (user, pass) in [("a", ""), ("", "a"), ("a", "  "), (long + "x", "a"), ("a", long + "x"),
+                             ("a", String(repeating: "é", count: 32)), ("a\nb", "a"), ("a", "b\0")] {
+            var setting = setting(user, pass)
+            #expect(!setting.isUsable, "\(user) \(pass)")
+            setting.require(false)
+            #expect(setting.isUsable)
+        }
+        #expect(setting(" anna ", " b c ").credentials == Credentials(user: "anna", pass: "b c"))
+    }
+
+    @Test func fitsInThePairingTextAtItsLongest() throws {
+        let long = String(repeating: "\"", count: 63) // each takes two characters in JSON
+        let pairing = Pairing(
+            name: "iPhone", wifi: .init(ssid: String(repeating: "\"", count: 32), password: long),
+            host: "172.20.10.1", port: 1080, login: setting(long, long).credentials
+        )
+        #expect(try PairingText(try pairing.encoded()) == .pairing(pairing))
+        #expect(pairing.qrCode() != nil)
+    }
+}
+
+struct TunnelRequestTests {
+    @Test func survivesTheTripToTheExtension() throws {
+        let login = Credentials(user: "u", pass: "p")
+        for request in [
+            .connect(.init(host: "192.168.43.1", port: 1080)), .connect(.init(host: "192.168.43.1", port: 1080, login: login)),
+            .share(login: nil), .share(login: login),
+        ] as [TunnelRequest] {
+            #expect(try JSONDecoder().decode(TunnelRequest.self, from: JSONEncoder().encode(request)) == request)
+        }
+    }
+}
+
 struct FailureTests {
     @Test func survivesTheTripToTheApp() {
         for failure in TunnelFailure.allCases {
@@ -107,6 +190,9 @@ struct FailureTests {
         #expect(text.contains(#"username: "u\U00000027\U00000022\U0000000a\U0000003a\U00000020x""#))
         #expect(text.contains(#"password: "p\U000000e4\U000000df\U000000231""#))
         #expect(text.contains("mark: 7"))
+        let open = try ConnectDetails(host: "192.168.43.1", port: 1080).engineConfig(interface: 7)
+        #expect(!open.contains("username") && !open.contains("password"))
+        #expect(open.contains("  port: 1080\n  udp: 'udp'\n"))
         #expect(throws: TunnelFailure.loginRefused) {
             try ConnectDetails(host: "10.0.0.1", port: 1, login: .init(user: "a", pass: "b\0c")).engineConfig(interface: 1)
         }

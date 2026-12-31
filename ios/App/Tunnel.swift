@@ -14,6 +14,8 @@ final class Tunnel {
     private(set) var status: TunnelStatus?
     /// Why it is off although somebody wanted it on.
     private(set) var failure: String?
+    /// The same, if it is a reason this app knows.
+    private(set) var reason: TunnelFailure?
 
     private var manager: NETunnelProviderManager?
     /// Between "start" and iOS doing it, when the VPN's own status says nothing yet.
@@ -31,23 +33,23 @@ final class Tunnel {
 
     func isBusy(with mode: TunnelMode) -> Bool { state != .off && self.mode == mode }
 
-    func start(_ mode: TunnelMode, details: ConnectDetails? = nil) async {
+    func start(_ request: TunnelRequest) async {
         guard state == .off else { return }
         state = .starting
         preparing = true
         defer { preparing = false }
-        self.mode = mode
-        failure = nil
+        mode = request.mode
+        dismissFailure()
         status = nil
         do {
             let manager = manager ?? NETunnelProviderManager()
-            configure(manager, mode, server: details?.host)
+            configure(manager, for: request)
             try await manager.saveToPreferences() // iOS asks for permission the first time
             try await manager.loadFromPreferences() // or starting fails after the first save
             self.manager = manager
             try Task.checkCancellation()
             LastFailure().value = nil
-            let options = try details.map { [TunnelKeys.details: try JSONEncoder().encode($0) as NSData] }
+            let options = [TunnelKeys.request: try JSONEncoder().encode(request) as NSData]
             try manager.connection.startVPNTunnel(options: options)
             for _ in 0..<20 where manager.connection.status == .disconnected {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -56,7 +58,7 @@ final class Tunnel {
             state = .off
         } catch {
             state = .off
-            failure = Self.explain(error)
+            (reason, failure) = (TunnelFailure(error), Self.explain(error))
         }
     }
 
@@ -65,14 +67,16 @@ final class Tunnel {
         update()
     }
 
-    func dismissFailure() { failure = nil }
+    func dismissFailure() { (reason, failure) = (nil, nil) }
 
-    private func configure(_ manager: NETunnelProviderManager, _ mode: TunnelMode, server: String?) {
+    private func configure(_ manager: NETunnelProviderManager, for request: TunnelRequest) {
         let settings = NETunnelProviderProtocol()
         settings.providerBundleIdentifier = Bundle.main.bundleIdentifier.map { $0 + ".tunnel" }
-        settings.serverAddress = server ?? String(localized: "This iPhone")
-        settings.providerConfiguration = [TunnelKeys.mode: mode.rawValue]
-        if mode == .connect {
+        settings.providerConfiguration = [TunnelKeys.mode: request.mode.rawValue]
+        switch request {
+        case .share: settings.serverAddress = String(localized: "This iPhone")
+        case let .connect(details):
+            settings.serverAddress = details.host
             // Nothing may go around the tunnel, also not while it is starting or when
             // the phone is gone. Traffic between this iPhone and its accessories
             // (excludeDeviceCommunication) stays as iOS has it: it is not internet
@@ -108,13 +112,14 @@ final class Tunnel {
 
     private func explainFailure(of manager: NETunnelProviderManager) {
         if let reason = LastFailure().value {
-            failure = reason.explanation
+            (self.reason, failure) = (reason, reason.explanation)
             return
         }
         failure = String(localized: "iOS did not start the VPN.")
         manager.connection.fetchLastDisconnectError { error in
-            guard let text = error.map(Self.explain) else { return }
-            Task { @MainActor in if self.failure != nil { self.failure = text } }
+            guard let error else { return }
+            let (reason, text) = (TunnelFailure(error), Self.explain(error))
+            Task { @MainActor in if self.failure != nil { (self.reason, self.failure) = (reason, text) } }
         }
     }
 
@@ -139,7 +144,7 @@ extension TunnelFailure {
     var explanation: String {
         switch self {
         case .missingDetails:
-            String(localized: "Connect from this app, not from iOS's settings. The sharing phone's username and password are never saved.")
+            String(localized: "Connect or share from this app, not from iOS's settings.")
         case .notOnPhonesNetwork:
             String(localized: "This iPhone is not on the sharing phone's Wi-Fi. Join its hotspot and try again.")
         case .phoneUnreachable:
@@ -147,9 +152,13 @@ extension TunnelFailure {
         case .notAProxy:
             String(localized: "Something answered, but it is not Tether Utility. Check the address and the port.")
         case .loginRefused:
-            String(localized: "The sharing phone refused the username or password. They change each time it starts sharing, so scan the code again.")
+            String(localized: "The sharing phone refused the username or password. Scan the code again, or type what the phone shows.")
         case .engineFailed:
             String(localized: "The tunnel stopped working. Disconnect and connect again.")
+        case .loginWanted:
+            String(localized: "The sharing phone requires a password. Scan the code again, or type what the phone shows.")
+        case .loginNotWanted:
+            String(localized: "The sharing phone no longer takes a password. Disconnect and scan the code again.")
         }
     }
 }

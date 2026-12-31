@@ -15,7 +15,7 @@ struct Handshake {
     enum Step: Equatable {
         /// Send this and go on.
         case reply([UInt8])
-        /// The login was right; send this and go on.
+        /// The login was right, or none is needed; send this and go on.
         case loggedIn([UInt8])
         case request(Request)
         /// Send this, if anything, and hang up.
@@ -24,12 +24,13 @@ struct Handshake {
 
     private enum Stage { case greeting, login, request, done }
 
-    private let credentials: Credentials
+    /// Nil when no login is needed. Then none is taken either.
+    private let credentials: Credentials?
     private var stage = Stage.greeting
     /// Not used yet. After the request this is data for the target.
     private(set) var buffer: [UInt8] = []
 
-    init(credentials: Credentials) { self.credentials = credentials }
+    init(credentials: Credentials?) { self.credentials = credentials }
 
     mutating func feed(_ bytes: some Sequence<UInt8>) { buffer += bytes }
 
@@ -48,11 +49,13 @@ struct Handshake {
         guard version == Socks.version else { return end(.refuse([])) }
         guard buffer.count >= 2, buffer.count >= 2 + Int(buffer[1]) else { return nil }
         let methods = take(2 + Int(buffer[1])).dropFirst(2)
-        guard methods.contains(Socks.passwordMethod) else {
+        let method = Socks.method(for: credentials)
+        guard methods.contains(method) else {
             return end(.refuse([Socks.version, Socks.noAcceptableMethod]))
         }
-        stage = .login
-        return .reply([Socks.version, Socks.passwordMethod])
+        stage = credentials == nil ? .request : .login
+        let answer = [Socks.version, method]
+        return credentials == nil ? .loggedIn(answer) : .reply(answer)
     }
 
     private mutating func login() -> Step? {
@@ -62,7 +65,9 @@ struct Handshake {
         let userEnd = 2 + Int(buffer[1])
         guard buffer.count > userEnd, buffer.count >= userEnd + 1 + Int(buffer[userEnd]) else { return nil }
         let message = take(userEnd + 1 + Int(buffer[userEnd]))
-        guard credentials.matches(user: Array(message[2..<userEnd]), pass: Array(message[(userEnd + 1)...])) else {
+        guard let credentials,
+              credentials.matches(user: Array(message[2..<userEnd]), pass: Array(message[(userEnd + 1)...]))
+        else {
             return end(.refuse([Socks.loginVersion, 1]))
         }
         stage = .request
@@ -97,10 +102,14 @@ struct Handshake {
 enum Socks {
     static let version: UInt8 = 5
     static let loginVersion: UInt8 = 1
+    static let noLoginMethod: UInt8 = 0
     static let passwordMethod: UInt8 = 2
     static let noAcceptableMethod: UInt8 = 0xFF
     static let connect: UInt8 = 1
     static let udpAssociate: UInt8 = 3
+
+    /// The one method that is offered or accepted for `login`.
+    static func method(for login: Credentials?) -> UInt8 { login == nil ? noLoginMethod : passwordMethod }
 
     enum Reply: UInt8 {
         case succeeded = 0, generalFailure, notAllowed, networkUnreachable, hostUnreachable, refused

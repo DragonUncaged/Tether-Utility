@@ -1,4 +1,4 @@
-/// The proxy's username and password (RFC 1929), made anew for every sharing session.
+/// The proxy's username and password (RFC 1929).
 public struct Credentials: Equatable, Codable, Sendable {
     public var user: String
     public var pass: String

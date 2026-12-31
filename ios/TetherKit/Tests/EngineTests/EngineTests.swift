@@ -9,10 +9,12 @@ private final class TestPhone {
     private let process = Process()
     let details: ConnectDetails
 
-    init(port: Int, login: Credentials = Credentials(user: "test-user", pass: "test-pass")) throws {
-        details = ConnectDetails(host: "127.0.0.1", port: port, login: login)
+    /// Its login, if it wants one, is always the same.
+    init(port: Int, wantsLogin: Bool = false) throws {
+        let login = Credentials(user: "test-user", pass: "test-pass")
+        details = ConnectDetails(host: "127.0.0.1", port: port, login: wantsLogin ? login : nil)
         process.executableURL = URL(fileURLWithPath: Self.program)
-        process.arguments = ["-listen", "127.0.0.1:\(port)", "-user", login.user, "-pass", login.pass]
+        process.arguments = ["-listen", "127.0.0.1:\(port)"] + (wantsLogin ? ["-login"] : [])
         process.standardOutput = FileHandle.nullDevice
         try process.run()
         for _ in 0..<100 where details.check(over: if_nametoindex("lo0")) != nil { usleep(50_000) }
@@ -116,8 +118,9 @@ struct EngineTests {
         for type: UInt8 in [28, 65] { #expect(try device.ask("one.test", type: type)[6...7] == [0, 0]) }
     }
 
-    @Test func carriesTCPByNameAndByAddress() throws {
-        let phone = try TestPhone(port: TestPhone.freePort())
+    @Test(arguments: [false, true])
+    func carriesTCPByNameAndByAddress(_ wantsLogin: Bool) throws {
+        let phone = try TestPhone(port: TestPhone.freePort(), wantsLogin: wantsLogin)
         let echo = try Echo()
         let device = try FakeDevice(phone.details)
         for address in [try device.lookUp("localhost"), IPAddress("127.0.0.1")!] {
@@ -131,8 +134,9 @@ struct EngineTests {
         #expect(!device.failed)
     }
 
-    @Test func carriesUDPAndAnswersFromTheAddressThatWasAsked() throws {
-        let phone = try TestPhone(port: TestPhone.freePort())
+    @Test(arguments: [false, true])
+    func carriesUDPAndAnswersFromTheAddressThatWasAsked(_ wantsLogin: Bool) throws {
+        let phone = try TestPhone(port: TestPhone.freePort(), wantsLogin: wantsLogin)
         let echo = try Echo()
         let device = try FakeDevice(phone.details)
         let (port, target) = (device.newPort(), Endpoint(try device.lookUp("localhost"), UInt16(echo.port)))
@@ -214,7 +218,7 @@ struct EngineTests {
     }
 
     @Test func passesOnLoginsWithOddCharacters() throws {
-        // Not with testphone: Process rewrites accented letters in arguments.
+        // Not with testphone: its login is always the same.
         let login = Credentials(user: "ü: '\"\\ #{}", pass: "%TAG é\t🧪 \u{85}-")
         let server = SocksServer(credentials: login, targets: TargetPolicy { _ in true }, resolver: here)
         try server.start(address: IPAddress("127.0.0.1")!, port: 0)
@@ -226,14 +230,15 @@ struct EngineTests {
         #expect(try c.read(1) == [1])
     }
 
-    @Test func worksWithTheSharingServerOfThisApp() throws {
+    @Test(arguments: [nil, Credentials(user: "user", pass: "pass")])
+    func worksWithTheSharingServerOfThisApp(_ login: Credentials?) throws {
         let server = SocksServer(
-            credentials: Credentials(user: "user", pass: "pass"), targets: TargetPolicy { _ in true }, resolver: here
+            credentials: login, targets: TargetPolicy { _ in true }, resolver: here
         )
         try server.start(address: IPAddress("127.0.0.1")!, port: 0)
         defer { server.stop() }
         let echo = try Echo()
-        let device = try FakeDevice(ConnectDetails(host: "127.0.0.1", port: server.port, login: server.credentials))
+        let device = try FakeDevice(ConnectDetails(host: "127.0.0.1", port: server.port, login: login))
         let address = try device.lookUp("localhost")
         let c = try device.connect(address, echo.port)
         c.send([1, 2])

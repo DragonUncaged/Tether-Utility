@@ -19,17 +19,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     override func startTunnel(
         options: [String: NSObject]?, completionHandler: @escaping @Sendable ((any Error)?) -> Void
     ) {
-        let saved = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
-        let mode = (saved?[TunnelKeys.mode] as? String).flatMap(TunnelMode.init) ?? .connect
-        let details = options?[TunnelKeys.details] as? Data
+        let request = (options?[TunnelKeys.request] as? Data).flatMap {
+            try? JSONDecoder().decode(TunnelRequest.self, from: $0)
+        }
         let done: @Sendable ((any Error)?) -> Void = { error in
             LastFailure().value = error.flatMap(TunnelFailure.init)
             completionHandler(error)
         }
         queue.async { [self] in
-            switch mode {
-            case .connect: connect(details, done)
-            case .share: share(done)
+            switch request {
+            case let .connect(details): connect(details, done)
+            case let .share(login): share(login, done)
+            case nil: done(TunnelFailure.missingDetails)
             }
         }
     }
@@ -67,15 +68,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     // MARK: Connecting to a sharing phone
 
-    private func connect(_ data: Data?, _ done: @escaping @Sendable ((any Error)?) -> Void) {
-        guard let data, let details = try? JSONDecoder().decode(ConnectDetails.self, from: data) else {
-            return done(TunnelFailure.missingDetails)
-        }
+    private func connect(_ details: ConnectDetails, _ done: @escaping @Sendable ((any Error)?) -> Void) {
         guard let phone = IPAddress(details.host), let link = Link.toPhone(phone, Interface.current()) else {
             return done(TunnelFailure.notOnPhonesNetwork)
         }
         // Before anything changes, so that a typing mistake does not cost the connection.
-        if let failure = details.check(over: link.index) { return done(failure) }
+        switch details.check(over: link.index) {
+        case nil: break
+        case .loginNotWanted: // the phone has dropped it since; then connect without
+            return connect(ConnectDetails(host: details.host, port: details.port), done)
+        case let failure?: return done(failure)
+        }
 
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: details.host)
         settings.mtu = TunnelEngine.mtu as NSNumber
@@ -141,7 +144,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     /// The tunnel carries nothing here: no routes and no DNS, so this iPhone's own
     /// traffic goes its usual way. It is only what keeps the server running.
-    private func share(_ done: @escaping @Sendable ((any Error)?) -> Void) {
+    private func share(_ login: Credentials?, _ done: @escaping @Sendable ((any Error)?) -> Void) {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         let ipv4 = NEIPv4Settings(addresses: [TunnelEngine.address], subnetMasks: ["255.255.255.255"])
         ipv4.includedRoutes = []
@@ -149,7 +152,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         setTunnelNetworkSettings(settings) { [self] error in
             queue.async { [self] in
                 if let error { return done(error) }
-                let session = ShareSession(port: 1080)
+                let session = ShareSession(port: 1080, login: login)
                 session.start()
                 self.session = session
                 done(nil)

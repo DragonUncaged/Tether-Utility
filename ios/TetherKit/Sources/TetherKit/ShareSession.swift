@@ -5,10 +5,11 @@ import Foundation
 /// login when the hotspot goes and comes back: iOS takes it down whenever the last
 /// device leaves.
 public final class ShareSession: @unchecked Sendable {
-    public let login: Credentials
+    /// Nil when devices need none.
+    public let login: Credentials?
     private let port: Int
     private let hotspot: @Sendable () -> Link?
-    private let makeServer: @Sendable (Credentials, Link) -> SocksServer
+    private let makeServer: @Sendable (Credentials?, Link) -> SocksServer
     private let queue = DispatchQueue(label: "share")
     private var timer: (any DispatchSourceTimer)?
     private var link: Link?
@@ -16,8 +17,8 @@ public final class ShareSession: @unchecked Sendable {
     private var portTaken = false
     private var earlier = ShareStats() // what former servers of this session carried
 
-    public convenience init(port: Int) {
-        self.init(port: port, hotspot: { Link.hotspot(Interface.current()) }) { login, link in
+    public convenience init(port: Int, login: Credentials?) {
+        self.init(port: port, login: login, hotspot: { Link.hotspot(Interface.current()) }) { login, link in
             SocksServer(
                 credentials: login,
                 targets: .internetOnly { Interface.current().flatMap(\.subnets) },
@@ -27,10 +28,10 @@ public final class ShareSession: @unchecked Sendable {
     }
 
     init(
-        port: Int, hotspot: @escaping @Sendable () -> Link?,
-        makeServer: @escaping @Sendable (Credentials, Link) -> SocksServer
+        port: Int, login: Credentials?, hotspot: @escaping @Sendable () -> Link?,
+        makeServer: @escaping @Sendable (Credentials?, Link) -> SocksServer
     ) {
-        login = .generate()
+        self.login = login
         self.port = port
         self.hotspot = hotspot
         self.makeServer = makeServer
@@ -102,6 +103,6 @@ public struct ShareStatus: Equatable, Codable, Sendable {
     public var phase: Phase
     public var host: String
     public var port: Int
-    public var login: Credentials
+    public var login: Credentials?
     public var stats: ShareStats
 }

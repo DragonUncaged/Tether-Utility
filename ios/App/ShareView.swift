@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 struct ShareView: View {
     @Environment(Tunnel.self) private var tunnel
     @State private var hotspot = SavedHotspot.load()
+    @State private var login = LoginSetting { try Keychain.read("login") }
+    @State private var showsAdvanced = false
     @State private var copied = false
 
     var body: some View {
@@ -15,6 +17,7 @@ struct ShareView: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Share")
+            .onAppear { if login.required { showsAdvanced = true } }
         }
     }
 
@@ -34,12 +37,14 @@ struct ShareView: View {
         } footer: {
             Text("The hotspot has your iPhone's name, which is in Settings under General, About. With both filled in, the QR code holds them too and the other device can join by itself. They are kept in this iPhone's keychain.")
         }
+        Section { DisclosureGroup("Advanced", isExpanded: $showsAdvanced) { advanced } }
         Section {
             Button("Start sharing") {
                 hotspot.save()
-                Task { await tunnel.start(.share) }
+                let request = TunnelRequest.share(login: login.credentials)
+                Task { await tunnel.start(request) }
             }
-            .disabled(tunnel.state != .off)
+            .disabled(tunnel.state != .off || !login.isUsable)
             if tunnel.isBusy(with: .connect) { Text("Disconnect first. An iPhone can either share or connect.") }
             if let failure = tunnel.failure {
                 Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
@@ -51,6 +56,35 @@ struct ShareView: View {
         }
     }
 
+    @ViewBuilder private var advanced: some View {
+        Toggle(isOn: Binding { login.required } set: { on in change { $0.require(on) } }) {
+            Text("Require a password")
+            Text("The computer then has to log in. You can change the username and password.")
+        }
+        if login.required {
+            // Shown as typed, as on the sharing screen: somebody has to copy it.
+            LabeledContent("Username") {
+                TextField("Username", text: Binding { login.user } set: { text in change { $0.user = text } }, prompt: Text(verbatim: ""))
+                    .plainInput()
+            }
+            LabeledContent("Password") {
+                TextField("Password", text: Binding { login.pass } set: { text in change { $0.pass = text } }, prompt: Text(verbatim: ""))
+                    .plainInput()
+            }
+            if !login.isUsable {
+                Text("Enter a username and a password of at most 63 characters each. Some letters and emoji count as more than one.")
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    /// Shows and uses only what could be saved, so that it is the same next time.
+    private func change(_ edit: (inout LoginSetting) -> Void) {
+        var new = login
+        edit(&new)
+        if Keychain.save(new, as: "login") { login = new }
+    }
+
     // MARK: Sharing
 
     @ViewBuilder private var sharing: some View {
@@ -59,7 +93,11 @@ struct ShareView: View {
             Section {
                 code(pairing(status))
             } footer: {
-                Text("The code holds all of the details below, passwords included. Show it only to people you share with.")
+                if status.login != nil || hotspot.wifi != nil {
+                    Text("The code holds all of the details below, passwords included. Show it only to people you share with.")
+                } else {
+                    Text("The code holds the address and port.")
+                }
             }
             Section {
                 if let wifi = pairing(status).wifi {
@@ -68,9 +106,13 @@ struct ShareView: View {
                 }
                 LabeledContent("Address", value: status.host)
                 LabeledContent("Port", value: String(status.port))
-                LabeledContent("Username", value: status.login.user)
-                LabeledContent("Password", value: status.login.pass)
+                if let login = status.login {
+                    LabeledContent("Username", value: login.user)
+                    LabeledContent("Password", value: login.pass)
+                }
                 Button(copied ? "Pairing text copied" : "Copy pairing text") { copy(pairing(status)) }
+            } footer: {
+                Text("Run the desktop command on the computer. It finds this iPhone by itself. If it asks, compare the address.")
             }
             .textSelection(.enabled)
             Section {
@@ -124,7 +166,7 @@ struct ShareView: View {
 
     private func copy(_ pairing: Pairing) {
         guard let text = try? pairing.encoded() else { return }
-        // It holds passwords: not to other devices, and not for long.
+        // It can hold passwords: not to other devices, and not for long.
         UIPasteboard.general.setItems(
             [[UTType.utf8PlainText.identifier: text]],
             options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 600)]
@@ -150,22 +192,9 @@ struct SavedHotspot: Codable {
 
     var wifi: Pairing.Wifi? { ssid.isEmpty || password.isEmpty ? nil : .init(ssid: ssid, password: password) }
 
-    private static var item: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "hotspot", kSecAttrAccount: "own"]
-    }
-
     static func load() -> SavedHotspot {
-        var found: CFTypeRef?
-        SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
-        return (found as? Data).flatMap { try? JSONDecoder().decode(SavedHotspot.self, from: $0) } ?? SavedHotspot()
+        (try? Keychain.read("hotspot")).flatMap { try? JSONDecoder().decode(SavedHotspot.self, from: $0) } ?? SavedHotspot()
     }
 
-    func save() {
-        SecItemDelete(Self.item as CFDictionary)
-        guard !(ssid.isEmpty && password.isEmpty), let data = try? JSONEncoder().encode(self) else { return }
-        let new = Self.item.merging([
-            kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-        ]) { $1 }
-        SecItemAdd(new as CFDictionary, nil)
-    }
+    func save() { _ = Keychain.save(self, as: "hotspot") }
 }

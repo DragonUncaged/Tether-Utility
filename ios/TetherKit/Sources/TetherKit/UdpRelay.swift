@@ -19,7 +19,7 @@ final class UdpRelay: @unchecked Sendable {
     private var closed = false
 
     private enum Lookup {
-        case found(IPAddress?)
+        case found(IPAddress)
         /// Datagrams that wait for the answer.
         case running([(port: UInt16, data: [UInt8])])
     }
@@ -89,7 +89,13 @@ final class UdpRelay: @unchecked Sendable {
     private func send(_ payload: [UInt8], name: String, port: UInt16, known: IPAddress?) {
         switch lookups[name] {
         case let .found(address):
-            if let address { send(payload, to: address, port: port, known: known) }
+            // The policy is asked for every datagram, because an address can become a
+            // local one when the phone changes networks.
+            guard server.targets.allows(address) else {
+                lookups[name] = nil // so that the next one looks it up again
+                return
+            }
+            send(payload, to: address, port: port, known: known)
         case var .running(waiting):
             if waiting.count < 16 { waiting.append((port, payload)) }
             lookups[name] = .running(waiting)
@@ -97,10 +103,9 @@ final class UdpRelay: @unchecked Sendable {
             lookups[name] = .running([(port, payload)])
             server.addresses(of: name) { [weak self] addresses in
                 guard let self, !closed, case let .running(waiting)? = lookups[name] else { return }
-                let address = addresses?.first
                 // A name that failed may work next time.
-                lookups[name] = address == nil ? nil : .found(address)
-                guard let address else { return }
+                lookups[name] = addresses?.first.map(Lookup.found)
+                guard let address = addresses?.first else { return }
                 for item in waiting { send(item.data, to: address, port: item.port, known: known) }
             }
         }

@@ -8,6 +8,8 @@ private struct Entry {
     var security = "WPA"
     var host = ""
     var port = "1080"
+    /// Most phones that share want no login. Those that do say so in their code.
+    var hasLogin = false
     var user = ""
     var pass = ""
 
@@ -18,8 +20,8 @@ private struct Entry {
     var details: ConnectDetails? {
         let host = host.trimmingCharacters(in: .whitespaces)
         guard IPAddress(host)?.isIPv4 == true, let port = Int(port), (1...65535).contains(port),
-              !user.isEmpty, !pass.isEmpty else { return nil }
-        return ConnectDetails(host: host, port: port, login: Credentials(user: user, pass: pass))
+              !hasLogin || !(user.isEmpty || pass.isEmpty) else { return nil }
+        return ConnectDetails(host: host, port: port, login: hasLogin ? Credentials(user: user, pass: pass) : nil)
     }
 
     /// Fills in what `text` contains. True when that is everything.
@@ -27,10 +29,11 @@ private struct Entry {
         switch try PairingText(text) {
         case let .pairing(pairing):
             (host, port) = (pairing.host, String(pairing.port))
-            (user, pass) = (pairing.login.user, pairing.login.pass)
+            hasLogin = pairing.login != nil
+            (user, pass) = (pairing.login?.user ?? "", pairing.login?.pass ?? "")
             fill(pairing.wifi ?? .init(ssid: ""))
             return true
-        case let .address(host, port): (self.host, self.port) = (host, String(port))
+        case let .address(host, port): (self.host, self.port, hasLogin) = (host, String(port), false)
         case let .wifi(wifi): fill(wifi)
         }
         return false
@@ -55,6 +58,7 @@ struct ConnectView: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Connect")
+            .onChange(of: tunnel.reason) { if tunnel.reason == .loginWanted { form.hasLogin = true } }
             .sheet(isPresented: $scanning) {
                 ScannerView { text in
                     scanning = false
@@ -94,8 +98,11 @@ struct ConnectView: View {
         Section {
             field("Address", $form.host, keyboard: .numbersAndPunctuation)
             field("Port", $form.port, keyboard: .numberPad)
-            field("Username", $form.user)
-            field("Password", $form.pass)
+            Toggle("The phone requires a password", isOn: $form.hasLogin)
+            if form.hasLogin {
+                field("Username", $form.user)
+                field("Password", $form.pass)
+            }
         }
         Section {
             Button("Connect", action: connect).disabled(form.details == nil || tunnel.state != .off)
@@ -132,7 +139,7 @@ struct ConnectView: View {
             do {
                 if let wifi = form.wifi { try await Hotspot.join(wifi, phone: details.host) }
                 try Task.checkCancellation()
-                await tunnel.start(.connect, details: details)
+                await tunnel.start(.connect(details))
                 try Task.checkCancellation()
             } catch is CancellationError {
                 await Hotspot.leave()

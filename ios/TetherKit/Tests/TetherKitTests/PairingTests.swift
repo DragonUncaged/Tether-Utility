@@ -19,26 +19,38 @@ private let sample = Pairing(
     login: Credentials(user: "tu-example", pass: #"Ex4mple/+"\<&>"#)
 )
 
+/// The same without a login.
+private let open: Pairing = {
+    var pairing = sample
+    pairing.login = nil
+    return pairing
+}()
+
 struct PairingTests {
-    @Test(arguments: ["from-phone.json", "from-desktop.json"])
-    func readsWhatTheOthersWrite(_ file: String) throws {
+    @Test(arguments: [
+        ("from-phone.json", sample), ("from-phone-no-login.json", open),
+        ("from-desktop.json", sample), ("from-desktop-no-login.json", open),
+    ])
+    func readsWhatTheOthersWrite(_ file: String, _ pairing: Pairing) throws {
         let text = String(decoding: try fixture("testdata/qr/\(file)"), as: UTF8.self)
-        #expect(try PairingText(text) == .pairing(sample))
+        #expect(try PairingText(text) == .pairing(pairing))
     }
 
-    @Test func writesExactlyWhatTheAndroidAppWrites() throws {
-        let text = String(decoding: try fixture("testdata/qr/from-phone.json"), as: UTF8.self)
-        #expect(try sample.encoded() == text.trimmingCharacters(in: .newlines))
+    @Test(arguments: [("from-phone.json", sample), ("from-phone-no-login.json", open)])
+    func writesExactlyWhatTheAndroidAppWrites(_ file: String, _ pairing: Pairing) throws {
+        let text = String(decoding: try fixture("testdata/qr/\(file)"), as: UTF8.self)
+        #expect(try pairing.encoded() == text.trimmingCharacters(in: .newlines))
     }
 
-    @Test func makesAQRCodeThatReadsBackTheSame() throws {
-        let code = try #require(sample.qrCode())
+    @Test(arguments: [sample, open])
+    func makesAQRCodeThatReadsBackTheSame(_ pairing: Pairing) throws {
+        let code = try #require(pairing.qrCode())
         // As a camera would see it: larger, on white.
         let image = CIImage(cgImage: code).samplingNearest().transformed(by: .init(scaleX: 8, y: 8))
         let paper = CIImage(color: .white).cropped(to: image.extent.insetBy(dx: -40, dy: -40))
         let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)
         let found = detector?.features(in: image.composited(over: paper)).first as? CIQRCodeFeature
-        #expect(found?.messageString == (try sample.encoded()))
+        #expect(found?.messageString == (try pairing.encoded()))
     }
 
     @Test func readsTheExampleInTheSchema() throws {
@@ -54,7 +66,8 @@ struct PairingTests {
     @Test func refusesWhatTheOthersRefuse() throws {
         struct Case: Decodable { var name: String, text: String }
         let cases = try JSONDecoder().decode([Case].self, from: fixture("testdata/qr/invalid.json"))
-        #expect(cases.count >= 20)
+        #expect(cases.count >= 25)
+        #expect(cases.contains { $0.name == "null auth" })
         for c in cases {
             #expect(throws: PairingError.self, "\(c.name)") { try PairingText(c.text) }
         }
@@ -83,7 +96,7 @@ struct PairingTests {
 
     @Test func doesNotWriteWhatItWouldRefuse() {
         let changes: [(inout Pairing) -> Void] = [
-            { $0.login.pass = "" }, { $0.login.user = String(repeating: "x", count: 256) }, { $0.port = 0 },
+            { $0.login?.pass = "" }, { $0.login?.user = "" }, { $0.login?.user = String(repeating: "x", count: 256) }, { $0.port = 0 },
             { $0.host = "bad host" }, { $0.wifi?.ssid = "" }, { $0.wifi?.password = String(repeating: "x", count: 64) },
             { $0.name = String(repeating: "x", count: 65) },
         ]
@@ -96,7 +109,7 @@ struct PairingTests {
 
     @Test func survivesOddCharacters() throws {
         var pairing = sample
-        pairing.login.pass = "a\u{0}\u{1}\n\t\u{7f}\u{85}\u{2028}é🧪"
+        pairing.login?.pass = "a\u{0}\u{1}\n\t\u{7f}\u{85}\u{2028}é🧪"
         #expect(try PairingText(try pairing.encoded()) == .pairing(pairing))
     }
 }
