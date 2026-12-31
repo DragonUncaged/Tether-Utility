@@ -96,7 +96,7 @@ func TestAndroidPhones(t *testing.T) {
 		if address == "" || !strings.Contains(flows, address+":1080") {
 			t.Errorf("the packets to the proxy at %q are not in the list, so it is worth nothing:\n%s", address, flows)
 		}
-		checkFlows(t, flows, address, guest.old)
+		guest.checkFlows(t, flows, address)
 	})
 
 	step("losing the hotspot does not switch to mobile data", func(t *testing.T) {
@@ -109,7 +109,7 @@ func TestAndroidPhones(t *testing.T) {
 		join(t)
 		guest.waitText(60*time.Second, "All apps on this phone")
 		guest.works(t, "http http://example.com/")
-		checkFlows(t, s.stop(), address, guest.old)
+		guest.checkFlows(t, s.stop(), address)
 	})
 
 	// The phone still has mobile data, which must not take over.
@@ -125,7 +125,7 @@ func TestAndroidPhones(t *testing.T) {
 		for _, probe := range []string{"http http://example.com/", "dns tether-lost-test.example.com 1.0.0.1", "send tcp6 [2606:4700:4700::1111]:443"} {
 			guest.fails(t, probe)
 		}
-		checkFlows(t, s.stop(), address, guest.old)
+		guest.checkFlows(t, s.stop(), address)
 	})
 
 	step("until it disconnects", func(t *testing.T) {
@@ -171,7 +171,7 @@ func TestAndroidPhones(t *testing.T) {
 		s := guest.sniff()
 		guest.works(t, "http https://example.com/")
 		guest.works(t, "dns tether-login-test.example.com 1.0.0.1")
-		checkFlows(t, s.stop(), address, guest.old)
+		guest.checkFlows(t, s.stop(), address)
 		guest.tap("Disconnect")
 		sharer.tap("Stop sharing")
 	})

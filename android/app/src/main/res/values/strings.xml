@@ -85,7 +85,7 @@
     <string name="clear">Clear</string>
     <string name="connect">Connect</string>
     <string name="disconnect">Disconnect</string>
-    <string name="connect_note">Android asks once whether to allow a VPN. That is how the app reaches the traffic of your other apps. It goes to the other phone and nowhere else.</string>
+    <string name="connect_note">Android asks once whether to allow a VPN. That is how the app reaches the traffic of your other apps. The app sends it to the other phone and nowhere else.</string>
     <string name="connecting">Connecting…</string>
     <string name="connected_detail">All apps on this phone use the other phone\'s internet. If it disappears, they are offline until it is back or you disconnect.</string>
     <string name="sent">Sent</string>

@@ -175,7 +175,7 @@ func TestAndroidConnect(t *testing.T) {
 		if !strings.Contains(flows, fmt.Sprintf("10.0.2.2:%d", port)) {
 			t.Errorf("the packets to the proxy are not in the list, so it is worth nothing:\n%s", flows)
 		}
-		checkFlows(t, flows, "10.0.2.2", d.old)
+		d.checkFlows(t, flows, "10.0.2.2")
 	})
 
 	step("there is no way to share meanwhile", func(t *testing.T) {
@@ -200,7 +200,7 @@ func TestAndroidConnect(t *testing.T) {
 		if !d.hasTunnel() {
 			t.Error("the VPN is gone, so traffic is free to go elsewhere")
 		}
-		checkFlows(t, s.stop(), "10.0.2.2", d.old)
+		d.checkFlows(t, s.stop(), "10.0.2.2")
 	})
 
 	step("it continues when the other phone is back", func(t *testing.T) {
@@ -208,7 +208,7 @@ func TestAndroidConnect(t *testing.T) {
 		phone = listen(ports[1]) // and it had to take another port
 		d.waitText(30*time.Second, "All apps on this phone")
 		ok(t, "http http://example.com/")
-		checkFlows(t, s.stop(), "10.0.2.2", d.old)
+		d.checkFlows(t, s.stop(), "10.0.2.2")
 	})
 
 	step("losing the Wi-Fi does not switch to mobile data", func(t *testing.T) {
@@ -221,7 +221,7 @@ func TestAndroidConnect(t *testing.T) {
 		d.shell("svc wifi enable")
 		d.waitText(60*time.Second, "All apps on this phone")
 		ok(t, "http http://example.com/")
-		checkFlows(t, s.stop(), "10.0.2.2", d.old)
+		d.checkFlows(t, s.stop(), "10.0.2.2")
 	})
 
 	step("disconnecting gives everything back", func(t *testing.T) {
@@ -336,14 +336,21 @@ func TestAndroidConnect(t *testing.T) {
 }
 
 // checkFlows fails for every packet that left the phone other than to the proxy,
-// apart from what Android itself sends to look after its networks. old is the address
-// of the connection from before the VPN, which may be on the same computer.
-func checkFlows(t *testing.T, flows, phone, old string) {
+// apart from what Android itself and the system apps it exempts may send.
+func (d *device) checkFlows(t *testing.T, flows, phone string) {
 	t.Helper()
+	for _, line := range strays(flows, phone, d.old, d.exempt) {
+		t.Errorf("%s\nall that left:\n%s", line, flows)
+	}
+}
+
+// strays returns what is wrong with a list of flows. old is the address of the
+// connection from before the VPN, which may be on the same computer as the proxy.
+func strays(flows, phone, old string, exempt map[string]bool) (wrong []string) {
 	for _, line := range strings.Split(strings.TrimSpace(flows), "\n") {
 		f := strings.Fields(line)
-		if f[0] == "MISSED" {
-			t.Errorf("the list is not complete: %s", line)
+		if len(f) > 0 && f[0] == "MISSED" {
+			wrong = append(wrong, "the list is not complete: "+line)
 		}
 		if len(f) < 4 { // READY
 			continue
@@ -355,10 +362,36 @@ func checkFlows(t *testing.T, flows, phone, old string) {
 			strings.HasPrefix(f[3], "[ff0"), port == "67":
 			// neighbour discovery, multicast in the local network, DHCP
 		case androidsOwn(f):
+		case f[1] == "tcp" && len(f) > 4 && exempt[strings.TrimPrefix(f[4], "uid=")]:
 		default:
-			t.Errorf("went around the VPN: %s\nall that left:\n%s", line, flows)
+			wrong = append(wrong, "went around the VPN: "+line)
 		}
 	}
+	return wrong
+}
+
+// Android lets an app with this permission choose a network other than the VPN. Only
+// system apps can have it, and Google Play services uses it.
+const aroundVPN = "android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS"
+
+var packageID = regexp.MustCompile(`^(?:appId|userId)=(\d+)`) // userId in older versions
+
+// holders returns the user IDs that have a permission, from what "dumpsys package
+// permission" prints. The shell is left out: it has this one too, but the probes that
+// look for leaks run as the shell.
+func holders(dump, permission string) map[string]bool {
+	all, id := map[string]bool{}, ""
+	for _, line := range strings.Split(dump, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "Package [") || strings.HasPrefix(line, "SharedUser [") {
+			id = ""
+		} else if m := packageID.FindStringSubmatch(line); m != nil {
+			id = m[1]
+		} else if strings.HasPrefix(line, permission+": granted=true") && id != "" && id != "2000" {
+			all[id] = true
+		}
+	}
+	return all
 }
 
 // androidsOwn is true for what Android sends on every network, whatever VPN there

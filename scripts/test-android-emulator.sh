@@ -78,6 +78,31 @@ for port in 5580 5584; do
     done
 done
 
+# Mobile data comes up to a minute after that, and now and then not at all: Android
+# then says that there is no service, although the emulated modem has some.
+mobile_data() { # port; the same check as needMobileData in desktop/e2e
+    tries=0
+    until "$adb" -s "emulator-$1" shell dumpsys connectivity 2>/dev/null |
+        grep -qE 'NetworkAgentInfo.*(MOBILE|CELLULAR).*CONNECTED'; do
+        tries=$((tries + 1))
+        [ $tries -lt 60 ] || return 1
+        sleep 2
+    done
+}
+for port in 5580 5584; do
+    mobile_data $port && continue
+    echo "emulator-$port has no mobile data. Turning airplane mode on and off, and restarting its phone service." >&2
+    "$adb" -s "emulator-$port" root >/dev/null
+    "$adb" -s "emulator-$port" wait-for-device
+    # shellcheck disable=SC2016 # for the shell of the emulator
+    "$adb" -s "emulator-$port" shell 'cmd connectivity airplane-mode enable; sleep 5
+        cmd connectivity airplane-mode disable; kill $(pidof com.android.phone)' >&2 || true
+    mobile_data $port || {
+        echo "emulator-$port still has no mobile data, which the tests need." >&2
+        exit 1
+    }
+done
+
 cd desktop
 export TETHER_E2E=android TETHER_ANDROID=emulator-5584 TETHER_ANDROID_SHARER=emulator-5580
 go test -count=1 -v -timeout 20m -run "${TESTS:-TestAndroid}" ./e2e || {

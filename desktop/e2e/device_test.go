@@ -30,6 +30,8 @@ type device struct {
 	recorder *recorder
 	// old is where the connection of busy goes that was open before the VPN.
 	old string
+	// exempt has the user IDs of the system apps that Android lets go around every VPN.
+	exempt map[string]bool
 }
 
 func newDevice(t *testing.T, variable string) *device {
@@ -111,6 +113,10 @@ func (d *device) install(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	d.run("push", tool, deviceTool)
+	d.exempt = holders(d.shell("dumpsys package permission "+aroundVPN), aroundVPN)
+	if len(d.exempt) == 0 { // the system itself has it everywhere
+		t.Fatalf("%s does not say who has %s", d.serial, aroundVPN)
+	}
 	// Endless animations keep the screen from ever being idle, which reading it waits for.
 	for _, s := range []string{"window_animation_scale", "transition_animation_scale", "animator_duration_scale"} {
 		d.shell("settings put global " + s + " 0")
