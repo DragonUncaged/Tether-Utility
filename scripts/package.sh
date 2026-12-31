@@ -15,7 +15,6 @@ command -v lipo >/dev/null || {
 }
 
 # One version of Go for everybody who builds a release. Go downloads it by itself.
-# 1.26 is the last one whose programs run on macOS 12.
 export GOTOOLCHAIN=go1.26.12
 # Nothing from this computer's own settings may change the result.
 unset GOROOT

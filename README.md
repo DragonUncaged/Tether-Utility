@@ -2,7 +2,7 @@
 
 Use your Android phone's internet on your computer, or on another Android phone.
 
-**You need** a phone with Android 8 or newer, and a computer with Windows 10 or 11, macOS 12 or newer, or Linux.
+**You need** a phone with Android 8 or newer, and a computer with Windows 10 or 11, macOS 13 or newer, or Linux.
 
 ## 1. Put the app on your phone
 
@@ -207,7 +207,7 @@ git --version
 go version
 ```
 
-**Mac**, in the Terminal. Building needs macOS 13 or newer. The ready-made download also works on macOS 12.
+**Mac**, in the Terminal. Building needs macOS 13 or newer.
 
 Git, which comes with Apple's developer tools. Click **Install** in the window that opens, and wait until it is done:
 

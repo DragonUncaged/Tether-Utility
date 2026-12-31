@@ -30,7 +30,7 @@ go version
 
 ### Mac
 
-In the Terminal. Building needs macOS 13 or newer. The ready-made download also works on macOS 12.
+In the Terminal. Building needs macOS 13 or newer.
 
 Git, which comes with Apple's developer tools. Click **Install** in the window that opens, and wait until it is done:
 

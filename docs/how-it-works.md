@@ -81,7 +81,7 @@ use is listed under this app.
 |---|---|
 | Sharing phone | Android 8.0 or newer. Sharing from an iPhone is [an experiment](#sharing-from-an-iphone). |
 | Connecting phone | Android 8.0 or newer. An iPhone with iOS 17 or newer, not tried on an iPhone yet. |
-| macOS | 12 or newer, Apple silicon and Intel |
+| macOS | 13 or newer, Apple silicon and Intel |
 | Linux | x86-64 and ARM64, with or without systemd-resolved |
 | Windows | 10 and 11, x64 and ARM64 |
 | Traffic | TCP and UDP over IPv4, and names resolved through the phone. While connected, IPv6 is switched off and `ping` does not work. |
