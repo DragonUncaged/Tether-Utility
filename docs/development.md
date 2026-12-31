@@ -46,11 +46,11 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 
 | What | How | Result |
 |---|---|---|
-| Go code | 90 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
+| Go code | 92 unit tests with race detection; `go vet` for all three systems. The last run was without PowerShell 7, which skips the tests of the Windows network code. They passed in an earlier run, in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
 | Android app | 91 unit tests for the proxy, limits, the password setting, address rules, network choice, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot and over a joined Wi-Fi, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
-| Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
+| Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused; with a limit of one device, a second one refused while the first goes on | pass |
 | Phone to phone | two linked Android 15 **emulators**: Android's own hotspot on one, joined by the other, which finds the phone with nothing typed or scanned. HTTP, HTTPS, DNS over UDP; losing the hotspot and joining it again; a data limit that ends sharing; **Require a password** on, with the QR code read by the camera | pass |
 | The VPN | Android 15 **emulator**, against a stand-in for the phone at the gateway: VPN refused, no phone there, no Wi-Fi, the phone on another port, a typed address, a phone with and without a login, wrong password, a password full of special characters, HTTP, HTTPS, DNS. No packet around the VPN except from Android and the system apps it exempts (see below), IPv6 included, also with mobile data on and the other phone or the Wi-Fi gone. Ending it from the app, the notification and Android's settings; "Block connections without VPN" with the app killed. An earlier version, with a typed address and always a login, also on Android 8.0 | pass |
 | Release build | shrunk, signed with a debug key: both tests above on Android 15 | pass |
@@ -70,9 +70,14 @@ the VPN had started, it opened a connection to 192.179.26.188, port 443, on the 
 test did not exempt these apps then and failed. The shell has the permission too, but it is
 not exempt, because the test looks for leaks as the shell.
 
-**One such packet is not fully explained.** On the same day another run failed with one
-line, just after the phone had joined the hotspot again: a TCP packet to 142.251.150.119,
-port 443, from user ID 0. It was seen this once.
+The test prints every connection of these apps that it excuses, with address, user ID and
+package name, and ends with their number, also if that is 0 or a step has failed. Android's own
+checks are among them if the program behind them has the permission. The emulator runs in the
+table above are older than this and did not say what they excused.
+
+**One packet is still unexplained.** On the same day another run failed with one line, just
+after the phone had joined the hotspot again: a TCP packet to 142.251.150.119, port 443,
+from user ID 0. It was seen this once.
 
 - The recorder then started anew for each step. It shows user ID 0 for a connection that
   was opened before it started and that its program has closed since. The same kind of line
@@ -83,12 +88,12 @@ port 443, from user ID 0. It was seen this once.
 - The app sets up the VPN once and keeps it until **Disconnect**. Its own connections go
   only to the sharing phone.
 
-That fits Android's own check, and Play services would fit as well, but nobody recorded who
-sent that one packet. Now the recorder runs from before the VPN until the end of the test
-and notes who opens each connection. Since then the packet has not come back in 5 complete
-runs of the test with one phone and 4 of the test with two. In these runs another program
-also goes on using connections from before the VPN and opens new ones all the time; none of
-its packets went around the VPN.
+So Android's own check may have sent it, and so may Play services. Nobody recorded who did.
+Now the recorder runs from before the VPN until the end of the test and notes who opens each
+connection. Since then the packet has not come back in 5 complete runs of the test with one
+phone and 4 of the test with two. In these runs another program also goes on using
+connections from before the VPN and opens new ones all the time; none of its packets went
+around the VPN.
 
 **The real phone.** One Android phone with its own hotspot, and a Mac with `--mode
 local`, twice.
@@ -138,7 +143,8 @@ through the app alone all worked.
   input, and network adapters with names like "以太网"
 - phone to phone on real phones: camera, Wi-Fi, screen off, battery saving, and what phone
   makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
-  or Bluetooth, and one device more than the limit (unit tests only)
+  or Bluetooth, and a second phone that is refused because of the device limit
+- on an emulator: that the test prints and counts the connections it excuses (unit tests only)
 - a release signed with a key of your own, installed over an older one
 - on GitHub: the job `android-emulator`, with the two emulators. It has never run there, so a
   failure does not count yet; see the comment in the workflow.

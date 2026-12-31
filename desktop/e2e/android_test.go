@@ -59,6 +59,7 @@ func freePorts(t *testing.T, first, last int) (free []int) {
 func TestAndroidConnect(t *testing.T) {
 	need(t, "android")
 	d := newDevice(t, "TETHER_ANDROID")
+	t.Cleanup(func() { t.Log(d.excusedTotal()) }) // the first one runs last
 	d.install(t)
 	d.record(t)
 
@@ -146,7 +147,7 @@ func TestAndroidConnect(t *testing.T) {
 		login(trickyPass)
 		d.tap("Connect")
 		d.waitText(20*time.Second, "All apps on this phone")
-		s := d.sniff()
+		check := d.watch(t, "10.0.2.2")
 		d.screenshot("connect-connected")
 		if len(d.shell("dumpsys vpn_management | grep -i "+appID)) == 0 {
 			t.Error("Android does not know about the VPN")
@@ -171,11 +172,9 @@ func TestAndroidConnect(t *testing.T) {
 
 		fails(t, "send tcp6 [2606:4700:4700::1111]:443")
 		fails(t, "send udp6 [2606:4700:4700::1111]:53")
-		flows := s.stop()
-		if !strings.Contains(flows, fmt.Sprintf("10.0.2.2:%d", port)) {
+		if flows := check(); !strings.Contains(flows, fmt.Sprintf("10.0.2.2:%d", port)) {
 			t.Errorf("the packets to the proxy are not in the list, so it is worth nothing:\n%s", flows)
 		}
-		d.checkFlows(t, flows, "10.0.2.2")
 	})
 
 	step("there is no way to share meanwhile", func(t *testing.T) {
@@ -190,7 +189,7 @@ func TestAndroidConnect(t *testing.T) {
 	})
 
 	step("nothing gets out when the other phone disappears", func(t *testing.T) {
-		s := d.sniff()
+		check := d.watch(t, "10.0.2.2")
 		phone.Close()
 		d.waitText(40*time.Second, "No internet from the other phone")
 		d.screenshot("connect-blocked")
@@ -200,19 +199,19 @@ func TestAndroidConnect(t *testing.T) {
 		if !d.hasTunnel() {
 			t.Error("the VPN is gone, so traffic is free to go elsewhere")
 		}
-		d.checkFlows(t, s.stop(), "10.0.2.2")
+		check()
 	})
 
 	step("it continues when the other phone is back", func(t *testing.T) {
-		s := d.sniff()
+		check := d.watch(t, "10.0.2.2")
 		phone = listen(ports[1]) // and it had to take another port
 		d.waitText(30*time.Second, "All apps on this phone")
 		ok(t, "http http://example.com/")
-		d.checkFlows(t, s.stop(), "10.0.2.2")
+		check()
 	})
 
 	step("losing the Wi-Fi does not switch to mobile data", func(t *testing.T) {
-		s := d.sniff()
+		check := d.watch(t, "10.0.2.2")
 		d.shell("svc wifi disable")
 		d.waitText(30*time.Second, "no longer on the other phone")
 		d.needMobileData()
@@ -221,7 +220,7 @@ func TestAndroidConnect(t *testing.T) {
 		d.shell("svc wifi enable")
 		d.waitText(60*time.Second, "All apps on this phone")
 		ok(t, "http http://example.com/")
-		d.checkFlows(t, s.stop(), "10.0.2.2")
+		check()
 	})
 
 	step("disconnecting gives everything back", func(t *testing.T) {
@@ -335,18 +334,41 @@ func TestAndroidConnect(t *testing.T) {
 	})
 }
 
+// watch starts a list of flows and returns what ends and checks it. A step that fails
+// before that has its list checked too, so no excused connection goes unreported.
+func (d *device) watch(t *testing.T, phone string) (check func() string) {
+	t.Helper()
+	s, flows, done := d.sniff(), "", false
+	check = func() string {
+		t.Helper()
+		if !done {
+			done = true
+			flows = s.stop()
+			d.checkFlows(t, flows, phone)
+		}
+		return flows
+	}
+	t.Cleanup(func() { check() })
+	return check
+}
+
 // checkFlows fails for every packet that left the phone other than to the proxy,
-// apart from what Android itself and the system apps it exempts may send.
+// apart from what Android itself and the system apps it exempts may send. What those
+// apps sent around the VPN is in the output of the test.
 func (d *device) checkFlows(t *testing.T, flows, phone string) {
 	t.Helper()
-	for _, line := range strays(flows, phone, d.old, d.exempt) {
-		t.Errorf("%s\nall that left:\n%s", line, flows)
+	wrong, excused := d.strays(flows, phone)
+	for _, line := range excused {
+		t.Log(line)
+	}
+	if len(wrong) > 0 {
+		t.Errorf("%s\nall that left:\n%s", strings.Join(wrong, "\n"), flows)
 	}
 }
 
-// strays returns what is wrong with a list of flows. old is the address of the
-// connection from before the VPN, which may be on the same computer as the proxy.
-func strays(flows, phone, old string, exempt map[string]bool) (wrong []string) {
+// strays returns what is wrong with a list of flows, and which connections it excuses
+// that no earlier list had.
+func (d *device) strays(flows, phone string) (wrong, excused []string) {
 	for _, line := range strings.Split(strings.TrimSpace(flows), "\n") {
 		f := strings.Fields(line)
 		if len(f) > 0 && f[0] == "MISSED" {
@@ -355,19 +377,48 @@ func strays(flows, phone, old string, exempt map[string]bool) (wrong []string) {
 		if len(f) < 4 { // READY
 			continue
 		}
+		uid := ""
+		if f[1] == "tcp" && len(f) > 4 {
+			uid = strings.TrimPrefix(f[4], "uid=")
+		}
 		host, port, _ := net.SplitHostPort(f[3])
 		switch {
-		case host == phone && port != "53" && f[3] != old: // the tunnel itself
+		case host == phone && port != "53" && f[3] != d.old: // the tunnel itself
 		case strings.HasPrefix(f[1], "icmp"), strings.HasPrefix(f[3], "224."), strings.HasPrefix(f[3], "ff0"),
 			strings.HasPrefix(f[3], "[ff0"), port == "67":
 			// neighbour discovery, multicast in the local network, DHCP
+		case d.exempt[uid] != "": // first, or some of these would pass as Android's own, unseen
+			if c := connectionOf(f); !d.excused[c] {
+				if d.excused == nil {
+					d.excused = map[string]bool{}
+				}
+				d.excused[c] = true
+				excused = append(excused, fmt.Sprintf("excused, went around the VPN: %s, user ID %s, %s (%s)", f[3], uid, d.exempt[uid], line))
+			}
 		case androidsOwn(f):
-		case f[1] == "tcp" && len(f) > 4 && exempt[strings.TrimPrefix(f[4], "uid=")]:
 		default:
 			wrong = append(wrong, "went around the VPN: "+line)
 		}
 	}
-	return wrong
+	return wrong, excused
+}
+
+// connectionOf returns what all lines about one TCP connection have in common: both
+// addresses and the local port. Not the time it was opened, which is a later one
+// if the phone had to send the first packet again.
+func connectionOf(flow []string) string {
+	c := flow[2] + " " + flow[3]
+	for _, s := range flow[4:] {
+		if strings.HasPrefix(s, "port=") {
+			c += " " + s
+		}
+	}
+	return c
+}
+
+// excusedTotal is the last line of a run.
+func (d *device) excusedTotal() string {
+	return fmt.Sprintf("excused connections around the VPN: %d", len(d.excused))
 }
 
 // Android lets an app with this permission choose a network other than the VPN. Only
@@ -376,19 +427,27 @@ const aroundVPN = "android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS"
 
 var packageID = regexp.MustCompile(`^(?:appId|userId)=(\d+)`) // userId in older versions
 
-// holders returns the user IDs that have a permission, from what "dumpsys package
-// permission" prints. The shell is left out: it has this one too, but the probes that
-// look for leaks run as the shell.
-func holders(dump, permission string) map[string]bool {
-	all, id := map[string]bool{}, ""
+// holders returns the user IDs that have a permission, each with its package or shared
+// user, from what "dumpsys package permission" prints. The shell is left out: it has
+// this one too, but the probes that look for leaks run as the shell.
+func holders(dump, permission string) map[string]string {
+	all, id, name := map[string]string{}, "", ""
 	for _, line := range strings.Split(dump, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "Package [") || strings.HasPrefix(line, "SharedUser [") {
+		if kind, rest, _ := strings.Cut(line, " ["); kind == "Package" || kind == "SharedUser" {
 			id = ""
+			name, _, _ = strings.Cut(rest, "]")
+			if kind == "SharedUser" {
+				name = "shared user " + name
+			}
 		} else if m := packageID.FindStringSubmatch(line); m != nil {
 			id = m[1]
 		} else if strings.HasPrefix(line, permission+": granted=true") && id != "" && id != "2000" {
-			all[id] = true
+			if all[id] == "" {
+				all[id] = name
+			} else if !slices.Contains(strings.Split(all[id], ", "), name) { // an updated app is there twice
+				all[id] += ", " + name
+			}
 		}
 	}
 	return all

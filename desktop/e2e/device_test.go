@@ -30,8 +30,10 @@ type device struct {
 	recorder *recorder
 	// old is where the connection of busy goes that was open before the VPN.
 	old string
-	// exempt has the user IDs of the system apps that Android lets go around every VPN.
-	exempt map[string]bool
+	// exempt has the system apps that Android lets go around every VPN, by user ID.
+	exempt map[string]string
+	// excused has the connections with which they did, see connectionOf.
+	excused map[string]bool
 }
 
 func newDevice(t *testing.T, variable string) *device {
