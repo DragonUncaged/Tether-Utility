@@ -137,6 +137,10 @@ func TestResolve(t *testing.T) {
 			want: phone{"10.0.0.7", 1, socks5.Auth{User: "u", Pass: "p"}}},
 		"pairing text from a pipe": {net: at(gw+":1081", true), flags: phoneFlags{qr: true}, stdin: pairing + "\n",
 			want: phone{gw, 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
+		"password from a pipe, marked": {net: locked, flags: full, stdin: "\ufeffp w\r\n",
+			want: phone{gw, 1080, socks5.Auth{User: "u", Pass: "p w"}}},
+		"pairing text from a pipe, marked": {net: at(gw+":1081", true), flags: phoneFlags{qr: true}, stdin: "\ufeff" + pairing + "\r\n",
+			want: phone{gw, 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
 		"pairing text from the environment": {net: at(gw+":1081", true), env: map[string]string{"TETHER_QR": pairing},
 			want: phone{gw, 1081, socks5.Auth{User: "u", Pass: "secret-pass"}}},
 
@@ -224,9 +228,11 @@ func TestQRCommand(t *testing.T) {
 		P    int
 		Auth auth
 	}
-	got := printed[struct{ Socks socks }](t, pairing, "qr")
-	if want := (socks{"192.168.43.1", 1081, auth{"u", hidden}}); got.Socks != want {
-		t.Errorf("got %+v, want %+v", got.Socks, want)
+	for _, before := range []string{"", "\ufeff"} {
+		got := printed[struct{ Socks socks }](t, before+pairing, "qr")
+		if want := (socks{"192.168.43.1", 1081, auth{"u", hidden}}); got.Socks != want {
+			t.Errorf("after %q: got %+v, want %+v", before, got.Socks, want)
+		}
 	}
 }
 

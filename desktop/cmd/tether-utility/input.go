@@ -42,6 +42,10 @@ type phoneFlags struct {
 
 const defaultPort = 1080
 
+// byteOrderMark can come before piped text. Windows PowerShell 5.1 adds one when
+// the console is set to UTF-8, whatever $OutputEncoding says.
+const byteOrderMark = "\ufeff"
+
 func (f *phoneFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.host, "host", "", "")
 	fs.IntVar(&f.port, "port", 0, "")
@@ -131,8 +135,8 @@ func (in *input) pairing(text string) (phone, error) {
 		text, err = in.secret("Paste the pairing text from the app (it stays hidden): ")
 	default:
 		var b []byte
-		b, err = io.ReadAll(io.LimitReader(in.in, qrpayload.MaxSize+1))
-		text = string(b)
+		b, err = io.ReadAll(io.LimitReader(in.in, qrpayload.MaxSize+1+int64(len(byteOrderMark))))
+		text = strings.TrimPrefix(string(b), byteOrderMark)
 	}
 	if err != nil {
 		return phone{}, err
@@ -262,7 +266,7 @@ func (in *input) line() (string, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
-	return strings.TrimSpace(s), nil
+	return strings.TrimSpace(strings.TrimPrefix(s, byteOrderMark)), nil
 }
 
 // readSecret reads a line without showing it. Ctrl-C at this point must not
