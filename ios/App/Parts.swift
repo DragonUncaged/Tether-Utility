@@ -31,9 +31,16 @@ struct BigButton: View {
     let title: LocalizedStringKey
     var ends = false
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    /// The accent colour is dark in the light theme and light in the dark one, and iOS
+    /// would write white on both.
+    private var textColor: Color {
+        if !isEnabled { .secondary } else if ends { .white } else { Color(.systemBackground) }
+    }
 
     var body: some View {
-        Button(action: action) { Text(title).frame(maxWidth: .infinity) }
+        Button(action: action) { Text(title).foregroundStyle(textColor).frame(maxWidth: .infinity) }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .tint(ends ? .red : nil)

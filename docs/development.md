@@ -87,8 +87,8 @@ The iPhone app, on 31 December 2026 on the same Mac:
 | Package | 73 tests: pairing against `testdata/qr`, address rules, which screen is shown when, finding the phone's port, the proxy server and the password setting, with a login and without; also with the thread sanitizer | pass |
 | Tunnel | 12 tests with the real engine, built for macOS, and hand-made packets: DNS, TCP, UDP, IPv6, phone gone and back, wrong interface, restarts, 256 connections (13 MB); with a login and without, against the stand-in for the phone and the app's own proxy | pass |
 | Proxy server | on macOS, with the desktop command in `--mode local`, with a login and without: real HTTPS sites, 30 requests at once, a 10 MB download, private addresses refused | pass |
-| App and extension | type-checked against the Mac Catalyst parts of the macOS 26.5 SDK; project file read by `plutil` and the `xcodeproj` library | no errors |
-| Screens | drawn on the Mac with made-up states, light and dark, and looked at. Not on an iPhone, not with large text | two faults found and fixed |
+| App and extension | built by GitHub with Xcode 26.6, for the simulator and, unsigned, for an iPhone; the tunnel engine too | pass |
+| Screens | the first screen of each tab in GitHub's simulator, in light, dark and with large text. The others drawn on the Mac with made-up states | three faults found and fixed |
 | Finding the phone | the app's code for it reads the right router address from macOS | pass |
 
 **The real phone.** One Android phone with its own hotspot, and a Mac with `--mode
@@ -115,7 +115,7 @@ these must pass. The computers are GitHub's own, with a stand-in for the phone:
 | `tunnel-linux` | Ubuntu | `scripts/test-tunnel-linux.sh` |
 | `scripts`, `shellcheck` | Windows, Ubuntu | `tether.ps1` and the shell scripts, without running them |
 | `android` | Ubuntu | unit tests, lint and debug build |
-| `ios` | macOS | the package with the real tunnel engine; the app and its extension, built for the simulator and, unsigned, for an iPhone; the package again in the simulator; the app started there. Has not run yet |
+| `ios` | macOS | the package with the real tunnel engine, and again in the iPhone simulator without it; the app and its extension, built for the simulator and, unsigned, for an iPhone; the app started in the simulator, with pictures of both tabs |
 
 On Windows the stand-in phone asks for names over HTTPS. It runs on the same computer, where
 sing-box blocks lookups outside the tunnel for every other program. A real phone is not affected.
@@ -126,10 +126,10 @@ through the app alone all worked.
 
 **Not tested:**
 
-- the iPhone app as a whole. It has never been built with Xcode, started, or run on an
-  iPhone or in a simulator. That includes scanning, joining the Wi-Fi, the VPN, blocking
-  of traffic outside it, memory use in the extension, saving the password setting, and all
-  of sharing. The tunnel engine has not been built for iOS either.
+- the iPhone app on an iPhone. It builds and starts in the simulator, which can do no more:
+  finding the phone, scanning, joining the Wi-Fi, the VPN, blocking of traffic outside it,
+  memory use in the extension, saving the password setting, and all of sharing are untried.
+  So are signing it and VoiceOver
 - on the real phone: the button that opens the hotspot settings, and sharing with
   **Require a password** on
 - the app with TalkBack
