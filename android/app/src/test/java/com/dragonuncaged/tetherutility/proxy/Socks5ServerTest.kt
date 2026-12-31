@@ -363,6 +363,8 @@ class Socks5ServerTest {
         val a = InetAddress.getByName("192.168.43.10")
         val b = InetAddress.getByName("192.168.43.11")
         d.opened(a); d.opened(a); d.opened(b)
+        assertEquals(0, d.count()) // nobody has asked for anything yet
+        d.requested(a); d.requested(b)
         assertEquals(2, d.count())
         d.closed(a); d.closed(b)
         time = 101
@@ -371,6 +373,34 @@ class Socks5ServerTest {
         assertEquals(1, d.count()) // and lingers after its last one
         time = 300
         assertEquals(0, d.count())
+    }
+
+    @Test
+    fun `a device that only looks for the phone does not count, one that checks on it stays`() {
+        val s = server(Limits(deviceLinger = 400), credentials = null)
+        fun greet() {
+            val c = connect(s)
+            c.send(5, 1, 0)
+            assertEquals(listOf(5, 0), c.read(2))
+            c.socket.close()
+        }
+        greet()
+        eventually { s.stats().connections == 0 }
+        assertEquals(0, s.stats().devices)
+
+        val used = connect(s)
+        used.send(5, 1, 0)
+        used.read(2)
+        used.ask(1, LOOPBACK, echo())
+        assertEquals(1, s.stats().devices)
+        used.socket.close()
+        // The desktop command says hello every few seconds, also when nothing is loaded.
+        repeat(8) {
+            Thread.sleep(100)
+            greet()
+            assertEquals(1, s.stats().devices)
+        }
+        eventually { s.stats().devices == 0 }
     }
 
     // ---- UDP
@@ -413,13 +443,14 @@ class Socks5ServerTest {
         val port = echo.localPort
         val named = byteArrayOf(0, 0, 0, 3, 4) + "echo".toByteArray() + (port shr 8).toByte() + port.toByte()
         assertArrayEquals(header + "yo".toByteArray(), mine.exchange(c.boundPort, named + "yo".toByteArray()))
-        assertEquals(4L, s.stats().bytesUp)
-        assertEquals(4L, s.stats().bytesDown)
+        // A datagram is counted once it is sent, so its answer can be here first.
+        eventually { s.stats().run { bytesUp == 4L && bytesDown == 4L } }
 
         assertEquals("another socket", null, udpSocket().exchange(c.boundPort, header + "no".toByteArray(), 300))
         val fragment = header.copyOf().also { it[2] = 1 }
         assertEquals("a fragment", null, mine.exchange(c.boundPort, fragment + "no".toByteArray(), 300))
         for (length in 0 until header.size) mine.exchange(c.boundPort, header.copyOf(length), 1) // must not break it
+        assertEquals("refused datagrams do not count", listOf(4L, 4L), s.stats().run { listOf(bytesUp, bytesDown) })
         assertArrayEquals(header + "ok".toByteArray(), mine.exchange(c.boundPort, header + "ok".toByteArray()))
 
         c.socket.close()

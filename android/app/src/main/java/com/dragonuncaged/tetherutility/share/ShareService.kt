@@ -35,12 +35,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Owns everything that exists while the phone shares: the hotspot, the proxy, the
- * notification and the wake lock. All of it runs on the main thread except the
- * proxy's own threads.
+ * Owns everything that exists while the phone shares: the proxy, the notification and
+ * the wake lock. All of it runs on the main thread except the proxy's own threads.
  */
 class ShareService : LifecycleService() {
-    private var hotspot: Hotspot? = null
     private var closeServer: Reserved? = null
     private var work: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -56,7 +54,8 @@ class ShareService : LifecycleService() {
                 // Android insists on the notification even if there is nothing to do.
                 showNotification(getString(R.string.starting))
                 if (state.value is ShareState.Stopped) {
-                    start(if (intent.getBooleanExtra(EXTRA_HOTSPOT, true)) Method.HOTSPOT else Method.EXISTING)
+                    mutableState.value = ShareState.Starting
+                    work = lifecycleScope.launch { share() }
                 }
             }
             else -> finish(null)
@@ -71,50 +70,10 @@ class ShareService : LifecycleService() {
         super.onDestroy()
     }
 
-    private fun start(method: Method) {
-        mutableState.value = ShareState.Starting(method)
-        when (method) {
-            Method.EXISTING -> work = lifecycleScope.launch {
-                share(null, ShareError.NO_NETWORK) { now, _ -> findExisting(now) }
-            }
-            Method.HOTSPOT -> {
-                val before = currentInterfaces(connectivity)
-                val started = Hotspot(
-                    this,
-                    onStarted = { wifi ->
-                        work?.cancel()
-                        work = lifecycleScope.launch {
-                            share(wifi, ShareError.HOTSPOT_FAILED) { now, late ->
-                                findOwnHotspot(now, before, acceptOld = late)
-                            }
-                        }
-                    },
-                    onEnded = ::finish,
-                )
-                hotspot = started
-                work = lifecycleScope.launch {
-                    delay(HOTSPOT_TIMEOUT)
-                    finish(ShareError.HOTSPOT_FAILED)
-                }
-                started.start()
-            }
-        }
-    }
-
-    /** Opens the proxy on the interface [find] picks, and watches both until the end. */
-    private suspend fun share(
-        wifi: PairingPayload.Wifi?,
-        notFound: ShareError,
-        find: (now: List<Interface>, late: Boolean) -> SharePoint?,
-    ) {
-        // The hotspot is announced a little before its address is set.
-        var point: SharePoint? = null
-        for (attempt in 1..ADDRESS_ATTEMPTS) {
-            point = withContext(Dispatchers.IO) { find(currentInterfaces(connectivity), attempt > ADDRESS_ATTEMPTS / 2) }
-            if (point != null || wifi == null) break
-            delay(500)
-        }
-        if (point == null) return finish(notFound)
+    /** Opens the proxy on the phone's hotspot or Wi-Fi, and watches both until the end. */
+    private suspend fun share() {
+        val point = withContext(Dispatchers.IO) { findSharePoint(currentInterfaces(connectivity)) }
+            ?: return finish(ShareError.NETWORK_LOST)
 
         val login = loginStore(this).load()
         if (!login.isUsable) return finish(ShareError.LOGIN)
@@ -147,28 +106,32 @@ class ShareService : LifecycleService() {
 
         val pairing = PairingPayload.create(
             name = Build.MODEL.take(64),
-            wifi = wifi,
+            wifi = null, // an app cannot read the name and password of either network
             socks = PairingPayload.Socks(
                 point.subnet.address.hostAddress.orEmpty(),
                 proxy.port,
                 credentials?.let { PairingPayload.Auth(it.user, it.pass) },
             ),
         )
+        var link = point.link
         var shownDevices = -1
         while (true) {
             val stats = proxy.stats()
-            mutableState.value = ShareState.Sharing(pairing, point.role == Role.JOINED, stats)
+            mutableState.value = ShareState.Sharing(pairing, link, stats)
             if (stats.devices != shownDevices) {
                 shownDevices = stats.devices
-                showNotification(resources.getQuantityString(R.plurals.notification_devices, shownDevices, shownDevices))
+                showNotification(
+                    if (shownDevices == 0) {
+                        getString(R.string.notification_waiting)
+                    } else {
+                        resources.getQuantityString(R.plurals.notification_devices, shownDevices, shownDevices)
+                    },
+                )
             }
             delay(1000)
             val now = withContext(Dispatchers.IO) { currentInterfaces(connectivity) }
-            when (val end = endOf(point, now, open = credentials == null)) {
-                null -> {}
-                ShareError.NETWORK_LOST -> return finish(if (wifi != null) ShareError.HOTSPOT_STOPPED else end)
-                else -> return finish(end)
-            }
+            endOf(point, now, open = credentials == null)?.let { return finish(it) }
+            link = linkOf(point, now)
             if (!proxy.isRunning) return finish(ShareError.PROXY)
         }
     }
@@ -195,8 +158,6 @@ class ShareService : LifecycleService() {
     }
 
     private fun release() {
-        hotspot?.close()
-        hotspot = null
         closeServer?.run()
         closeServer = null
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -247,11 +208,8 @@ class ShareService : LifecycleService() {
     companion object {
         private const val ACTION_START = "start"
         private const val ACTION_STOP = "stop"
-        private const val EXTRA_HOTSPOT = "hotspot"
         private const val CHANNEL = "sharing"
         private const val NOTIFICATION_ID = 1
-        private const val HOTSPOT_TIMEOUT = 45_000L
-        private const val ADDRESS_ATTEMPTS = 20
         private val PORTS = 1080..1089
 
         private val mutableState = MutableStateFlow<ShareState>(ShareState.Stopped())
@@ -259,20 +217,13 @@ class ShareService : LifecycleService() {
 
         fun loginStore(context: Context) = LoginStore(File(context.noBackupFilesDir, "login.json"))
 
-        fun start(context: Context, method: Method) = ContextCompat.startForegroundService(
+        fun start(context: Context) = ContextCompat.startForegroundService(
             context,
-            Intent(context, ShareService::class.java)
-                .setAction(ACTION_START)
-                .putExtra(EXTRA_HOTSPOT, method == Method.HOTSPOT),
+            Intent(context, ShareService::class.java).setAction(ACTION_START),
         )
 
         fun stop(context: Context) {
             context.startService(Intent(context, ShareService::class.java).setAction(ACTION_STOP))
-        }
-
-        /** For problems found before the service runs, such as a refused permission. */
-        fun report(error: ShareError) {
-            if (state.value is ShareState.Stopped) mutableState.value = ShareState.Stopped(error)
         }
     }
 }

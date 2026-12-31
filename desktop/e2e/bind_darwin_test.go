@@ -1,7 +1,9 @@
 package e2e
 
 import (
+	"net"
 	"syscall"
+	"testing"
 
 	"golang.org/x/sys/unix"
 )
@@ -15,4 +17,9 @@ func bindTo(index int) func(string, string, syscall.RawConn) error {
 		}
 		return err
 	}
+}
+
+// phoneDial returns how the stand-in phone reaches the internet.
+func phoneDial(_ *testing.T, d *net.Dialer) (dial func(network, addr string) (net.Conn, error), more func(*testing.T)) {
+	return d.Dial, nil
 }

@@ -1,6 +1,10 @@
 package com.dragonuncaged.tetherutility.share
 
+import android.net.NetworkCapabilities
 import com.dragonuncaged.tetherutility.proxy.Subnet
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,14 +23,13 @@ class SharingInterfacesTest {
     @Test
     fun `never shares over mobile data or a VPN`() {
         val now = listOf(mobile, hiddenMobile, clat, vpn)
-        assertNull(findExisting(now))
-        assertNull(findOwnHotspot(now, emptyList()))
+        assertNull(findSharePoint(now))
     }
 
     @Test
     fun `the hotspot wins over the Wi-Fi the phone has joined`() {
-        assertEquals("192.168.43.1", findExisting(listOf(mobile, homeWifi, usb, hotspot))?.subnet?.address?.hostAddress)
-        assertEquals("wlan0", findExisting(listOf(mobile, homeWifi))?.interfaceName)
+        assertEquals("192.168.43.1", findSharePoint(listOf(mobile, homeWifi, usb, hotspot))?.subnet?.address?.hostAddress)
+        assertEquals("wlan0", findSharePoint(listOf(mobile, homeWifi))?.interfaceName)
     }
 
     @Test
@@ -34,35 +37,63 @@ class SharingInterfacesTest {
         for (name in listOf("rndis0", "usb0", "ncm0")) {
             for (role in listOf(Role.UNCLAIMED, Role.JOINED)) {
                 val cable = net(name, role, "192.168.42.129/24")
-                assertEquals("wlan0", findExisting(listOf(mobile, cable, homeWifi))?.interfaceName)
-                assertNull(findExisting(listOf(mobile, cable)))
-                assertNull(findOwnHotspot(listOf(cable), emptyList()))
-                assertNull(findOwnHotspot(listOf(cable), listOf(cable), acceptOld = true))
+                assertEquals("wlan0", findSharePoint(listOf(mobile, cable, homeWifi))?.interfaceName)
+                assertNull(findSharePoint(listOf(mobile, cable)))
             }
         }
     }
 
     @Test
-    fun `finds the hotspot that has just appeared`() {
-        val cable = net("eth5", Role.UNCLAIMED, "10.0.0.1/24")
-        val before = listOf(mobile, homeWifi, usb, cable)
-        // This was there already. It must not be taken for the hotspot while that has
-        // no address yet.
-        assertNull(findOwnHotspot(before, before))
-        assertEquals("eth5", findOwnHotspot(before, before, acceptOld = true)?.interfaceName)
-        assertEquals("ap0", findOwnHotspot(before + hotspot, before + hotspot, acceptOld = true)?.interfaceName)
-        assertEquals("ap0", findOwnHotspot(before + hotspot, before)?.interfaceName)
-        // Under a name nobody has thought of, being new is enough.
-        val odd = net("xyz7", Role.UNCLAIMED, "192.168.99.1/24")
-        assertEquals("xyz7", findOwnHotspot(before + odd, before)?.interfaceName)
-        // The same interface with a new address counts as new.
-        val moved = net("xyz7", Role.UNCLAIMED, "192.168.77.1/24")
-        assertEquals("192.168.77.1", findOwnHotspot(listOf(cable, moved), listOf(cable, odd))?.subnet?.address?.hostAddress)
+    fun `tells a hotspot from a joined Wi-Fi`() {
+        assertEquals(Link.HOTSPOT, findSharePoint(listOf(mobile, homeWifi, hotspot))?.link)
+        assertEquals(Link.WIFI, findSharePoint(listOf(mobile, homeWifi))?.link)
+        // Bluetooth tethering and Wi-Fi Direct are not a hotspot that a computer can join.
+        for (name in listOf("bt-pan", "p2p-wlan0-0", "p2p0")) {
+            val other = net(name, Role.UNCLAIMED, "192.168.49.1/24")
+            assertNull(findSharePoint(listOf(mobile, other)))
+            assertEquals(Link.WIFI, findSharePoint(listOf(other, homeWifi))?.link)
+        }
+    }
+
+    /** Android's answers about a network that is on its list. */
+    private fun listed(transport: Int?, vararg capabilities: Int) = roleOf({ it == transport }, { it in capabilities })
+
+    @Test
+    fun `a Wi-Fi the phone has joined is never its hotspot`() {
+        val wifi = NetworkCapabilities.TRANSPORT_WIFI
+        val internet = NetworkCapabilities.NET_CAPABILITY_INTERNET
+        val withInternet = listed(wifi, internet)
+        val withoutInternet = listed(wifi)
+        val unknown = listed(null)
+        for (role in listOf(withInternet, withoutInternet, unknown)) {
+            val joined = net("wlan0", role, "192.168.1.20/24")
+            assertEquals(Link.WIFI, findSharePoint(listOf(mobile, joined))?.link)
+            assertEquals("ap0", findSharePoint(listOf(mobile, joined, hotspot))?.interfaceName)
+        }
+
+        // Newer Android versions list the phone's own hotspot, older ones do not.
+        val own = listed(wifi, NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK)
+        val point = findSharePoint(listOf(mobile, homeWifi, net("wlan1", own, "192.168.43.1/24")))
+        assertEquals("wlan1", point?.interfaceName)
+        assertEquals(Link.HOTSPOT, point?.link)
+
+        assertEquals(Role.UPSTREAM, listed(NetworkCapabilities.TRANSPORT_CELLULAR, internet))
+        assertEquals(Role.UPSTREAM, listed(NetworkCapabilities.TRANSPORT_VPN, internet))
+    }
+
+    @Test
+    fun `a network that shows for a moment only is not reported`() = runBlocking {
+        val seen = flowOf(
+            Link.WIFI, Link.WIFI, Link.HOTSPOT, Link.NONE, Link.NONE, Link.NONE, Link.HOTSPOT, Link.HOTSPOT, Link.WIFI, Link.HOTSPOT,
+        )
+        assertEquals(listOf(Link.WIFI, Link.NONE, Link.HOTSPOT), seen.settled().toList())
+        // The first answer does not wait for a second one.
+        assertEquals(listOf(Link.NONE), flowOf(Link.NONE).settled().toList())
     }
 
     @Test
     fun `notices when the network is gone or another one`() {
-        val own = findExisting(listOf(mobile, hotspot))!!
+        val own = findSharePoint(listOf(mobile, hotspot))!!
         for (open in listOf(true, false)) {
             assertNull(endOf(own, listOf(mobile, hotspot, homeWifi), open))
             assertEquals(ShareError.NETWORK_LOST, endOf(own, listOf(mobile, homeWifi), open))
@@ -71,8 +102,10 @@ class SharingInterfacesTest {
         val joined = hotspot.copy(role = Role.JOINED, network = 101)
         assertEquals(ShareError.NETWORK_CHANGED, endOf(own, listOf(mobile, joined), open = true))
         assertNull(endOf(own, listOf(mobile, joined), open = false))
+        assertEquals(Link.HOTSPOT, linkOf(own, listOf(mobile, hotspot, homeWifi)))
+        assertEquals(Link.WIFI, linkOf(own, listOf(mobile, joined)))
         // The phone moves from one joined Wi-Fi to another.
-        val first = findExisting(listOf(mobile, homeWifi.copy(network = 102)))!!
+        val first = findSharePoint(listOf(mobile, homeWifi.copy(network = 102)))!!
         assertNull(endOf(first, listOf(homeWifi.copy(network = 102)), open = true))
         assertEquals(ShareError.NETWORK_CHANGED, endOf(first, listOf(homeWifi.copy(network = 103)), open = true))
         assertNull(endOf(first, listOf(homeWifi.copy(network = 103)), open = false))
@@ -80,6 +113,6 @@ class SharingInterfacesTest {
 
     @Test
     fun `needs a private IPv4 address`() {
-        assertNull(findExisting(listOf(net("ap0", Role.UNCLAIMED, "fe80::1/64", "203.0.113.5/24"))))
+        assertNull(findSharePoint(listOf(net("ap0", Role.UNCLAIMED, "fe80::1/64", "203.0.113.5/24"))))
     }
 }

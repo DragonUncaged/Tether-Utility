@@ -42,6 +42,10 @@ type phoneFlags struct {
 
 const defaultPort = 1080
 
+// byteOrderMark can come before piped text. Windows PowerShell 5.1 adds one when
+// the console is set to UTF-8, whatever $OutputEncoding says.
+const byteOrderMark = "\ufeff"
+
 func (f *phoneFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.host, "host", "", "")
 	fs.IntVar(&f.port, "port", 0, "")
@@ -131,8 +135,8 @@ func (in *input) pairing(text string) (phone, error) {
 		text, err = in.secret("Paste the pairing text from the app (it stays hidden): ")
 	default:
 		var b []byte
-		b, err = io.ReadAll(io.LimitReader(in.in, qrpayload.MaxSize+1))
-		text = string(b)
+		b, err = io.ReadAll(io.LimitReader(in.in, qrpayload.MaxSize+1+int64(len(byteOrderMark))))
+		text = strings.TrimPrefix(string(b), byteOrderMark)
 	}
 	if err != nil {
 		return phone{}, err
@@ -169,13 +173,13 @@ func (in *input) find(port int) (string, int, error) {
 	}
 	found, ok := in.scan(port)
 	if !ok {
-		return "", 0, errors.New("no sharing phone found. Check that sharing is on and that this computer is on the phone's Wi-Fi, or give the address and port shown in the app with --host and --port")
+		return "", 0, errors.New("no sharing phone found. Check that sharing is on and that this computer is on the phone's Wi-Fi, or give the address and port with --host and --port. The app shows them under Connection details")
 	}
 	if !in.terminal {
-		return "", 0, fmt.Errorf("a device at %s answers like the sharing phone, but anybody on this network could do that. If the app shows this address, add --host %s", found.Host, found.Host)
+		return "", 0, fmt.Errorf("a device at %s answers like the sharing phone, but anybody on this network could do that. If the app shows this address under Connection details, add --host %s", found.Host, found.Host)
 	}
 	say("A device at %s answers like the sharing phone. Anybody on this network could do", found.Host)
-	say("that, so check that the app shows the same address.")
+	say("that, so check that the app shows the same address, under Connection details.")
 	answer, err := in.ask("Is it the same? yes or no", "no", "")
 	if err != nil {
 		return "", 0, err
@@ -262,7 +266,7 @@ func (in *input) line() (string, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
-	return strings.TrimSpace(s), nil
+	return strings.TrimSpace(strings.TrimPrefix(s, byteOrderMark)), nil
 }
 
 // readSecret reads a line without showing it. Ctrl-C at this point must not

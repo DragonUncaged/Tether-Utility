@@ -1,18 +1,6 @@
-# Building, testing and what is left to do
+# Testing and what is left to do
 
-## Building the app without Android Studio
-
-You need JDK 17, `adb`, and the Android SDK with platform 36 and build tools 35.0.0. In
-the `android` folder, on macOS and Linux:
-
-```sh
-export ANDROID_HOME=/path/to/your/android/sdk
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-In PowerShell, set the path with `$env:ANDROID_HOME = "C:\path\to\your\android\sdk"` and
-write `.\gradlew.bat` for `./gradlew`.
+To build the app and the command, see [Build it yourself](build.md).
 
 ## Testing
 
@@ -23,9 +11,9 @@ scripts/test-tunnel-linux.sh   # whole-computer mode, in disposable Linux contai
 ```
 
 The first needs Go. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
-are there: without `pwsh`, the tests of the Windows network code are skipped. `ios` needs
-a Mac with Xcode or its Command Line Tools and tests the package, not the app. The second
-script needs docker, podman or Apple's `container` as well.
+are there: without `pwsh`, the tests of the Windows network code and of Ctrl-C in
+`tether.ps1` are skipped. `ios` needs a Mac with Xcode or its Command Line Tools and tests
+the package, not the app. The second script needs docker, podman or Apple's `container` as well.
 
 You can try the command without a phone. In `desktop/`:
 
@@ -36,7 +24,7 @@ go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080; -login makes
 
 | Folder | |
 |---|---|
-| `android/app/` | the app: `proxy/` (server), `share/` (hotspot, service), `pairing/` (QR), `ui/` |
+| `android/app/` | the app: `proxy/` (server), `share/` (which network, service), `pairing/` (QR), `ui/` |
 | `desktop/tether.sh`, `tether.ps1` | find or build the command and start it |
 | `desktop/cmd/tether-utility/` | the command |
 | `desktop/internal/` | `engine` (sing-box), `netguard` (save and restore settings), `socks5`, `qrpayload`, … |
@@ -82,15 +70,15 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 
 | What | How | Result |
 |---|---|---|
-| Go code | 89 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 49 unit tests for the proxy, address rules, network choice, the password setting and QR codes; lint with warnings as errors; debug build | pass |
+| Go code | 90 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
+| Android app | 59 unit tests for the proxy, address rules, network choice, the screens, the password setting and QR codes; lint with warnings as errors; debug build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
-| The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, another network with the same address, stop, the password setting on and off and after an app restart, many quick taps on start and stop | pass |
+| The app | Android 15 **emulator**: every screen over the phone's hotspot and over a joined Wi-Fi, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
-| `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted | pass |
+| `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
-| `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS** | pass |
-| A real phone | see below | works, with one open point |
+| `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
+| A real phone | see below | works |
 
 The iPhone app, on 31 December 2026 on the same Mac:
 
@@ -101,13 +89,34 @@ The iPhone app, on 31 December 2026 on the same Mac:
 | Proxy server | on macOS, with the desktop command in `--mode local`, with a login and without: real HTTPS sites, 30 requests at once, a 10 MB download, private addresses refused | pass |
 | App and extension | type-checked against the Mac Catalyst parts of the macOS 26.5 SDK; project file read by `plutil` and the `xcodeproj` library | no errors |
 
-**The real phone.** One Android phone, with its own hotspot and **Use my phone's hotspot or
-current Wi-Fi**, and a Mac with `--mode local`. The login was accepted, sing-box was
-downloaded, and 6 of 6 HTTPS requests worked. A separate Chrome window made all of its
-connections through the app; nobody checked what the pages looked like. The command's own
-test page failed right after connecting (error 502), and the cause is not known. Requests
-took 1.7 to 3.9 seconds through the app, and 1.6 to 9.8 seconds over the same hotspot
-without it. This was an earlier build, which always asked for a login.
+**The real phone.** One Android phone with its own hotspot, and a Mac with `--mode
+local`, twice.
+
+With the screens as they are now and no login: the app saw that the hotspot was on, `connect`
+found the phone at the gateway with nothing typed, and its test page loaded at the first try.
+Requests were not counted or timed. Small fixes to how the app recognises a hotspot came after
+this test.
+
+With an earlier build, which always asked for a login: the login was accepted, sing-box
+was downloaded, and 6 of 6 HTTPS requests worked. A separate Chrome window made all of its connections through the app; nobody
+checked what the pages looked like. The command's own test page failed right after
+connecting (error 502), and the cause is not known. Requests took 1.7 to 3.9 seconds
+through the app, and 1.6 to 9.8 seconds over the same hotspot without it.
+
+**On GitHub.** `.github/workflows/test.yml` runs for every change of a pull request, and all of
+these must pass. The computers are GitHub's own, with a stand-in for the phone:
+
+| Check | On | What it runs |
+|---|---|---|
+| `desktop` | Ubuntu, macOS, Windows Server 2025 | the Go tests, and `--mode local` with the real sing-box: pages, Ctrl-C, engine crash, hard kill, wrong password, phone gone. Pairing text through a pipe, on Windows with PowerShell 5.1 |
+| `tunnel-experimental` | macOS, Windows Server 2025 | `--mode tunnel` on the computer itself: pages and name lookups through the stand-in, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. On Windows also that a lookup around the phone is blocked |
+| `tunnel-linux` | Ubuntu | `scripts/test-tunnel-linux.sh` |
+| `scripts`, `shellcheck` | Windows, Ubuntu | `tether.ps1` and the shell scripts, without running them |
+| `android` | Ubuntu | unit tests, lint and debug build |
+| `ios` | macOS | the package with the real tunnel engine; the app and its extension, built for the simulator and, unsigned, for an iPhone; the package again in the simulator; the app started there. Has not run yet |
+
+On Windows the stand-in phone asks for names over HTTPS. It runs on the same computer, where
+sing-box blocks lookups outside the tunnel for every other program. A real phone is not affected.
 
 In the emulator tests a cable took the place of Wi-Fi. Of 1,200 requests in whole-computer
 mode through the app, two hung until they timed out. The cause is not known; 800 requests
@@ -119,17 +128,22 @@ through the app alone all worked.
   iPhone or in a simulator. That includes scanning, joining the Wi-Fi, the VPN, blocking
   of traffic outside it, memory use in the extension, saving the password setting, and all
   of sharing. The tunnel engine has not been built for iOS either.
-- on the real phone: sharing without a login and `connect` finding the phone by itself
+- on the real phone: the button that opens the hotspot settings, and sharing with
+  **Require a password** on
+- the app with TalkBack
+- the app on a Wi-Fi that the phone joined without internet, such as a camera's
 - on the real phone: whether it was on mobile data or on Wi-Fi during the test, its
-  Android version, **Create a hotspot**, the screen being off, UDP, and whole-computer mode
-- whole-computer mode on a real Mac, and on a Linux desktop outside a container
-- anything at all on Windows
-- the GitHub Actions workflow in `.github/workflows/test.yml`. It includes the Windows
-  checks and the iPhone build, and has not run yet.
-- these steps of the README: installing the app from the download page, building it in
-  Android Studio, building the iPhone app, the Chrome commands for Linux and Windows,
-  everything else for Windows, and `sudo ./tether.sh connect` and `restore` on macOS
-- `restore --forget`, the PowerShell form of the build commands above, and
+  Android version, the screen being off, UDP, and whole-computer mode
+- whole-computer mode on somebody's own Mac or Windows computer over Wi-Fi, and on a Linux
+  desktop outside a container
+- on macOS and Windows: that nothing goes around the phone when it disappears in
+  whole-computer mode
+- on Windows: Windows 10 and 11, ARM64, a real phone, Ctrl-C in `tether.ps1` after piped
+  input, and network adapters with names like "以太网"
+- these steps of the README: installing the app from the download page, the Chrome commands
+  for Linux and Windows, and everything else for Windows
+- building the app in Android Studio, and `sudo ./tether.sh connect` and `restore` on macOS
+- `restore --forget`, the PowerShell form of the [build commands](build.md), and
   [restoring the network by hand](troubleshooting.md#restoring-the-network-by-hand)
 
 ### Checks to do on real devices
@@ -137,7 +151,8 @@ through the app alone all worked.
 1. Phone on mobile data, Wi-Fi off, its own hotspot on: follow the README with
    `--mode local` and open a few sites. Does `connect` find the phone with nothing to
    type? Does the first test page load now?
-2. The same with **Create a hotspot** and the phone's own hotspot off.
+2. With the hotspot and Wi-Fi off, open the app and tap **Open hotspot settings**. Does it
+   open the right page? Does the app go on by itself when you come back with it on?
 3. Screen off for 30 minutes during a download: does it continue?
 4. On a Mac, note `networksetup -getdnsservers Wi-Fi` and
    `networksetup -getinfo Wi-Fi`. Run `sudo ./tether.sh connect`, open sites, press
@@ -147,7 +162,9 @@ through the app alone all worked.
 6. While connected, stop sharing on the phone: nothing may load until you press Ctrl-C,
    and `./tether.sh status` must say that the phone does not answer.
 7. Steps 4 to 6 on Windows 11, with `Get-DnsClientServerAddress` and
-   `Get-NetAdapterBinding -ComponentID ms_tcpip6`, and killing it in Task Manager.
+   `Get-NetAdapterBinding -ComponentID ms_tcpip6`, and killing it in Task Manager. Then
+   step 4 once more with `--qr` and the pairing text from a pipe, in Windows PowerShell 5.1
+   and in PowerShell 7.
 8. While connected, open a DNS leak test page: it may show only resolvers reached
    through the phone.
 
@@ -195,4 +212,4 @@ Do them on every iOS version you care about, and write down which.
   part of the app.
 - iPhone app: proof that it works on a real iPhone. Ads, subscriptions, analytics,
   TestFlight and the App Store are not part of it.
-- IPv6 through the tunnel, a limit on data or devices, and choosing the hotspot's name.
+- IPv6 through the tunnel, and a limit on data or devices.

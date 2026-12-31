@@ -24,7 +24,9 @@ if [ -f "$here/go.mod" ] && outdated; then
     elif command -v go >/dev/null 2>&1; then
         echo "Building Tether Utility..." >&2
         (cd "$here" && go build -trimpath -o "$bin" ./cmd/tether-utility) || {
-            echo "The build failed. The first build needs an internet connection." >&2
+            echo "The build failed. If this computer has no internet now, connect it to a network that has," >&2
+            echo "run this once, and then join the phone's hotspot again:" >&2
+            echo "  $0 help" >&2
             exit 1
         }
     fi
