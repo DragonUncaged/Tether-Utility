@@ -162,7 +162,7 @@ private fun Blocked(state: ConnectState.Blocked, actions: ConnectActions) {
         if (state.canRejoin) TextButton(actions.rejoin) { Text(stringResource(R.string.rejoin)) }
     }
     Detail(R.string.other_phone, state.phone)
-    val needsNewCode = 
+    val needsNewCode =
         state.reason in setOf(ConnectError.WRONG_PASSWORD, ConnectError.LOGIN_WANTED, ConnectError.LOGIN_NOT_WANTED)
     Text(stringResource(if (needsNewCode) R.string.blocked_new_code else R.string.blocked_detail))
 }
