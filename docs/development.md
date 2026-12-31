@@ -8,12 +8,17 @@ To build the app and the command, see [Build it yourself](build.md).
 scripts/test.sh                # all checks that change no network settings, side by side
 scripts/test.sh go shell       # only some: go, vet, e2e, shell, android, ios
 scripts/test-tunnel-linux.sh   # whole-computer mode, in disposable Linux containers
+scripts/test-android-emulator.sh   # one phone connected to another, on two emulators
 ```
 
 The first needs Go. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
 are there: without `pwsh`, the tests of the Windows network code and of Ctrl-C in
 `tether.ps1` are skipped. `ios` needs a Mac with Xcode or its Command Line Tools and tests
-the package, not the app. The second script needs docker, podman or Apple's `container` as well.
+the package, not the app. The second script needs docker, podman or Apple's `container` as
+well. The third needs the Android SDK with the NDK, the emulator and one system image, about
+4 GB of memory and 8 GB of free disk. The two emulators write only about 3 GB, but each one
+refuses to start with less than 7.4 GB free. The script makes its own emulators, waits until
+they have mobile data and deletes them afterwards.
 
 You can try the command without a phone. In `desktop/`:
 
@@ -24,11 +29,12 @@ go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080; -login makes
 
 | Folder | |
 |---|---|
-| `android/app/` | the app: `proxy/` (server), `share/` (which network, service), `pairing/` (QR), `ui/` |
+| `android/app/` | the app: `proxy/` (server), `share/` (which network, service), `connect/` (VPN to another phone), `pairing/` (QR), `ui/` |
+| `android/app/src/main/jni/`, `android/buildSrc/` | the engine for `connect/`: its connection to the app, and how it is downloaded, checked and compiled |
 | `desktop/tether.sh`, `tether.ps1` | find or build the command and start it |
 | `desktop/cmd/tether-utility/` | the command |
 | `desktop/internal/` | `engine` (sing-box), `netguard` (save and restore settings), `socks5`, `qrpayload`, … |
-| `desktop/e2e/` | end-to-end tests with the real engine |
+| `desktop/e2e/` | end-to-end tests: the command with the real engine, and the app on emulators |
 | `ios/TetherKit/` | Swift package: pairing, proxy server, tunnel engine control. Its tests run on a Mac |
 | `ios/App/`, `ios/Tunnel/` | the iPhone app and its VPN extension |
 | `ios/Config/` | bundle ID, team, permissions |
@@ -71,14 +77,57 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 94 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 59 unit tests for the proxy, address rules, network choice, the screens, the password setting and QR codes; lint with warnings as errors; debug build | pass |
+| Android app | 93 unit tests for the proxy, limits, the password setting, address rules, network choice, the screens, what the user types, the VPN engine's settings and QR codes. The last run left out 24 of them, for the pairing text, address rules, the password setting and network choice. They passed in an earlier run, and what they test has not changed since; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot and over a joined Wi-Fi, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
-| Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
+| Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused; with a limit of one device, a second one refused while the first goes on | pass |
+| Phone to phone | two linked Android 15 **emulators**: Android's own hotspot on one, joined by the other, which finds the phone with nothing typed or scanned. HTTP, HTTPS, DNS over UDP; losing the hotspot and joining it again; a data limit that ends sharing; **Require a password** on, with the QR code read by the camera | pass |
+| The VPN | Android 15 **emulator**, against a stand-in for the phone at the gateway: VPN refused, no phone there, no Wi-Fi, the phone on another port, a typed address, a phone with and without a login, wrong password, a password full of special characters, HTTP, HTTPS, DNS. No packet around the VPN except from Android and the system apps it exempts (see below), IPv6 included, also with mobile data on and the other phone or the Wi-Fi gone. Ending it from the app, the notification and Android's settings; "Block connections without VPN" with the app killed. An earlier version, with a typed address and always a login, also on Android 8.0 | pass |
+| Release build | shrunk, signed with a debug key: both tests above on Android 15 | pass |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, a normal user typing the admin password in a terminal, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
 | A real phone | see below | works |
+
+**Packets around the VPN.** In the emulator tests of the connecting phone, a recorder lists
+every packet that leaves the phone. Any packet around the VPN fails the test, except
+Android's own checks of its networks and TCP connections of the system apps that Android
+lets around every VPN. The test asks the emulator which apps those are: the ones with the
+permission `CONNECTIVITY_USE_RESTRICTED_NETWORKS`. Other apps cannot get it.
+
+Google Play services is one of them, and it does that: on 31 December 2026, right after
+the VPN had started, it opened a connection to 192.179.26.188, port 443, on the Wi-Fi. The
+test did not exempt these apps then and failed. The shell has the permission too, but it is
+not exempt, because the test looks for leaks as the shell.
+
+The test prints every connection of these apps that it excuses, with address, user ID and
+package name, and ends with their number, also if that is 0 or a step has failed. Android's own
+checks are among them if the program behind them has the permission. In the last run there
+were 2 with one phone and 1 with two, all of Play services.
+
+The checks begin when the VPN takes over and leave no gaps between the steps. Before the
+last two runs they only began when the app showed "Connected", about a second later, so the
+earlier runs say nothing about that second.
+
+**One packet is still unexplained.** On the same day another run failed with one line, just
+after the phone had joined the hotspot again: a TCP packet to 142.251.150.119, port 443,
+from user ID 0. It was seen this once.
+
+- The recorder then started anew for each step. It shows user ID 0 for a connection that
+  was opened before it started and that its program has closed since. The same kind of line
+  came up again without the app connected, by making Android check whether its Wi-Fi is
+  online. Everything that went to that line's address was opened by Android's network
+  service, user ID 1073.
+- The address is one of those of `www.google.com`, which that check asks on port 443.
+- The app sets up the VPN once and keeps it until **Disconnect**. Its own connections go
+  only to the sharing phone.
+
+So Android's own check may have sent it, and so may Play services. Nobody recorded who did.
+Now the recorder runs from before the VPN until the end of the test and notes who opens each
+connection. Since then the packet has not come back in 8 complete runs of the test with one
+phone and 7 of the test with two. In these runs another program also goes on using
+connections from before the VPN and opens new ones all the time; none of its packets went
+around the VPN.
 
 The iPhone app, on 31 December 2026 on the same Mac:
 
@@ -114,7 +163,7 @@ these must pass. The computers are GitHub's own, with a stand-in for the phone:
 | `tunnel-experimental` | macOS, Windows Server 2025 | `--mode tunnel` on the computer itself, on macOS also through `tether.sh` and `sudo`: pages and name lookups through the stand-in, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. On Windows also that a lookup around the phone is blocked |
 | `tunnel-linux` | Ubuntu | `scripts/test-tunnel-linux.sh` |
 | `scripts`, `shellcheck` | Windows, Ubuntu | `tether.ps1` and the shell scripts, without running them |
-| `android` | Ubuntu | unit tests, lint and debug build |
+| `android` | Ubuntu | unit tests, lint, debug build and unsigned release build |
 | `ios` | macOS | the package with the real tunnel engine and with a real network like an iPhone's hotspot that comes and goes, and again in the iPhone simulator without it; the app and its extension, built for the simulator and, unsigned, for an iPhone; the app started in the simulator, with pictures of both tabs |
 
 On Windows the stand-in phone asks for names over HTTPS. It runs on the same computer, where
@@ -142,6 +191,12 @@ through the app alone all worked.
   whole-computer mode
 - on Windows: Windows 10 and 11, ARM64, a real phone, Ctrl-C in `tether.ps1` after piped
   input, and network adapters with names like "以太网"
+- phone to phone on real phones: camera, Wi-Fi, screen off, battery saving, and what phone
+  makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
+  or Bluetooth, and a second phone that is refused because of the device limit
+- a release signed with a key of your own, installed over an older one
+- on GitHub: the job `android-emulator`, with the two emulators. It has never run there, so a
+  failure does not count yet; see the comment in the workflow.
 - these steps of the README: installing the app from the download page, the password prompt
   on somebody's own Mac, and everything for Windows, its admin prompt included
 - building the app in Android Studio
@@ -168,6 +223,11 @@ through the app alone all worked.
    and in PowerShell 7.
 8. While connected, open a DNS leak test page: it may show only resolvers reached
    through the phone.
+9. Two Android phones, one on mobile data: follow "Connect another Android phone" in the README.
+   Does the app find the other phone?
+10. Then tap **Stop sharing**. The other phone, with its own mobile data on, must say "No
+    internet", and nothing may load until you tap **Disconnect**.
+11. Connected, with the screens of both phones off for 30 minutes: is it still connected?
 
 ### Checks to do on a real iPhone
 
@@ -209,12 +269,10 @@ Do them on every iOS version you care about, and write down which.
 
 ## Not done yet
 
-- Signed releases and app stores: the app is a debug build.
+- App stores, and signed downloads: the app to download is a debug build.
 - `desktop/cmd/tether-utility-gui/`: the start of a desktop window. It cannot connect.
   `desktop/internal/helper`, `wrapper` and `settings` belong to it, and so do most files
   in `schemas/`.
-- `android/unfinished/phone-to-phone/`: using a sharing phone from another phone. Not
-  part of the app.
-- iPhone app: proof that it works on a real iPhone. Ads, subscriptions, analytics,
-  TestFlight and the App Store are not part of it.
-- IPv6 through the tunnel, and a limit on data or devices.
+- iPhone app: proof that it works on a real iPhone. TestFlight and the App Store are not part of it.
+- IPv6 through the tunnel.
+- Ads, payments and usage statistics: the apps have none.

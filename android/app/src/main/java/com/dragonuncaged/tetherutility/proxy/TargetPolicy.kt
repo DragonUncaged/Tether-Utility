@@ -27,7 +27,7 @@ data class Subnet(val address: InetAddress, val prefix: Int) {
     }
 }
 
-/** Decides which addresses a connected computer may reach through the phone. */
+/** Decides which addresses a connected device may reach through the phone. */
 fun interface TargetPolicy {
     fun allows(target: InetAddress): Boolean
 }

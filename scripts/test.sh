@@ -40,7 +40,9 @@ suite_shell() {
 suite_android() {
     [ -n "${ANDROID_HOME:-}" ] || [ -f android/local.properties ] || { skip "ANDROID_HOME is not set"; return; }
     cd android
-    ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug
+    # One run for all of it: Gradle works on independent parts side by side, and
+    # two runs in the same folder would only wait for each other.
+    ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug assembleRelease
 }
 
 # The iPhone app's package, on this Mac: the real tunnel engine included, the app

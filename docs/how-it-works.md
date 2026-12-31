@@ -30,12 +30,56 @@ arrives and hands it to the app on the phone.
 On a computer where you have no admin password there is
 [another way](commands.md#without-an-admin-password), for single apps.
 
+## Phone to phone
+
+Another Android phone can take the computer's place. There the app sets up a VPN that
+only exists inside that phone. An engine in the app,
+[hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel), turns what the other
+apps send into connections to the sharing phone's proxy.
+
+- The app looks for the sharing phone at the gateway of the Wi-Fi, which is where it is on
+  its own hotspot. If both phones are on somebody else's Wi-Fi it is not there. Then open
+  **Connection details** and scan the code on the sharing phone, or type its address.
+- All apps go through it: TCP, UDP and name lookups, which ask 8.8.8.8 and 1.1.1.1
+  through the sharing phone. Only the app itself is left out, because its connection to
+  the sharing phone cannot go through itself.
+- Android cuts the connections that apps had open before. They open them again, then
+  through the sharing phone.
+- IPv6 is refused while connected, so that nothing gets out that way.
+- The app keeps at most 256 connections open. One more ends the one that has been quiet
+  the longest.
+- When the sharing phone disappears, the VPN stays and nothing gets through. The app
+  says so, and continues by itself when the phone is back. Only **Disconnect** returns
+  to the phone's own internet.
+- Android leaves two gaps in every VPN: an app can tie a connection to a network card on
+  purpose, and if the VPN's app is forced to stop, the phone uses its own internet
+  again. To close both, open Android's VPN settings, tap the gear next to this app and
+  turn on **Always-on VPN** and **Block connections without VPN**. The phone is then
+  offline whenever it is not connected. It does not connect by itself, because the
+  app does not keep the other phone's details.
+- Android itself checks from time to time whether a network is online, and whether a DNS
+  server supports encryption. It sends those checks outside every VPN. Some of Google's
+  and the phone maker's own system apps are allowed to do the same.
+- A phone cannot share and be connected at the same time. While it does one, the app does
+  not offer the other.
+
+## Limits
+
+Under **Advanced** on the start screen you can set how many devices may use the phone at
+the same time, and after how much data sharing stops. Both are off unless you fill them
+in, and the app remembers them.
+
+- A device counts until 30 seconds after its last connection. One device too many can
+  reach the app, but none of its connections work.
+- Data counts in both directions, from the start of the session. Your carrier may count
+  a little more, because the phone's own apps and the overhead come on top.
+
 ## What is supported
 
 | | |
 |---|---|
-| Phone | Android 8.0 or newer. Sharing from an iPhone is [an experiment](#sharing-from-an-iphone). |
-| iPhone | iOS 17 or newer, to connect to a sharing phone. Not tried on an iPhone yet. |
+| Sharing phone | Android 8.0 or newer. Sharing from an iPhone is [an experiment](#sharing-from-an-iphone). |
+| Connecting phone | Android 8.0 or newer. An iPhone with iOS 17 or newer, not tried on an iPhone yet. |
 | macOS | Apple silicon and Intel |
 | Linux | x86-64 and ARM64, with or without systemd-resolved |
 | Windows | 10 and 11, x64 and ARM64 |
@@ -102,8 +146,9 @@ This is an experiment. Two things stand in the way, and both are Apple's:
 
 The app has it so that it can be tried, and says on the screen that it is an experiment. The proxy
 has the same rules as the Android app: no login unless you turn on **Require a password**
-under **Advanced**, the same limits, only the public internet, no record of what is visited.
-That setting and its login are kept in the iPhone's keychain. The proxy listens only on
+under **Advanced**, only the public internet, no record of what is visited. It has no
+[limits](#limits) on devices or data.
+The password setting and its login are kept in the iPhone's keychain. The proxy listens only on
 the hotspot's own network, never on mobile data or Wi-Fi. iOS starts the hotspot's network
 when the first device joins, so until then the app shows the address iPhones have always
 used, 172.20.10.1.
@@ -114,8 +159,8 @@ used, 172.20.10.1.
   hotspot is off. It does not turn the hotspot on or off itself.
 - Many phones cannot be on Wi-Fi and run a hotspot at the same time.
 - Android does not tell an app who has joined the hotspot, nor its name and password. The
-  app says **Connected** once a computer loads something through it, and goes back to the
-  instructions about 30 seconds after the last computer disconnects, or after several
+  app says **Connected** once a computer or another phone uses it, and goes back to the
+  instructions about 30 seconds after the last one disconnects, or after several
   minutes if it just goes out of range or to sleep.
 - The app never shares over a USB cable or Bluetooth.
 - You can leave the app or turn off the screen while sharing. A notification stays,
@@ -148,6 +193,10 @@ used, 172.20.10.1.
 - The proxy listens only on the network you share over, never on mobile data. It
   reaches the public internet only. The phone itself, your home network, a company VPN
   and other private addresses are refused.
+- A connecting phone sends the password only over Wi-Fi, a cable or Bluetooth, never over
+  mobile data, and keeps it in memory only. It cannot tell phones apart: on another Wi-Fi
+  it would use a proxy that answers at the gateway or the same address. Tap **Disconnect**
+  when you leave.
 - The app does not log or store which sites are used. The computer keeps sing-box's
   warnings in memory only.
 - The command does not write the password to disk or put it in process arguments.
@@ -169,10 +218,15 @@ sing-box is a separate program under the GNU GPL, version 3 or later, with an ex
 condition about its name. It is not part of this repository. The command downloads it
 from the project's own releases and keeps its licence file next to it.
 
-The iPhone app contains hev-socks5-tunnel, which is built from source into it. It is
-under the MIT licence, and so are the parts it brings along: hev-task-system,
-hev-socks5-core and yaml. Another, lwIP, is under the 3-clause BSD licence. Whoever passes
-the built app on has to pass their licence texts on with it. They are in the source
-archive that `ios/engine/build.sh` downloads.
+hev-socks5-tunnel and the libraries in it (hev-socks5-core, hev-task-system, lwIP and
+LibYAML) are under the MIT and BSD licences. Their source is not in this repository
+either: the build downloads one pinned version, checks its SHA-256 hash and compiles it
+into the Android app. AndroidX, Jetpack Compose, CameraX, Kotlin and ZXing are under the Apache
+License 2.0. The app shows all these licences under **Licences**, on the
+screen for connecting to another phone.
+
+The iPhone app contains hev-socks5-tunnel and its libraries too, but does not show their
+licences. Whoever passes the built app on has to pass the texts on with it. They are in the
+source archive that `ios/engine/build.sh` downloads.
 
 This repository has no licence file yet.

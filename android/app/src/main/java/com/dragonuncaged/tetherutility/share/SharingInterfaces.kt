@@ -34,10 +34,10 @@ data class Interface(
     val network: Long? = null,
 )
 
-/** What connects the phone and the computer, as far as the user needs to know. */
+/** What connects the phone and the other device, as far as the user needs to know. */
 enum class Link { NONE, HOTSPOT, WIFI }
 
-/** Where the proxy listens: an address, and the network the computers are in. */
+/** Where the proxy listens: an address, and the network the other devices are in. */
 data class SharePoint(val interfaceName: String, val role: Role, val subnet: Subnet, val network: Long? = null) {
     val link: Link get() = if (role == Role.JOINED) Link.WIFI else Link.HOTSPOT
 }
@@ -85,7 +85,7 @@ private val HOTSPOT_NAME = Regex("^(ap|swlan|softap|wlan|wifi|br)")
 /**
  * Mobile data and tunnels by name, in case Android does not list them as networks,
  * and what is not a hotspot either: USB and Bluetooth tethering, and Wi-Fi Direct. A
- * computer that joins the phone's Wi-Fi cannot reach those addresses.
+ * device that joins the phone's Wi-Fi cannot reach those addresses.
  */
 private val NEVER = Regex("^(rmnet|r_rmnet|ccmni|pdp|ppp|clat|v4-|tun|ipsec|dummy|lo$|rndis|usb|ncm|bt-pan|p2p)")
 

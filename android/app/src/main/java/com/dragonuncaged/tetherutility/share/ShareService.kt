@@ -17,8 +17,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.dragonuncaged.tetherutility.R
+import com.dragonuncaged.tetherutility.connect.ConnectService
+import com.dragonuncaged.tetherutility.connect.ConnectState
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.proxy.InternetOnly
+import com.dragonuncaged.tetherutility.proxy.Limits
 import com.dragonuncaged.tetherutility.proxy.Reserved
 import com.dragonuncaged.tetherutility.proxy.Socks5Server
 import com.dragonuncaged.tetherutility.proxy.Subnet
@@ -42,6 +45,7 @@ class ShareService : LifecycleService() {
     private var closeServer: Reserved? = null
     private var work: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var limits = ShareLimits()
     private var lastStartId = 0
 
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
@@ -54,8 +58,16 @@ class ShareService : LifecycleService() {
                 // Android insists on the notification even if there is nothing to do.
                 showNotification(getString(R.string.starting))
                 if (state.value is ShareState.Stopped) {
-                    mutableState.value = ShareState.Starting
-                    work = lifecycleScope.launch { share() }
+                    if (ConnectService.state.value !is ConnectState.Stopped) {
+                        finish(ShareError.CONNECTED)
+                    } else {
+                        limits = ShareLimits(
+                            intent.getIntExtra(EXTRA_DEVICES, 0).takeIf { it > 0 },
+                            intent.getLongExtra(EXTRA_BYTES, 0).takeIf { it > 0 },
+                        )
+                        mutableState.value = ShareState.Starting
+                        work = lifecycleScope.launch { share() }
+                    }
                 }
             }
             else -> finish(null)
@@ -83,6 +95,7 @@ class ShareService : LifecycleService() {
             credentials,
             InternetOnly(::localNetworks),
             peers = { it in point.subnet },
+            limits = Limits(devices = limits.devices ?: Int.MAX_VALUE, bytes = limits.bytes ?: Long.MAX_VALUE),
         )
         // Closing sockets counts as network use, which the main thread must not do. The
         // proxy may use up all threads, so the one that closes it has to exist first.
@@ -112,12 +125,13 @@ class ShareService : LifecycleService() {
                 proxy.port,
                 credentials?.let { PairingPayload.Auth(it.user, it.pass) },
             ),
+            quota = limits.devices?.let(PairingPayload::Quota),
         )
         var link = point.link
         var shownDevices = -1
         while (true) {
             val stats = proxy.stats()
-            mutableState.value = ShareState.Sharing(pairing, link, stats)
+            mutableState.value = ShareState.Sharing(pairing, link, stats, limits)
             if (stats.devices != shownDevices) {
                 shownDevices = stats.devices
                 showNotification(
@@ -132,6 +146,7 @@ class ShareService : LifecycleService() {
             val now = withContext(Dispatchers.IO) { currentInterfaces(connectivity) }
             endOf(point, now, open = credentials == null)?.let { return finish(it) }
             link = linkOf(point, now)
+            if (proxy.isUsedUp) return finish(ShareError.DATA_LIMIT)
             if (!proxy.isRunning) return finish(ShareError.PROXY)
         }
     }
@@ -208,6 +223,8 @@ class ShareService : LifecycleService() {
     companion object {
         private const val ACTION_START = "start"
         private const val ACTION_STOP = "stop"
+        private const val EXTRA_DEVICES = "devices"
+        private const val EXTRA_BYTES = "bytes"
         private const val CHANNEL = "sharing"
         private const val NOTIFICATION_ID = 1
         private val PORTS = 1080..1089
@@ -217,9 +234,12 @@ class ShareService : LifecycleService() {
 
         fun loginStore(context: Context) = LoginStore(File(context.noBackupFilesDir, "login.json"))
 
-        fun start(context: Context) = ContextCompat.startForegroundService(
+        fun start(context: Context, limits: ShareLimits) = ContextCompat.startForegroundService(
             context,
-            Intent(context, ShareService::class.java).setAction(ACTION_START),
+            Intent(context, ShareService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_DEVICES, limits.devices ?: 0)
+                .putExtra(EXTRA_BYTES, limits.bytes ?: 0L),
         )
 
         fun stop(context: Context) {

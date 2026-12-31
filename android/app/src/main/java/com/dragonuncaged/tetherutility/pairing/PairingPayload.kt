@@ -55,7 +55,7 @@ data class PairingPayload(
         wifi != null && wifi.password.toByteArray().size > 63 -> "Wi-Fi password too long"
         wifi != null && wifi.security !in setOf("WPA", "WEP", "nopass") -> "unknown Wi-Fi security"
         socks.port !in 1..65535 -> "bad port"
-        !HOST.matches(socks.host) || socks.host.length > 253 -> "bad host"
+        !isHost(socks.host) -> "bad host"
         socks.auth != null && socks.auth.user.toByteArray().size !in 1..255 -> "bad username"
         socks.auth != null && socks.auth.pass.toByteArray().size !in 1..255 -> "bad password"
         quota != null && quota.devices !in 1..64 -> "bad device limit"
@@ -80,7 +80,10 @@ data class PairingPayload(
         @OptIn(ExperimentalSerializationApi::class)
         private val JSON = Json { explicitNulls = false }
 
-        fun create(name: String?, wifi: Wifi?, socks: Socks) = PairingPayload(VERSION, TYPE, name, wifi, socks)
+        fun create(name: String?, wifi: Wifi?, socks: Socks, quota: Quota? = null) =
+            PairingPayload(VERSION, TYPE, name, wifi, socks, quota)
+
+        fun isHost(text: String) = HOST.matches(text) && text.length <= 253
 
         /** Reads a pairing text, or throws [IllegalArgumentException]. */
         fun parse(text: String): PairingPayload {

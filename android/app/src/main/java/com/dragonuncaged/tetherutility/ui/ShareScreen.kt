@@ -37,12 +37,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -83,8 +81,10 @@ import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.pairing.qrModules
 import com.dragonuncaged.tetherutility.share.Link
+import com.dragonuncaged.tetherutility.share.LimitsForm
 import com.dragonuncaged.tetherutility.share.LoginSetting
 import com.dragonuncaged.tetherutility.share.ShareError
+import com.dragonuncaged.tetherutility.share.ShareLimits
 import com.dragonuncaged.tetherutility.share.ShareState
 
 @Composable
@@ -107,17 +107,22 @@ fun ShareScreen(
     state: ShareState,
     link: Link?,
     login: LoginSetting,
+    limits: LimitsForm,
+    device: OtherDevice,
     version: String,
     onLogin: (LoginSetting) -> Unit,
+    onLimits: (LimitsForm) -> Unit,
+    onDevice: (OtherDevice) -> Unit,
     onHotspotSettings: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onCopy: (String) -> Unit,
+    onOtherPhone: () -> Unit,
 ) {
     val screen = screenFor(state, link)
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) },
-        bottomBar = { if (screen != Screen.Looking) MainAction(screen, login, onHotspotSettings, onStart, onStop) },
+        bottomBar = { if (screen != Screen.Looking) MainAction(screen, login.isUsable && limits.limits() != null, onHotspotSettings, onStart, onStop) },
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -133,12 +138,13 @@ fun ShareScreen(
                     }
                     is Screen.Ready -> {
                         screen.error?.let { ErrorCard(it) }
-                        Advanced(login, onLogin)
+                        Advanced(login, onLogin, limits, onLimits)
                     }
                     Screen.Starting -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    is Screen.Instructions -> Instructions(screen)
+                    is Screen.Instructions -> Instructions(screen, device, onDevice)
                     is Screen.Connected -> Usage(screen)
                 }
+                if (state is ShareState.Stopped && screen != Screen.Looking) OtherPhone(onOtherPhone)
                 if (state is ShareState.Sharing) {
                     if (strangersCanUse(state)) SmallText(stringResource(R.string.strangers_note))
                     // While the instructions are there, they show the login.
@@ -159,7 +165,7 @@ fun ShareScreen(
 @Composable
 private fun MainAction(
     screen: Screen,
-    login: LoginSetting,
+    canStart: Boolean,
     onHotspotSettings: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -168,7 +174,7 @@ private fun MainAction(
         val button = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)
         when (screen) {
             is Screen.TurnOnHotspot -> Button(onHotspotSettings, button) { Text(stringResource(R.string.open_hotspot_settings)) }
-            is Screen.Ready -> Button(onStart, button, enabled = login.isUsable) { Text(stringResource(R.string.start)) }
+            is Screen.Ready -> Button(onStart, button, enabled = canStart) { Text(stringResource(R.string.start)) }
             else -> {
                 val red = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)
                 Button(onStop, button, colors = red) { Text(stringResource(R.string.stop)) }
@@ -187,6 +193,11 @@ private fun Headline(screen: Screen) {
         is Screen.Instructions -> R.string.sharing_on
         is Screen.Connected -> R.string.connected
     }
+    Headline(text)
+}
+
+@Composable
+fun Headline(text: Int) {
     Text(
         stringResource(text),
         Modifier.fillMaxWidth().semantics {
@@ -198,20 +209,26 @@ private fun Headline(screen: Screen) {
 }
 
 @Composable
-private fun SmallText(text: String) {
+fun SmallText(text: String) {
     Text(text, Modifier.fillMaxWidth(), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
-private fun Advanced(login: LoginSetting, onLogin: (LoginSetting) -> Unit) {
+private fun Advanced(
+    login: LoginSetting,
+    onLogin: (LoginSetting) -> Unit,
+    limits: LimitsForm,
+    onLimits: (LimitsForm) -> Unit,
+) {
     var opened by rememberSaveable { mutableStateOf(false) }
-    // With an unusable login the start button is off, and only the inside tells why.
-    val open = opened || !login.isUsable
+    // While something in here is wrong the start button is off, and only the inside tells why.
+    val open = opened || !login.isUsable || limits.limits() == null
+    val notes = listOfNotNull(R.string.password_on.takeIf { login.required }, R.string.limits_on.takeIf { limits.limits() != ShareLimits() })
     Expandable(
         R.string.advanced,
         open,
         { opened = !open },
-        closedNote = if (login.required) R.string.password_on else null,
+        closedNote = notes.map { stringResource(it) }.joinToString(" "),
     ) {
         Row(
             Modifier.fillMaxWidth().toggleable(login.required, role = Role.Switch) { onLogin(login.require(it)) },
@@ -228,6 +245,41 @@ private fun Advanced(login: LoginSetting, onLogin: (LoginSetting) -> Unit) {
             LoginField(R.string.username, login.user, KeyboardType.Text) { onLogin(login.copy(user = it)) }
             LoginField(R.string.password, login.pass, KeyboardType.Password) { onLogin(login.copy(pass = it)) }
             if (!login.isUsable) Text(stringResource(R.string.login_invalid), color = MaterialTheme.colorScheme.error)
+        }
+        Limit(R.string.limit_devices, R.string.limit_devices_wrong, limits.devices, limits.devicesAreWrong) {
+            onLimits(limits.copy(devices = it))
+        }
+        Limit(R.string.limit_data, R.string.limit_data_wrong, limits.gigabytes, limits.gigabytesAreWrong) {
+            onLimits(limits.copy(gigabytes = it))
+        }
+    }
+}
+
+@Composable
+private fun Limit(label: Int, problem: Int, value: String, isWrong: Boolean, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value,
+        onChange,
+        Modifier.fillMaxWidth(),
+        label = { Text(stringResource(label)) },
+        placeholder = { Text(stringResource(R.string.no_limit)) },
+        supportingText = if (isWrong) ({ Text(stringResource(problem)) }) else null,
+        isError = isWrong,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+    )
+}
+
+/** The way to the app's other job. */
+@Composable
+private fun OtherPhone(onClick: () -> Unit) {
+    OutlinedCard(onClick, Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.use_other_phone), style = MaterialTheme.typography.titleMedium)
+                SmallText(stringResource(R.string.use_other_phone_detail))
+            }
+            Text("›", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -252,21 +304,28 @@ private fun ErrorCard(error: ShareError) {
         ShareError.NETWORK_CHANGED -> R.string.error_network_changed
         ShareError.LOGIN -> R.string.login_invalid
         ShareError.PROXY -> R.string.error_proxy
+        ShareError.CONNECTED -> R.string.error_connected
+        ShareError.DATA_LIMIT -> R.string.error_data_limit
     }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer)) {
         Text(stringResource(message), Modifier.padding(16.dp))
     }
 }
 
-/** One path from top to bottom: join, type, and only if needed log in. */
+/** One path from top to bottom: join, type or tap, and only if needed log in. */
 @Composable
-private fun Instructions(screen: Screen.Instructions) {
-    var windows by rememberSaveable { mutableStateOf(false) }
-    Section(stringResource(R.string.on_computer)) {
+private fun Instructions(screen: Screen.Instructions, device: OtherDevice, onDevice: (OtherDevice) -> Unit) {
+    Section(stringResource(R.string.on_other_device)) {
+        DeviceChoice(device, onDevice)
         Text(stringResource(if (screen.link == Link.WIFI) R.string.join_wifi else R.string.join_hotspot))
-        Text(stringResource(R.string.run_command, stringResource(R.string.app_name)))
-        SystemChoice(windows) { windows = it }
-        Command(if (windows) COMMAND_WINDOWS else COMMAND_MAC_LINUX)
+        if (device == OtherDevice.ANDROID) {
+            Text(stringResource(R.string.open_app_there, stringResource(R.string.app_name), stringResource(R.string.use_other_phone)))
+            // Only on a hotspot is this phone where the other one looks for it.
+            if (screen.link == Link.WIFI) Text(stringResource(R.string.scan_there))
+        } else {
+            Text(stringResource(R.string.run_command, stringResource(R.string.app_name)))
+            Command(if (device == OtherDevice.WINDOWS) COMMAND_WINDOWS else COMMAND_MAC_LINUX)
+        }
         if (screen.login != null) {
             Text(stringResource(R.string.login_when_asked))
             Detail(R.string.username, screen.login.user)
@@ -275,30 +334,23 @@ private fun Instructions(screen: Screen.Instructions) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Below each other: side by side, the three do not fit on a small screen. */
 @Composable
-private fun SystemChoice(windows: Boolean, onChange: (Boolean) -> Unit) {
-    val choices = listOf(false to R.string.mac_linux, true to R.string.windows)
-    if (largeText()) {
-        Column(Modifier.selectableGroup()) {
-            for ((value, label) in choices) {
-                Row(
-                    Modifier.fillMaxWidth().selectable(windows == value, role = Role.RadioButton) { onChange(value) }.padding(vertical = 8.dp),
-                    Arrangement.spacedBy(12.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    RadioButton(windows == value, onClick = null)
-                    Text(stringResource(label))
-                }
-            }
-        }
-    } else {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            for ((i, choice) in choices.withIndex()) {
-                val (value, label) = choice
-                SegmentedButton(windows == value, { onChange(value) }, SegmentedButtonDefaults.itemShape(i, choices.size)) {
-                    Text(stringResource(label))
-                }
+private fun DeviceChoice(device: OtherDevice, onChange: (OtherDevice) -> Unit) {
+    val choices = listOf(
+        OtherDevice.MAC_LINUX to R.string.mac_linux,
+        OtherDevice.WINDOWS to R.string.windows,
+        OtherDevice.ANDROID to R.string.android_phone,
+    )
+    Column(Modifier.selectableGroup()) {
+        for ((value, label) in choices) {
+            Row(
+                Modifier.fillMaxWidth().selectable(device == value, role = Role.RadioButton) { onChange(value) }.padding(vertical = 8.dp),
+                Arrangement.spacedBy(12.dp),
+                Alignment.CenterVertically,
+            ) {
+                RadioButton(device == value, onClick = null)
+                Text(stringResource(label))
             }
         }
     }
@@ -328,11 +380,15 @@ private fun Command(command: String) {
 
 @Composable
 private fun Usage(screen: Screen.Connected) {
-    val data = Formatter.formatShortFileSize(LocalContext.current, screen.bytes)
+    val context = LocalContext.current
+    fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
+
+    @Composable
+    fun of(value: String, limit: String?) = if (limit == null) value else stringResource(R.string.used_of_limit, value, limit)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Detail(R.string.devices, screen.devices.toString())
-            Detail(R.string.data_used, data)
+            Detail(R.string.devices, of(screen.devices.toString(), screen.limits.devices?.toString()))
+            Detail(R.string.data_used, of(size(screen.bytes), screen.limits.bytes?.let(::size)))
         }
     }
 }
@@ -356,7 +412,7 @@ private fun ConnectionDetails(pairing: PairingPayload, showLogin: Boolean, onCop
 }
 
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
@@ -367,11 +423,11 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 
 /** A card that opens and closes when its title is tapped. */
 @Composable
-private fun Expandable(
+fun Expandable(
     title: Int,
     open: Boolean,
     onToggle: () -> Unit,
-    closedNote: Int? = null,
+    closedNote: String = "",
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(Modifier.fillMaxWidth()) {
@@ -382,7 +438,7 @@ private fun Expandable(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
-                if (!open && closedNote != null) SmallText(stringResource(closedNote))
+                if (!open && closedNote.isNotEmpty()) SmallText(closedNote)
             }
             Text(if (open) "−" else "+", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium)
         }
@@ -394,7 +450,7 @@ private fun Expandable(
 
 /** A name and its value: side by side, or with large text below each other. */
 @Composable
-private fun Detail(label: Int, value: String) {
+fun Detail(label: Int, value: String) {
     val name = @Composable { modifier: Modifier ->
         Text(stringResource(label), modifier, MaterialTheme.colorScheme.onSurfaceVariant)
     }
