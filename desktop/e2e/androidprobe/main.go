@@ -7,10 +7,12 @@
 //	androidprobe http  URL [ADDRESS:PORT]   fetch, optionally from this address
 //	androidprobe dns   NAME SERVER          ask over UDP
 //	androidprobe send  NETWORK ADDRESS [INTERFACE]   send one packet, or fail
+//	androidprobe busy  ADDRESS:PORT SECONDS  keep old connections in use and open new ones
 //	androidprobe sniff SECONDS              print each new flow; needs root
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -24,11 +26,12 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 func main() {
 	if len(os.Args) < 3 {
-		fmt.Fprintln(os.Stderr, "usage: androidprobe http|dns|send|sniff ...")
+		fmt.Fprintln(os.Stderr, "usage: androidprobe http|dns|send|busy|sniff ...")
 		os.Exit(2)
 	}
 	args := append(os.Args[2:], "", "")
@@ -40,6 +43,8 @@ func main() {
 		err = ask(args[0], args[1])
 	case "send":
 		err = send(args[0], args[1], args[2])
+	case "busy":
+		err = busy(args[0], args[1])
 	case "sniff":
 		err = sniff(args[0])
 	default:
@@ -128,11 +133,66 @@ func send(network, address, link string) error {
 	return nil
 }
 
-// sniff watches all real network interfaces. It prints "INTERFACE PROTOCOL SOURCE DESTINATION" once per flow that leaves,
-// for DNS with the name and for TCP with the user ID of the program behind it.
+// Nobody has this address (RFC 5737), so a packet to it can only come from busy.
+const nobody = "192.0.2.1:9"
+
+// busy is an app that was online before the VPN and does not care about it. It goes on
+// using a TCP connection to address and a UDP socket, and keeps opening new ones.
+// It prints "BUSY" once it has started.
+func busy(address, seconds string) error {
+	n, err := strconv.Atoi(seconds)
+	if err != nil {
+		return err
+	}
+	oldTCP, err := net.DialTimeout("tcp4", address, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	oldUDP, err := net.Dial("udp4", nobody)
+	if err != nil {
+		return err
+	}
+	fmt.Println("BUSY")
+	ended := false
+	for i := range n * 5 {
+		if _, err := oldTCP.Write([]byte("old")); err != nil && !ended {
+			ended = true
+			fmt.Println("the old connection ended:", err)
+		}
+		oldUDP.Write([]byte("old"))
+		if c, err := net.Dial("udp4", nobody); err == nil {
+			c.Write([]byte("new"))
+			c.Close()
+		}
+		if i%10 == 0 {
+			go func() {
+				if c, err := net.DialTimeout("tcp4", nobody, time.Second); err == nil {
+					c.Close()
+				}
+			}()
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return nil
+}
+
+type connection struct {
+	port uint16
+	to   string
+}
+
+type opening struct {
+	uid string
+	at  time.Time
+}
+
+// sniff watches all real network interfaces, also ones that go and come back. It
+// prints "INTERFACE PROTOCOL SOURCE DESTINATION" once per flow that leaves, for DNS
+// with the name and for TCP with the user ID of the program behind it.
 // Of TCP it only counts packets that open a connection or carry data: Android
 // closes the connections from before a VPN, which sends one more packet for each.
-// It prints "READY" once it listens.
+// It prints "READY" once it listens. After each line of input it prints "READY"
+// again and then also the flows it has printed before, if they go on.
 func sniff(seconds string) error {
 	n, err := strconv.Atoi(seconds)
 	if err != nil {
@@ -140,12 +200,15 @@ func sniff(seconds string) error {
 	}
 	var mu sync.Mutex
 	seen := map[string]bool{}
+	// Who opened a connection is only certain while it is open: once the program has
+	// closed it, what is left to send has the user ID 0. So remember it.
 	owners := map[uint16]string{}
+	opened := map[connection]opening{}
 	look := func() {
 		mu.Lock()
 		defer mu.Unlock()
 		for port, s := range sockets() {
-			if s.uid != "0" { // which it is too once the program has closed it
+			if s.uid != "0" {
 				owners[port] = s.uid
 			}
 		}
@@ -156,59 +219,101 @@ func sniff(seconds string) error {
 			look()
 		}
 	}()
-	links, err := net.Interfaces()
+	const all = 0x0300 // ETH_P_ALL in network byte order
+	fd, err := syscall.Socket(syscall.AF_PACKET, syscall.SOCK_DGRAM, all)
 	if err != nil {
 		return err
 	}
-	for _, link := range links {
-		name := link.Name
-		if name == "lo" || strings.HasPrefix(name, "tun") || strings.HasPrefix(name, "dummy") {
-			continue
-		}
-		const all = 0x0300 // ETH_P_ALL in network byte order
-		fd, err := syscall.Socket(syscall.AF_PACKET, syscall.SOCK_DGRAM, all)
-		if err != nil {
-			return err
-		}
-		if err := syscall.Bind(fd, &syscall.SockaddrLinklayer{Protocol: all, Ifindex: link.Index}); err != nil {
-			return err
-		}
-		go func() {
-			buf := make([]byte, 65536)
-			for {
-				n, from, err := syscall.Recvfrom(fd, buf, 0)
-				if err != nil {
-					return
-				}
-				if ll, ok := from.(*syscall.SockaddrLinklayer); !ok || ll.Pkttype != syscall.PACKET_OUTGOING {
-					continue
-				}
-				if flow, port := describe(buf[:n]); flow != "" {
-					mu.Lock()
-					if !seen[flow] {
-						seen[flow] = true
-						if port != 0 {
-							s := sockets()[port]
-							if s.uid == "" || s.uid == "0" {
-								if uid := owners[port]; uid != "" {
-									s.uid = uid
-								} else {
-									s.uid += fmt.Sprintf("?state=%s,opens=%t", s.state, opens(buf[:n]))
-								}
-							}
-							flow += " uid=" + s.uid
-						}
-						fmt.Println(name, flow)
-					}
-					mu.Unlock()
-				}
-			}
-		}()
+	const roomForAll = 33 // SO_RCVBUFFORCE
+	if err := syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, roomForAll, 32<<20); err != nil {
+		return err
 	}
+	names := map[int]string{}
+	name := func(index int) string {
+		if names[index] == "" {
+			if link, err := net.InterfaceByIndex(index); err == nil {
+				names[index] = link.Name
+			} else {
+				return fmt.Sprintf("interface%d", index)
+			}
+		}
+		return names[index]
+	}
+	go func() {
+		buf := make([]byte, 65536)
+		for {
+			n, from, err := syscall.Recvfrom(fd, buf, 0)
+			if err != nil {
+				continue // a network has gone
+			}
+			ll, ok := from.(*syscall.SockaddrLinklayer)
+			if !ok || ll.Pkttype != syscall.PACKET_OUTGOING {
+				continue
+			}
+			link := name(ll.Ifindex)
+			if link == "lo" || strings.HasPrefix(link, "tun") || strings.HasPrefix(link, "dummy") {
+				continue
+			}
+			flow, port := describe(buf[:n])
+			if flow == "" {
+				continue
+			}
+			mu.Lock()
+			if port != 0 {
+				key, now := connection{port, flow}, time.Now()
+				if opens(buf[:n]) && !seen[flow+fmt.Sprint(port)] {
+					uid := sockets()[port].uid
+					if uid == "" || uid == "0" {
+						uid += "?" + owners[port]
+					}
+					opened[key] = opening{uid, now}
+				}
+				if !seen[flow+fmt.Sprint(port)] {
+					seen[flow+fmt.Sprint(port)] = true
+					if by, ok := opened[key]; ok {
+						flow += fmt.Sprintf(" uid=%s opened=%s", by.uid, by.at.Format("15:04:05.000"))
+					} else {
+						s := sockets()[port]
+						flow += fmt.Sprintf(" uid=%s state=%s before=%s", s.uid, s.state, owners[port])
+					}
+					fmt.Println(link, flow, fmt.Sprintf("port=%d now=%s", port, now.Format("15:04:05.000")))
+				}
+			} else if !seen[flow] {
+				seen[flow] = true
+				fmt.Println(link, flow)
+			}
+			mu.Unlock()
+		}
+	}()
 	fmt.Println("READY")
-	time.Sleep(time.Duration(n) * time.Second)
+	go func() {
+		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+			mu.Lock()
+			clear(seen)
+			fmt.Println("READY")
+			mu.Unlock()
+		}
+	}()
+	for range n {
+		time.Sleep(time.Second)
+		if lost := missed(fd); lost > 0 {
+			mu.Lock()
+			fmt.Println("MISSED", lost)
+			mu.Unlock()
+		}
+	}
 	fmt.Println("DONE")
 	return nil
+}
+
+// missed returns how many packets came too fast to look at since the last call.
+func missed(fd int) uint32 {
+	var stats struct{ packets, drops uint32 } // struct tpacket_stats
+	size := uint32(unsafe.Sizeof(stats))
+	const statistics = 6 // PACKET_STATISTICS
+	syscall.Syscall6(syscall.SYS_GETSOCKOPT, uintptr(fd), syscall.SOL_PACKET, statistics,
+		uintptr(unsafe.Pointer(&stats)), uintptr(unsafe.Pointer(&size)), 0)
+	return stats.drops
 }
 
 type tcpSocket struct{ uid, state string }
@@ -232,10 +337,13 @@ func sockets() map[uint16]tcpSocket {
 	return all
 }
 
-// opens is true for the first packet of a TCP connection over IPv4.
+// opens is true for the first packet of a TCP connection.
 func opens(p []byte) bool {
-	at := int(p[0]&15)*4 + 13
-	return p[0]>>4 == 4 && len(p) > at && p[at]&2 != 0
+	proto, at := p[9], int(p[0]&15)*4+13
+	if p[0]>>4 == 6 {
+		proto, at = p[6], 40+13
+	}
+	return proto == 6 && len(p) > at && p[at]&0x12 == 2
 }
 
 // describe returns the flow a packet belongs to, and for TCP the local port.

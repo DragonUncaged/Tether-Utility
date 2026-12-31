@@ -4,6 +4,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"image"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +26,10 @@ type device struct {
 	t      *testing.T
 	adb    string
 	serial string
+	// recorder lists what leaves the phone from the first sniff on, until the test ends.
+	recorder *recorder
+	// old is where the connection of busy goes that was open before the VPN.
+	old string
 }
 
 func newDevice(t *testing.T, variable string) *device {
@@ -295,31 +301,109 @@ func (d *device) vpnSettings() {
 	d.waitText(10*time.Second, "Always-on VPN")
 }
 
+// needMobileData fails if the emulator has no mobile data now. Without it there is nothing
+// to share, and a phone that does not switch to it shows nothing.
+func (d *device) needMobileData() {
+	d.t.Helper()
+	eventually(d.t, "mobile data on "+d.serial+", which this test needs", 40*time.Second, func() bool {
+		return d.shell("dumpsys connectivity | grep -E 'NetworkAgentInfo.*(MOBILE|CELLULAR).*CONNECTED'") != ""
+	})
+}
+
 func (d *device) hasTunnel() bool {
 	return strings.Contains(d.shell("ip addr show tun0"), "198.18.0.1")
 }
 
-// sniffer lists the flows that leave through the real interfaces.
-type sniffer struct {
-	cmd *exec.Cmd
+type recorder struct {
+	in  io.Writer
 	out *lockedBuffer
 }
 
+// sniffer lists the flows that leave through the real interfaces from now on.
+type sniffer struct {
+	out   *lockedBuffer
+	start int
+}
+
+// sniff starts a new list. The program behind it runs through the whole test, so it
+// knows who opened a connection that is older than the list.
 func (d *device) sniff() *sniffer {
 	d.t.Helper()
-	s := &sniffer{cmd: d.command("shell", deviceTool, "sniff", "600"), out: &lockedBuffer{}}
-	s.cmd.Stdout, s.cmd.Stderr = s.out, s.out
-	if err := s.cmd.Start(); err != nil {
+	if d.recorder == nil {
+		d.t.Fatal("record has to come first")
+	}
+	marks := func() int { return strings.Count(d.recorder.out.String(), "READY\n") }
+	before := marks()
+	if _, err := io.WriteString(d.recorder.in, "\n"); err != nil {
 		d.t.Fatal(err)
 	}
-	eventually(d.t, "listening for packets", 10*time.Second, func() bool { return strings.Contains(s.out.String(), "READY") })
-	return s
+	eventually(d.t, "a new list of packets", 10*time.Second, func() bool { return marks() > before })
+	return &sniffer{d.recorder.out, strings.LastIndex(d.recorder.out.String(), "READY\n")}
+}
+
+// record starts the program behind sniff. t is the whole test, not one of its steps.
+func (d *device) record(t *testing.T) {
+	t.Helper()
+	cmd := d.command("shell", deviceTool, "sniff", "1200")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.recorder = &recorder{in, &lockedBuffer{}}
+	cmd.Stdout, cmd.Stderr = d.recorder.out, d.recorder.out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cmd.Process.Kill()
+		cmd.Wait()
+		d.shell("pkill androidprobe")
+		t.Logf("everything that left the phone:\n%s", d.recorder.out)
+	})
+	eventually(t, "listening for packets", 10*time.Second, func() bool {
+		return strings.Contains(d.recorder.out.String(), "READY\n")
+	})
+}
+
+// busy runs an app that was online before the VPN, keeps its old connections in use
+// and opens new ones, until the test ends. All of that has to go into the VPN too.
+func (d *device) busy(t *testing.T) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				io.Copy(io.Discard, c)
+				c.Close()
+			}()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	d.old = "10.0.2.2:" + port // this computer, as the emulator sees it
+	out := &lockedBuffer{}
+	cmd := d.command("shell", "su shell "+deviceTool+" busy "+d.old+" 1200")
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		l.Close()
+		cmd.Process.Kill()
+		cmd.Wait()
+		t.Logf("the app that was online before: %s", out)
+	})
+	eventually(t, "an app that is online", 15*time.Second, func() bool { return strings.Contains(out.String(), "BUSY") })
 }
 
 // stop returns the flows, one per line.
 func (s *sniffer) stop() string {
 	time.Sleep(500 * time.Millisecond)
-	s.cmd.Process.Kill()
-	s.cmd.Wait()
-	return s.out.String()
+	return s.out.String()[s.start:]
 }

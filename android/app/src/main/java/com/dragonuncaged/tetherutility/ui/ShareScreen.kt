@@ -41,9 +41,6 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -111,9 +108,11 @@ fun ShareScreen(
     link: Link?,
     login: LoginSetting,
     limits: LimitsForm,
+    device: OtherDevice,
     version: String,
     onLogin: (LoginSetting) -> Unit,
     onLimits: (LimitsForm) -> Unit,
+    onDevice: (OtherDevice) -> Unit,
     onHotspotSettings: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -142,7 +141,7 @@ fun ShareScreen(
                         Advanced(login, onLogin, limits, onLimits)
                     }
                     Screen.Starting -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    is Screen.Instructions -> Instructions(screen)
+                    is Screen.Instructions -> Instructions(screen, device, onDevice)
                     is Screen.Connected -> Usage(screen)
                 }
                 if (state is ShareState.Stopped && screen != Screen.Looking) OtherPhone(onOtherPhone)
@@ -313,15 +312,20 @@ private fun ErrorCard(error: ShareError) {
     }
 }
 
-/** One path from top to bottom: join, type, and only if needed log in. */
+/** One path from top to bottom: join, type or tap, and only if needed log in. */
 @Composable
-private fun Instructions(screen: Screen.Instructions) {
-    var windows by rememberSaveable { mutableStateOf(false) }
-    Section(stringResource(R.string.on_computer)) {
+private fun Instructions(screen: Screen.Instructions, device: OtherDevice, onDevice: (OtherDevice) -> Unit) {
+    Section(stringResource(R.string.on_other_device)) {
+        DeviceChoice(device, onDevice)
         Text(stringResource(if (screen.link == Link.WIFI) R.string.join_wifi else R.string.join_hotspot))
-        Text(stringResource(R.string.run_command, stringResource(R.string.app_name)))
-        SystemChoice(windows) { windows = it }
-        Command(if (windows) COMMAND_WINDOWS else COMMAND_MAC_LINUX)
+        if (device == OtherDevice.ANDROID) {
+            Text(stringResource(R.string.open_app_there, stringResource(R.string.app_name), stringResource(R.string.use_other_phone)))
+            // Only on a hotspot is this phone where the other one looks for it.
+            if (screen.link == Link.WIFI) Text(stringResource(R.string.scan_there))
+        } else {
+            Text(stringResource(R.string.run_command, stringResource(R.string.app_name)))
+            Command(if (device == OtherDevice.WINDOWS) COMMAND_WINDOWS else COMMAND_MAC_LINUX)
+        }
         if (screen.login != null) {
             Text(stringResource(R.string.login_when_asked))
             Detail(R.string.username, screen.login.user)
@@ -330,30 +334,23 @@ private fun Instructions(screen: Screen.Instructions) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Below each other: side by side, the three do not fit on a small screen. */
 @Composable
-private fun SystemChoice(windows: Boolean, onChange: (Boolean) -> Unit) {
-    val choices = listOf(false to R.string.mac_linux, true to R.string.windows)
-    if (largeText()) {
-        Column(Modifier.selectableGroup()) {
-            for ((value, label) in choices) {
-                Row(
-                    Modifier.fillMaxWidth().selectable(windows == value, role = Role.RadioButton) { onChange(value) }.padding(vertical = 8.dp),
-                    Arrangement.spacedBy(12.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    RadioButton(windows == value, onClick = null)
-                    Text(stringResource(label))
-                }
-            }
-        }
-    } else {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            for ((i, choice) in choices.withIndex()) {
-                val (value, label) = choice
-                SegmentedButton(windows == value, { onChange(value) }, SegmentedButtonDefaults.itemShape(i, choices.size)) {
-                    Text(stringResource(label))
-                }
+private fun DeviceChoice(device: OtherDevice, onChange: (OtherDevice) -> Unit) {
+    val choices = listOf(
+        OtherDevice.MAC_LINUX to R.string.mac_linux,
+        OtherDevice.WINDOWS to R.string.windows,
+        OtherDevice.ANDROID to R.string.android_phone,
+    )
+    Column(Modifier.selectableGroup()) {
+        for ((value, label) in choices) {
+            Row(
+                Modifier.fillMaxWidth().selectable(device == value, role = Role.RadioButton) { onChange(value) }.padding(vertical = 8.dp),
+                Arrangement.spacedBy(12.dp),
+                Alignment.CenterVertically,
+            ) {
+                RadioButton(device == value, onClick = null)
+                Text(stringResource(label))
             }
         }
     }

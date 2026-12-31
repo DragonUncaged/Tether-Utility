@@ -17,7 +17,7 @@ sealed interface Screen {
 
     data object Starting : Screen
 
-    /** What to do on the computer. [login] is there only when the computer will ask for it. */
+    /** What to do on the other device. [login] is there only when that will ask for it. */
     data class Instructions(val link: Link, val login: PairingPayload.Auth?) : Screen
 
     data class Connected(val devices: Int, val bytes: Long, val limits: ShareLimits = ShareLimits()) : Screen
@@ -44,6 +44,9 @@ fun screenFor(state: ShareState, link: Link?): Screen = when (state) {
 fun strangersCanUse(state: ShareState): Boolean =
     state is ShareState.Sharing && state.link == Link.WIFI && state.pairing.socks.auth == null
 
-/** What to type on the computer, letter for letter as in the README. */
+/** What the user wants to connect. The names are in the settings file, so do not change them. */
+enum class OtherDevice { MAC_LINUX, WINDOWS, ANDROID }
+
+/** What to type on a computer, letter for letter as in the README. */
 const val COMMAND_MAC_LINUX = "./tether.sh connect --mode local"
 const val COMMAND_WINDOWS = "powershell -ExecutionPolicy Bypass -File .\\tether.ps1 connect --mode local"

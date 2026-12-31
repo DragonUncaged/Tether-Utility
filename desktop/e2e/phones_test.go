@@ -22,6 +22,8 @@ func TestAndroidPhones(t *testing.T) {
 	sharer, guest := newDevice(t, "TETHER_ANDROID_SHARER"), newDevice(t, "TETHER_ANDROID")
 	sharer.install(t)
 	guest.install(t)
+	guest.record(t)
+	whole := t
 	step := func(name string, f func(t *testing.T)) {
 		if !t.Failed() {
 			t.Run(name, func(t *testing.T) { sharer.t, guest.t = t, t; f(t) })
@@ -51,6 +53,7 @@ func TestAndroidPhones(t *testing.T) {
 	step("one phone turns on its hotspot and shares, with limits", func(t *testing.T) {
 		// The emulator cannot do both, like many phones.
 		sharer.shell("svc wifi disable")
+		sharer.needMobileData()
 		sharer.open()
 		sharer.waitText(20*time.Second, "Turn on your phone's hotspot")
 		sharer.screenshot("share-no-network")
@@ -62,6 +65,12 @@ func TestAndroidPhones(t *testing.T) {
 		sharer.screenshot("share-advanced")
 		share(t)
 		sharer.screenshot("share-sharing")
+		sharer.tap("Android phone")
+		sharer.waitText(5*time.Second, "Then open Tether Utility there and tap “"+otherPhone+"”.")
+		sharer.screenshot("share-phone")
+		if shown := strings.Join(sharer.texts(), " "); strings.Contains(shown, "tether.sh") {
+			t.Errorf("it shows a command for a phone: %s", shown)
+		}
 		sharer.tap("Connection details")
 		address = sharer.detail("Address")
 	})
@@ -71,14 +80,15 @@ func TestAndroidPhones(t *testing.T) {
 		guest.open()
 		guest.tap(otherPhone)
 		guest.waitText(20*time.Second, idle)
+		guest.busy(whole)
 		guest.tap("Connect")
 		guest.waitText(10*time.Second, "Connection request")
 		guest.tap("OK")
 		guest.waitText(40*time.Second, "All apps on this phone")
+		s := guest.sniff()
 		guest.screenshot("connect-phone-connected")
 		sharer.waitText(10*time.Second, "1 of 1")
 		sharer.screenshot("share-connected")
-		s := guest.sniff()
 		for _, probe := range []string{"http http://example.com/", "http https://www.wikipedia.org/", "dns tether-udp-test.example.com 1.0.0.1"} {
 			guest.works(t, probe)
 		}
@@ -86,19 +96,20 @@ func TestAndroidPhones(t *testing.T) {
 		if address == "" || !strings.Contains(flows, address+":1080") {
 			t.Errorf("the packets to the proxy at %q are not in the list, so it is worth nothing:\n%s", address, flows)
 		}
-		checkFlows(t, flows, address)
+		checkFlows(t, flows, address, guest.old)
 	})
 
 	step("losing the hotspot does not switch to mobile data", func(t *testing.T) {
 		s := guest.sniff()
 		guest.shell("svc wifi disable")
 		guest.waitText(30*time.Second, "no longer on the other phone")
+		guest.needMobileData()
 		guest.fails(t, "http http://example.com/")
 		guest.shell("svc wifi enable")
 		join(t)
 		guest.waitText(60*time.Second, "All apps on this phone")
 		guest.works(t, "http http://example.com/")
-		checkFlows(t, s.stop(), address)
+		checkFlows(t, s.stop(), address, guest.old)
 	})
 
 	// The phone still has mobile data, which must not take over.
@@ -114,7 +125,7 @@ func TestAndroidPhones(t *testing.T) {
 		for _, probe := range []string{"http http://example.com/", "dns tether-lost-test.example.com 1.0.0.1", "send tcp6 [2606:4700:4700::1111]:443"} {
 			guest.fails(t, probe)
 		}
-		checkFlows(t, s.stop(), address)
+		checkFlows(t, s.stop(), address, guest.old)
 	})
 
 	step("until it disconnects", func(t *testing.T) {
@@ -134,6 +145,8 @@ func TestAndroidPhones(t *testing.T) {
 		sharer.waitText(5*time.Second, "Username")
 		sharer.screenshot("share-password")
 		share(t)
+		sharer.waitText(5*time.Second, "Then open Tether Utility there") // the choice from last time
+		sharer.screenshot("share-phone-password")
 
 		guest.tap("Connect")
 		guest.waitText(40*time.Second, "The other phone wants a username and password")
@@ -158,7 +171,7 @@ func TestAndroidPhones(t *testing.T) {
 		s := guest.sniff()
 		guest.works(t, "http https://example.com/")
 		guest.works(t, "dns tether-login-test.example.com 1.0.0.1")
-		checkFlows(t, s.stop(), address)
+		checkFlows(t, s.stop(), address, guest.old)
 		guest.tap("Disconnect")
 		sharer.tap("Stop sharing")
 	})

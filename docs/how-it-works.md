@@ -36,6 +36,8 @@ apps send into connections to the sharing phone's proxy.
 - All apps go through it: TCP, UDP and name lookups, which ask 8.8.8.8 and 1.1.1.1
   through the sharing phone. Only the app itself is left out, because its connection to
   the sharing phone cannot go through itself.
+- Android cuts the connections that apps had open before. They open them again, then
+  through the sharing phone.
 - IPv6 is refused while connected, so that nothing gets out that way.
 - When the sharing phone disappears, the VPN stays and nothing gets through. The app
   says so, and continues by itself when the phone is back. Only **Disconnect** returns

@@ -52,7 +52,7 @@ Come back to the app. It sees that the hotspot is on.
 </td>
 <td width="33%" align="center" valign="top">
 <b>3. Leave it on</b><br><br>
-<img src="docs/images/sharing.jpg" width="220" alt="The app says: Sharing is on. It shows the command to run on the computer."><br><br>
+<img src="docs/images/sharing.jpg" width="220" alt="The app says: Sharing is on. It asks what the other device is, and shows the command to run on a Mac."><br><br>
 Keep the hotspot on, and go to your computer.
 </td>
 </tr>
@@ -160,7 +160,7 @@ Tap <b>Disconnect</b> when you are done.
 ## Questions
 
 **Can I add a password?** Yes. Before you start sharing, open **Advanced** in the app and turn on **Require a password**.
-The computer then asks for it. Without it, everyone who has your hotspot's password can use the app.
+The other device then asks for it. Without it, everyone who has your hotspot's password can use the app.
 
 **Something does not work?** See [Troubleshooting](docs/troubleshooting.md).
 

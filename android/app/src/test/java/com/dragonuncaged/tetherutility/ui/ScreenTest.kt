@@ -52,7 +52,7 @@ class ScreenTest {
     }
 
     @Test
-    fun `a computer that uses the phone replaces the instructions until it is gone`() {
+    fun `a device that uses the phone replaces the instructions until it is gone`() {
         val used = ProxyStats(devices = 2, connections = 0, bytesUp = 30, bytesDown = 12)
         assertEquals(Screen.Connected(2, 42), screenFor(sharing(Link.HOTSPOT, login, used), Link.HOTSPOT))
         val limits = ShareLimits(devices = 3)

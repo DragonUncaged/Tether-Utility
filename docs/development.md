@@ -57,6 +57,28 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
 | A real phone | see below | works |
 
+**A packet around the VPN that is not fully explained.** In the emulator tests of the
+connecting phone, a recorder lists every packet that leaves the phone, and any packet
+around the VPN fails the test, except Android's own checks of its networks. On 31 December
+2026 one run failed with one line, just after the phone had joined the hotspot again: a TCP
+packet to 142.251.150.119, port 443, from user ID 0. It was seen this once.
+
+- The recorder then started anew for each step. It shows user ID 0 for a connection that
+  was opened before it started and that its program has closed since. The same kind of line
+  came up again without the app connected, by making Android check whether its Wi-Fi is
+  online. Everything that went to that line's address was opened by Android's network
+  service, user ID 1073.
+- The address is one of those of `www.google.com`, which that check asks on port 443.
+- The app sets up the VPN once and keeps it until **Disconnect**. Its own connections go
+  only to the sharing phone.
+
+That fits Android's own check, but nobody recorded who sent that one packet. Now the
+recorder runs from before the VPN until the end of the test and notes who opens each
+connection. Since then the packet has not come back in 5 complete runs of the test with one
+phone and 4 of the test with two. In these runs another program also goes on using
+connections from before the VPN and opens new ones all the time; none of its packets went
+around the VPN.
+
 **The real phone.** One Android phone with its own hotspot, and a Mac with `--mode
 local`, twice.
 
