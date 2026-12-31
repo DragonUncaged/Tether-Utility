@@ -17,6 +17,11 @@ defaults:
   run:
     shell: bash
 
+env:
+  # The build does not download the NDK itself. Keep this the same as ndkVersion
+  # in android/app/build.gradle.kts.
+  NDK_PACKAGE: ndk;28.2.13676358
+
 jobs:
   desktop:
     strategy:
@@ -131,6 +136,10 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
+      # "yes" fails when sdkmanager stops reading, which is not an error here. If
+      # sdkmanager itself fails, the step still does.
+      - name: Install the NDK
+        run: (yes 2>/dev/null || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$NDK_PACKAGE" >/dev/null
       - name: Unit tests, lint, debug build and unsigned release build
         working-directory: android
         run: ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug assembleRelease
@@ -174,8 +183,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Install the emulator
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "system-images;android-35;google_apis;x86_64" >/dev/null
+      - name: Install the NDK and the emulator
+        run: |
+          (yes 2>/dev/null || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "$NDK_PACKAGE" emulator platform-tools "system-images;android-35;google_apis;x86_64" >/dev/null
       - name: Connect one phone to another
         run: |
           mkdir -p "$RUNNER_TEMP/shots"

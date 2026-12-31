@@ -10,24 +10,29 @@ git clone https://github.com/DragonUncaged/Tether-Utility.git
 
 1. Install [Android Studio](https://developer.android.com/studio), open the `android` folder and wait for it to finish
    loading.
-2. Turn on USB debugging on the phone and plug it in.
-3. Choose the phone in Android Studio and press **Run**.
+2. In the SDK Manager, on the tab **SDK Tools**, turn on **Show Package Details** and install **NDK (Side by side)**
+   28.2.13676358, about 1 GB.
+3. Turn on USB debugging on the phone and plug it in.
+4. Choose the phone in Android Studio and press **Run**.
 
 ### Without Android Studio
 
 You need JDK 17, `adb`, and the Android SDK with platform 36, build tools 35.0.0 and NDK
-28.2.13676358. The build downloads what is missing if you have accepted the SDK licences;
-the NDK alone is about 1 GB. The path of the folder must not have a space in it. In the
-`android` folder, on macOS and Linux:
+28.2.13676358. If you have accepted the SDK licences, the build downloads the platform and
+the build tools when they are missing, but not the NDK. That is about 1 GB, and `sdkmanager`
+installs it. The path of the folder must not have a space in it. In the `android` folder, on
+macOS and Linux:
 
 ```sh
 export ANDROID_HOME=/path/to/your/android/sdk
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-In PowerShell, set the path with `$env:ANDROID_HOME = "C:\path\to\your\android\sdk"` and
-write `.\gradlew.bat` for `./gradlew`.
+In PowerShell, set the path with `$env:ANDROID_HOME = "C:\path\to\your\android\sdk"`, start
+the second line with `& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"` and write
+`.\gradlew.bat` for `./gradlew`.
 
 ### A signed release
 

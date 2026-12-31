@@ -15,10 +15,10 @@ The first needs Go. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are us
 are there: without `pwsh`, the tests of the Windows network code and of Ctrl-C in
 `tether.ps1` are skipped. `ios` needs a Mac with Xcode or its Command Line Tools and tests
 the package, not the app. The second script needs docker, podman or Apple's `container` as
-well. The third needs the Android SDK with the emulator and one system image, about 4 GB of
-memory and 8 GB of free disk. The two emulators write only about 3 GB, but each one refuses
-to start with less than 7.4 GB free. The script makes its own emulators, waits until they
-have mobile data and deletes them afterwards.
+well. The third needs the Android SDK with the NDK, the emulator and one system image, about
+4 GB of memory and 8 GB of free disk. The two emulators write only about 3 GB, but each one
+refuses to start with less than 7.4 GB free. The script makes its own emulators, waits until
+they have mobile data and deletes them afterwards.
 
 You can try the command without a phone. In `desktop/`:
 
