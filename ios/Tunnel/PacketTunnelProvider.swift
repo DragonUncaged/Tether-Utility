@@ -36,7 +36,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             attempt += 1
             switch request {
             case let .connect(details): connect(details, attempt, done)
-            case let .share(login): share(login, attempt, done)
+            case let .share(login, limit): share(login, limit, attempt, done)
             case nil: done(TunnelFailure.missingDetails)
             }
         }
@@ -161,7 +161,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     /// The tunnel carries nothing here: no routes and no DNS, so this iPhone's own
     /// traffic goes its usual way. It is only what keeps the server running.
-    private func share(_ login: Credentials?, _ attempt: Int, _ done: @escaping @Sendable ((any Error)?) -> Void) {
+    private func share(
+        _ login: Credentials?, _ limit: Int?, _ attempt: Int, _ done: @escaping @Sendable ((any Error)?) -> Void
+    ) {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         let ipv4 = NEIPv4Settings(addresses: [TunnelEngine.address], subnetMasks: ["255.255.255.255"])
         ipv4.includedRoutes = []
@@ -170,7 +172,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             queue.async { [self] in
                 guard attempt == self.attempt else { return done(CancellationError()) }
                 if let error { return done(error) }
-                let session = ShareSession(port: usualPorts.lowerBound, login: login) { [signal] in signal.post() }
+                let session = ShareSession(ports: Array(usualPorts), login: login, limit: limit) { [signal] in signal.post() }
                 do { try session.start() } catch { return done(error) }
                 self.session = session
                 done(nil)

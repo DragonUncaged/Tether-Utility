@@ -7,7 +7,8 @@ import Foundation
 public final class ShareSession: @unchecked Sendable {
     /// Nil when devices need none.
     public let login: Credentials?
-    private let port: Int
+    private let ports: [Int]
+    private let limit: Int?
     private let hotspot: @Sendable () -> Link?
     private let makeServer: @Sendable (Credentials?, Link) -> SocksServer
     private let changed: @Sendable () -> Void
@@ -18,34 +19,41 @@ public final class ShareSession: @unchecked Sendable {
     private var retryAfter: TimeInterval = 2
     private var link: Link?
     private var server: SocksServer?
-    private var portTaken = false
+    private var portsTaken = false
 
-    /// `changed` is called whenever `status` may be another one.
-    public convenience init(port: Int, login: Credentials?, changed: @escaping @Sendable () -> Void) {
+    /// Shares on the first of `ports` that is free, with at most `limit` devices at the
+    /// same time. `changed` is called whenever `status` may be another one.
+    public convenience init(ports: [Int], login: Credentials?, limit: Int?, changed: @escaping @Sendable () -> Void) {
         let networks = LocalNetworks { Interface.current().flatMap(\.subnets) }
-        self.init(port: port, login: login, hotspot: { Link.hotspot(Interface.current()) }, changed: changed) { login, link in
+        var limits = SocksLimits()
+        limits.devices = limit ?? .max
+        self.init(
+            ports: ports, login: login, limit: limit, hotspot: { Link.hotspot(Interface.current()) }, changed: changed
+        ) { [limits] login, link in
             SocksServer(
                 credentials: login,
                 targets: .internetOnly { networks.subnets },
-                peers: { $0 != link.subnet.address && link.subnet.contains($0) }
+                peers: { $0 != link.subnet.address && link.subnet.contains($0) },
+                limits: limits
             )
         }
     }
 
     init(
-        port: Int, login: Credentials?, hotspot: @escaping @Sendable () -> Link?,
+        ports: [Int], login: Credentials?, limit: Int? = nil, hotspot: @escaping @Sendable () -> Link?,
         changed: @escaping @Sendable () -> Void = {},
         makeServer: @escaping @Sendable (Credentials?, Link) -> SocksServer
     ) {
         self.login = login
-        self.port = port
+        self.ports = ports
+        self.limit = limit
         self.hotspot = hotspot
         self.changed = changed
         self.makeServer = makeServer
     }
 
     /// Looks for the hotspot now and whenever a network of this iPhone changes. Only
-    /// while the port is taken it also tries again every `retryAfter` seconds.
+    /// while all ports are taken it also tries again every `retryAfter` seconds.
     public func start(retryAfter: TimeInterval = 2) throws {
         try queue.sync {
             guard events == nil else { return }
@@ -66,12 +74,12 @@ public final class ShareSession: @unchecked Sendable {
         queue.sync {
             ShareStatus(
                 phase: phase, host: link?.subnet.address.description ?? Link.usualHotspotAddress,
-                port: port, login: login, stats: server?.stats ?? ShareStats()
+                port: server?.port ?? ports[0], login: login, limit: limit, stats: server?.stats ?? ShareStats()
             )
         }
     }
 
-    private var phase: ShareStatus.Phase { server != nil ? .sharing : portTaken ? .portTaken : .waitingForHotspot }
+    private var phase: ShareStatus.Phase { server != nil ? .sharing : portsTaken ? .portsTaken : .waitingForHotspot }
 
     /// The same as when a network changes.
     func lookNow() { queue.sync { look() } }
@@ -84,18 +92,23 @@ public final class ShareSession: @unchecked Sendable {
         end()
         link = now
         guard let now else { return }
-        let server = makeServer(login, now)
-        server.devicesChanged = changed
-        do {
-            try server.start(address: now.subnet.address, port: UInt16(port), interface: now.index)
-            self.server = server
-        } catch {
-            portTaken = (error as? SocketError)?.code == EADDRINUSE
-            server.stop()
-            let again = DispatchWorkItem { [weak self] in self?.look() }
-            retry = again
-            queue.asyncAfter(deadline: .now() + retryAfter, execute: again)
+        for port in ports {
+            let server = makeServer(login, now)
+            server.devicesChanged = changed
+            do {
+                try server.start(address: now.subnet.address, port: UInt16(port), interface: now.index)
+                self.server = server
+                portsTaken = false
+                return
+            } catch {
+                server.stop()
+                portsTaken = (error as? SocketError)?.code == EADDRINUSE
+                if !portsTaken { break }
+            }
         }
+        let again = DispatchWorkItem { [weak self] in self?.look() }
+        retry = again
+        queue.asyncAfter(deadline: .now() + retryAfter, execute: again)
     }
 
     private func end() {
@@ -104,7 +117,7 @@ public final class ShareSession: @unchecked Sendable {
         server?.stop()
         server = nil
         link = nil
-        portTaken = false
+        portsTaken = false
     }
 }
 
@@ -141,11 +154,13 @@ final class NetworkEvents {
 }
 
 public struct ShareStatus: Equatable, Codable, Sendable {
-    public enum Phase: String, Codable, Sendable { case waitingForHotspot, sharing, portTaken }
+    public enum Phase: String, Codable, Sendable { case waitingForHotspot, sharing, portsTaken }
 
     public var phase: Phase
     public var host: String
     public var port: Int
     public var login: Credentials?
+    /// How many devices may use it at the same time, if there is a limit.
+    public var limit: Int?
     public var stats: ShareStats
 }

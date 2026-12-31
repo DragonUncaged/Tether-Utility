@@ -135,10 +135,10 @@ struct TunnelCourseTests {
 struct ShareScreenTests {
     private let login = Credentials(user: "user", pass: "pass")
 
-    private func sharing(_ phase: ShareStatus.Phase = .sharing, login: Credentials? = nil, devices: Int = 0) -> TunnelStatus {
+    private func sharing(_ phase: ShareStatus.Phase = .sharing, login: Credentials? = nil, devices: Int = 0, limit: Int? = nil) -> TunnelStatus {
         var stats = ShareStats()
         stats.devices = devices
-        return .sharing(ShareStatus(phase: phase, host: "172.20.10.1", port: 1080, login: login, stats: stats))
+        return .sharing(ShareStatus(phase: phase, host: "172.20.10.1", port: 1080, login: login, limit: limit, stats: stats))
     }
 
     private func screen(_ phase: TunnelPhase, _ status: TunnelStatus? = nil, mode: TunnelMode = .share) -> ShareScreen {
@@ -150,7 +150,7 @@ struct ShareScreenTests {
         #expect(screen(.starting) == .starting)
         #expect(screen(.on) == .starting) // until the extension has said how it is doing
         #expect(screen(.stopping, sharing()) == .stopping)
-        #expect(screen(.on, sharing(.portTaken)) == .portTaken(1080))
+        #expect(screen(.on, sharing(.portsTaken)) == .portsTaken)
     }
 
     @Test func givesTheLoginOnlyWhenOneIsNeeded() {
@@ -160,7 +160,8 @@ struct ShareScreenTests {
     }
 
     @Test func aComputerThatUsesThePhoneReplacesTheInstructionsUntilItIsGone() {
-        #expect(screen(.on, sharing(devices: 2)) == .connected(devices: 2))
+        #expect(screen(.on, sharing(devices: 2)) == .connected(devices: 2, limit: nil))
+        #expect(screen(.on, sharing(devices: 2, limit: 5)) == .connected(devices: 2, limit: 5))
         #expect(screen(.on, sharing(devices: 0)) == .instructions(login: nil, waiting: false))
     }
 
@@ -206,7 +207,7 @@ struct ReachTests {
             defer { open.stop() }
             let found = ConnectDetails(host: "127.0.0.1", port: open.port)
             #expect(reach(open.port) == .success(found))
-            #expect(reach(open.port, login) == .success(found)) // the phone has dropped its login since
+            #expect(reach(open.port, login) == .failure(.loginNotWanted), "the phone has dropped its login since")
 
             let closed = try phone(login: login)
             defer { closed.stop() }

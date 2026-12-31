@@ -1,8 +1,7 @@
 import Darwin
 import Foundation
 
-/// Limits of one `SocksServer`, the same as the Android app's, but without its limits
-/// on devices and data. Times are in seconds.
+/// Limits of one `SocksServer`, the same as the Android app's. Times are in seconds.
 public struct SocksLimits: Sendable {
     public var connections = 512
     /// Connections that have not finished the greeting and login, so that these cannot
@@ -15,6 +14,8 @@ public struct SocksLimits: Sendable {
     /// More than the minute between two looks that a connected device takes at the phone,
     /// so that one with nothing to load does not come and go.
     public var deviceLinger: TimeInterval = 90
+    /// How many devices may use it at the same time.
+    public var devices = Int.max
 
     public init() {}
 
@@ -151,7 +152,12 @@ public final class SocksServer: @unchecked Sendable {
 
     func deviceOpened(_ address: IPAddress) { lock.withLock { devices.opened(address, now: monotonicTime()) } }
 
-    func deviceRequested(_ address: IPAddress) { lock.withLock { devices.requested(address) } }
+    /// False for a device too many.
+    func deviceRequested(_ address: IPAddress) -> Bool {
+        lock.withLock {
+            devices.requested(address, now: monotonicTime(), linger: limits.deviceLinger, limit: limits.devices)
+        }
+    }
 
     func ended(_ connection: SocksConnection, loggedIn: Bool) {
         guard connections.removeValue(forKey: ObjectIdentifier(connection)) != nil else { return }
@@ -247,10 +253,13 @@ struct Devices {
         touched = true
     }
 
-    /// Comes between `opened` and `closed`.
-    mutating func requested(_ address: IPAddress) {
+    /// Comes between `opened` and `closed`. Returns false for a device too many.
+    mutating func requested(_ address: IPAddress, now: TimeInterval, linger: TimeInterval, limit: Int = .max) -> Bool {
+        guard let entry = entries[address] else { return false }
+        guard entry.used || count(now: now, linger: linger) < limit else { return false }
         entries[address]?.used = true
         touched = true
+        return true
     }
 
     mutating func closed(_ address: IPAddress, now: TimeInterval) {

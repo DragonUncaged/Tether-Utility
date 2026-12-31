@@ -56,13 +56,13 @@ struct ConnectView: View {
         case .joinHotspot: String(localized: "Join the other phone's hotspot")
         case .elsewhere: String(localized: "That phone is not on this Wi-Fi")
         case .unusableAddress: String(localized: "That address does not work here")
-        case .ready: String(localized: "This iPhone is on Wi-Fi")
-        case .login: String(localized: "The other phone wants a password")
+        case .ready: String(localized: "Use the other phone's internet")
+        case .login: String(localized: "Username and password")
         case .busy(.joining): String(localized: "Joining the Wi-Fi…")
         case .busy(.connecting): String(localized: "Connecting…")
         case .busy(.disconnecting): String(localized: "Disconnecting…")
         case .connected: String(localized: "Connected")
-        case .offline: String(localized: "This iPhone is offline")
+        case .offline: String(localized: "No internet from the other phone")
         case .sharing: String(localized: "This iPhone is sharing")
         }
     }
@@ -73,11 +73,10 @@ struct ConnectView: View {
         case .joinHotspot:
             error
             Section {
-                Text("Start sharing in Tether Utility on the other phone.")
-                Text("Then open the Settings app on this iPhone, tap Wi-Fi and join that phone's hotspot.")
-                Text("Come back here when it has joined.")
+                Text("Start sharing on the other phone. Then join its hotspot in the Settings app of this iPhone, under Wi-Fi, and come back here.")
             }
             otherWays
+            notes
         case let .elsewhere(host):
             Section {
                 Text("The address \(host) is not on the Wi-Fi that this iPhone has joined.")
@@ -94,24 +93,29 @@ struct ConnectView: View {
         case .ready:
             error
             Section {
-                Text("If it is the hotspot of the phone that shares, connect now. All of this iPhone's internet then goes through that phone.")
+                Text("Is this iPhone on the other phone's hotspot? Then tap “Connect”. The app finds the other phone by itself.")
             }
             otherWays
-        case let .login(_, refused): login(refused)
+            notes
+        case .login:
+            login
+            otherWays
         case .busy: Waiting()
         case .connected:
-            Section { Text("All of this iPhone's internet goes through the other phone.") } footer: {
+            Section { Text("All apps on this iPhone use the other phone's internet. If it disappears, they are offline until it is back or you disconnect.") } footer: {
                 Text("Disconnect before you update this app, or this iPhone may stay offline until it restarts.")
             }
             connectionDetails
         case let .offline(failure):
             Section {
                 Text(explanation(of: failure))
-                Text("Nothing goes around the other phone. To use this iPhone's own internet, disconnect.")
+                Text(failure.needsNewStart
+                    ? "Nothing goes over this iPhone's own connection meanwhile. Tap “Disconnect”, then connect again."
+                    : "Nothing goes over this iPhone's own connection meanwhile. It continues by itself when the other phone is back. To use this iPhone's own internet again, tap “Disconnect”.")
             }
             connectionDetails
         case .sharing:
-            Section { Text("An iPhone can either share or connect. Stop sharing first, on the Share tab.") }
+            Section { Text("This iPhone is sharing its own internet. Stop sharing first, then connect.") }
         }
     }
 
@@ -140,24 +144,31 @@ struct ConnectView: View {
 
     private var back: some View { Section { Button("Back") { waiting = nil } } }
 
-    @ViewBuilder private func login(_ refused: Bool) -> some View {
-        if refused { error }
+    @ViewBuilder private var login: some View {
+        error
         Section {
-            Text("Type what the other phone shows while it is sharing.")
             Field(title: "Username", text: $typed.user, keyboard: .asciiCapable)
             Field(title: "Password", text: $typed.pass, keyboard: .asciiCapable)
         }
         Section { Button("Back") { tunnel.dismissFailure() } }
     }
 
+    private var notes: some View {
+        Section {
+            NavigationLink("Licences") { LicencesView() }
+        } footer: {
+            Text("iOS asks once whether to allow a VPN. That is how the app reaches the traffic of your other apps. The app sends it to the other phone and nowhere else.")
+        }
+    }
+
     /// For a phone that does not answer at the router's address.
     private var otherWays: some View {
         Section {
             DisclosureGroup("Connection details", isExpanded: $showsDetails) {
-                Text("If the phone is not found, open Connection details on it too. Scan its code, or type what it shows.")
+                Text("Only needed if the app does not find the other phone by itself.")
                 Button { scanning = true } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
                 PasteButton(payloadType: String.self) { texts in
-                    Task { @MainActor in if let text = texts.first { use(text) } }
+                    Task { @MainActor in if let text = texts.first { use(text, pasted: true) } }
                 }
                 Field(title: "Address", text: $typed.host, keyboard: .numbersAndPunctuation)
                 Field(title: "Port", text: $typed.port, keyboard: .numberPad)
@@ -179,14 +190,17 @@ struct ConnectView: View {
     }
 
     private func explanation(of failure: TunnelFailure) -> String {
-        failure == .phoneUnreachable
-            ? String(localized: "The other phone does not answer. Check that it is near and still sharing. This goes on by itself when it answers again.")
-            : failure.explanation
+        switch failure {
+        case .phoneUnreachable:
+            String(localized: "The other phone does not answer. Is sharing on there, and is this iPhone on its hotspot?")
+        case .notOnPhonesNetwork: String(localized: "This iPhone is no longer on the other phone's Wi-Fi.")
+        default: failure.explanation
+        }
     }
 
     // MARK: Doing it
 
-    private func use(_ text: String) {
+    private func use(_ text: String, pasted: Bool = false) {
         problem = nil
         tunnel.dismissFailure()
         do {
@@ -199,7 +213,9 @@ struct ConnectView: View {
         } catch PairingError.unknownVersion {
             problem = String(localized: "This code is from a newer version of Tether Utility. Update this app.")
         } catch {
-            problem = String(localized: "That is not a Tether Utility code.")
+            problem = pasted
+                ? String(localized: "The clipboard holds no pairing text. On the sharing phone, tap “Copy pairing text” and send it to this iPhone.")
+                : String(localized: "This is not the code of a sharing phone.")
         }
     }
 

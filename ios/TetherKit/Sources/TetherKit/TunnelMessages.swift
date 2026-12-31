@@ -9,7 +9,7 @@ public enum TunnelMode: String, Codable, Sendable { case connect, share }
 /// ask for a password.
 public enum TunnelRequest: Codable, Equatable, Sendable {
     case connect(ConnectDetails)
-    case share(login: Credentials?)
+    case share(login: Credentials?, limit: Int?)
 
     public var mode: TunnelMode {
         switch self {

@@ -65,13 +65,14 @@ apps send into connections to the sharing phone's proxy.
 
 ## Limits
 
-Under **Advanced** on the start screen you can set how many devices may use the phone at
-the same time. There is no limit unless you fill it in, and the app remembers it.
+Under **Advanced** on the start screen, of the Android app and of the iPhone app, you can set how
+many devices may use the phone at the same time, from 1 to 64. There is no limit unless you fill it
+in, and the app remembers it.
 
 A device counts until 90 seconds after its last connection. One device too many can reach
 the app, but none of its connections work.
 
-The app does not count data. Android does: in its data usage settings, what other devices
+The app does not count data. Android itself does: in its data usage settings, what other devices
 use is listed under this app.
 
 ## What is supported
@@ -146,8 +147,8 @@ This is an experiment. Two things stand in the way, and both are Apple's:
 
 The app has it so that it can be tried, and says on the screen that it is an experiment. The proxy
 has the same rules as the Android app: no login unless you turn on **Require a password**
-under **Advanced**, only the public internet, no record of what is visited. It has no
-[limit](#limits) on devices.
+under **Advanced**, the same [limit](#limits) on devices if you set one, only the public
+internet, no record of what is visited.
 The password setting and its login are kept in the iPhone's keychain. The proxy listens only on
 the hotspot's own network, never on mobile data or Wi-Fi. iOS starts the hotspot's network
 when the first device joins, so until then the app shows the address iPhones have always
@@ -227,8 +228,8 @@ into the Android app. AndroidX, Jetpack Compose, CameraX, Kotlin and ZXing are u
 License 2.0. The app shows all these licences under **Licences**, on the
 screen for connecting to another phone.
 
-The iPhone app contains hev-socks5-tunnel and its libraries too, but does not show their
-licences. Whoever passes the built app on has to pass the texts on with it. They are in the
-source archive that `ios/engine/build.sh` downloads.
+The iPhone app contains hev-socks5-tunnel and its libraries too, and shows their licences under
+**Licences** on the **Connect** tab. The texts are in `ios/App/licences.txt`. `ios/engine/build.sh`
+stops if one of them is not the same as in the source it builds.
 
 This repository has no licence file yet.

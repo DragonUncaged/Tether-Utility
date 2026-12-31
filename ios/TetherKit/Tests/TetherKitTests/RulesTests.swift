@@ -228,10 +228,23 @@ struct TunnelRequestTests {
         let login = Credentials(user: "u", pass: "p")
         for request in [
             .connect(.init(host: "192.168.43.1", port: 1080)), .connect(.init(host: "192.168.43.1", port: 1080, login: login)),
-            .share(login: nil), .share(login: login),
+            .share(login: nil, limit: nil), .share(login: login, limit: 5),
         ] as [TunnelRequest] {
             #expect(try JSONDecoder().decode(TunnelRequest.self, from: JSONEncoder().encode(request)) == request)
         }
+    }
+}
+
+struct DeviceLimitTests {
+    // The cases of the Android app's LimitsFormTest.
+    @Test(arguments: [("", nil, false), ("  ", nil, false), ("1", 1, false), (" 64 ", 64, false)] as [(String, Int?, Bool)])
+    func takesANumberOrNothing(_ text: String, _ devices: Int?, _ isWrong: Bool) {
+        #expect(DeviceLimit(text).devices == devices && DeviceLimit(text).isWrong == isWrong)
+    }
+
+    @Test(arguments: ["0", "65", "-1", "2.5", "two", "99999999999999999999"])
+    func refusesEverythingElse(_ text: String) {
+        #expect(DeviceLimit(text).isWrong && DeviceLimit(text).devices == nil)
     }
 }
 

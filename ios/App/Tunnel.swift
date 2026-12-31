@@ -172,24 +172,27 @@ final class Tunnel {
 }
 
 extension TunnelFailure {
+    /// The Android app's texts, where the situation is the same.
     var explanation: String {
         switch self {
         case .missingDetails:
             String(localized: "Connect or share from this app, not from iOS's settings.")
         case .notOnPhonesNetwork:
-            String(localized: "This iPhone is not on the sharing phone's Wi-Fi. Join its hotspot and try again.")
+            String(localized: "This iPhone is not on the other phone's Wi-Fi. Join it, then tap “Connect”.")
         case .phoneUnreachable:
-            String(localized: "No sharing phone answers. Check that it is still sharing and that this iPhone has joined its hotspot. If that does not help, scan its QR code under Connection details.")
+            String(localized: "No sharing phone found. Is sharing on there, and is this iPhone on its hotspot? If that does not help, scan the code on the other phone.")
         case .notAProxy:
-            String(localized: "Something answered, but it is not Tether Utility. Check that this iPhone has joined the hotspot of the phone that shares, or scan its QR code under Connection details.")
+            String(localized: "Something answers at this address, but it is not a phone that shares with this app. Check the address and port.")
         case .loginRefused:
-            String(localized: "The sharing phone refused the username or password. Type what it shows while it is sharing.")
+            String(localized: "The other phone refused the username or password. Enter them as it shows them, or scan its code.")
         case .engineFailed:
-            String(localized: "The tunnel stopped working. Disconnect and connect again.")
+            String(localized: "The part that carries the traffic stopped. It is starting again.")
         case .loginWanted:
-            String(localized: "The sharing phone now requires a password. Disconnect and connect again.")
+            String(localized: "The other phone wants a username and password. Enter what it shows, or scan its code.")
         case .loginNotWanted:
-            String(localized: "The sharing phone no longer takes a password. Disconnect and connect again.")
+            String(localized: "The other phone does not ask for a username and password any more. If that is right, connect again without them.")
+        case .deviceLimit:
+            String(localized: "The other phone already serves as many devices as its owner allows.")
         }
     }
 }

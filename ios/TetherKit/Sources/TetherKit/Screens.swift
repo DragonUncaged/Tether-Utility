@@ -106,8 +106,8 @@ public enum ShareScreen: Equatable, Sendable {
     /// What to do on the computer. `login` is there only when it will be asked for.
     /// While `waiting`, iOS has not started the hotspot: it does when somebody joins.
     case instructions(login: Credentials?, waiting: Bool)
-    case connected(devices: Int)
-    case portTaken(Int)
+    case connected(devices: Int, limit: Int?)
+    case portsTaken
     /// This iPhone uses another phone, so it cannot share.
     case connecting
 
@@ -119,10 +119,10 @@ public enum ShareScreen: Equatable, Sendable {
         case .stopping: self = .stopping
         case .on:
             guard case let .sharing(status) = status else { self = .starting; return }
-            if status.phase == .portTaken {
-                self = .portTaken(status.port)
+            if status.phase == .portsTaken {
+                self = .portsTaken
             } else if status.stats.devices > 0 {
-                self = .connected(devices: status.stats.devices)
+                self = .connected(devices: status.stats.devices, limit: status.limit)
             } else {
                 self = .instructions(login: status.login, waiting: status.phase == .waitingForHotspot)
             }
@@ -136,6 +136,5 @@ public enum DesktopCommand {
     public static let windows = #"powershell -ExecutionPolicy Bypass -File .\tether.ps1 connect"#
 }
 
-/// The ports that the Android app tries, in this order. It takes the first free one.
-/// This app shares on the first only.
+/// The ports that both apps try to share on, in this order. They take the first free one.
 public let usualPorts = 1080...1089

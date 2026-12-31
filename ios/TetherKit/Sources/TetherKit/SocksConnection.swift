@@ -111,8 +111,7 @@ final class SocksConnection: @unchecked Sendable {
                 send(bytes)
             case let .refuse(bytes): leave(bytes)
             case let .request(request):
-                server.deviceRequested(peer)
-                handle(request)
+                if server.deviceRequested(peer) { handle(request) } else { refuse(.notAllowed) }
             }
         }
     }

@@ -134,11 +134,11 @@ The iPhone app, on 31 December 2026 on the same Mac:
 
 | What | How | Result |
 |---|---|---|
-| Package | 86 tests: pairing against `testdata/qr`, address rules, which screen is shown when, finding the phone's port, the proxy server and the password setting, when devices come and go, with a login and without. Also with the thread sanitizer, except for one test about open files that cannot run under it | pass |
+| Package | 94 tests: pairing against `testdata/qr`, address rules, which screen is shown when, finding the phone's port, the proxy server, the password setting and the device limit, when devices come and go, that it never shares over a Wi-Fi the iPhone has joined, with a login and without. An earlier version, with 86 tests, also with the thread sanitizer, except for one test about open files that cannot run under it | pass |
 | Tunnel | 12 tests with the real engine, built for macOS, and hand-made packets: DNS, TCP, UDP, IPv6, phone gone and back, wrong interface, restarts, 256 connections (13 MB); with a login and without, against the stand-in for the phone and the app's own proxy | pass |
 | Proxy server | on macOS, with the desktop command in `--mode local`, with a login and without: real HTTPS sites, 30 requests at once, a 10 MB download, private addresses refused | pass |
-| App and extension | built by GitHub with Xcode 26.6, for the simulator and, unsigned, for an iPhone; the tunnel engine too | pass |
-| Screens | the first screen of each tab in GitHub's simulator, in light, dark and with large text. The others drawn on the Mac with made-up states | three faults found and fixed |
+| App and extension | an earlier version built by GitHub with Xcode 26.6, for the simulator and, unsigned, for an iPhone; the tunnel engine too. This version only type-checked on a Mac, without `ScannerView`, `Hotspot` and `Keychain` and with stand-ins for what only iOS has | pass, not built |
+| Screens | of an earlier version: the first screen of each tab in GitHub's simulator, in light, dark and with large text. The others drawn on the Mac with made-up states | three faults found and fixed |
 | Finding the phone | the app's code for it reads the right router address from macOS | pass |
 
 **The real phone.** One Android phone with its own hotspot, and a Mac with `--mode
@@ -179,7 +179,9 @@ through the app alone all worked.
 - on an emulator or a phone: that the app shares over its own hotspot only. Unit tests cover the
   choice of the network; the two steps for it in `TestAndroidPhones` have not run yet
 - the app on a phone that is on Wi-Fi and has its hotspot on at the same time
-- the iPhone app on an iPhone. It builds and starts in the simulator, which can do no more:
+- the iPhone app as it is now, with the device limit, the licences, the version number, the choice of
+  an Android phone and the Android app's wording: not built and not started anywhere yet
+- the iPhone app on an iPhone. An earlier version builds and starts in the simulator, which can do no more:
   finding the phone, scanning, joining the Wi-Fi, the VPN, blocking of traffic outside it,
   memory use in the extension, saving the password setting, and all of sharing are untried.
   So are signing it and VoiceOver
@@ -222,7 +224,7 @@ through the app alone all worked.
 5. Again, but end it with `sudo pkill -9 tether-utility` and then
    `./tether.sh restore`.
 6. While connected, stop sharing on the phone: nothing may load until you press Ctrl-C,
-   and `./tether.sh status` must say that the phone does not answer.
+   and `./tether.sh status` must say that the phone does not answer, or that it cannot tell.
 7. Steps 4 to 6 on Windows 11, with `Get-DnsClientServerAddress` and
    `Get-NetAdapterBinding -ComponentID ms_tcpip6`, and killing it in Task Manager. Then
    step 4 once more with `--qr` and the pairing text from a pipe, in Windows PowerShell 5.1
@@ -254,7 +256,8 @@ Do them on every iOS version you care about, and write down which.
    the iPhone is online again.
 5. **Require a password** on in the Android app: does **Connect** ask for it, and does scanning
    need no typing? Then a wrong password, a wrong port, a Wi-Fi without a sharing phone,
-   "Don't Join", "Don't Allow": does each give a message that helps?
+   "Don't Join", "Don't Allow", and a limit of one device that is in use: does each give a message
+   that helps?
 6. Start the VPN from iOS's settings, after connecting and after sharing: it must refuse,
    and the app must say why.
 7. Watch a video for 30 minutes with the screen off for some of it, and run a speed test. In Xcode,
@@ -269,7 +272,7 @@ Do them on every iOS version you care about, and write down which.
    and the address the computer got: newer versions may give it only IPv6 or 192.0.0.2.
 11. Turn on **Require a password** under **Advanced**, close the app from the app switcher
     and open it again. Is the setting still on, with the same login? Does the computer now
-    have to log in?
+    have to log in? The same with **Devices at the same time** set to 1 and two devices.
 12. While sharing, try to reach the proxy from another device on a Wi-Fi the iPhone is on,
     and over mobile data. Neither may work.
 

@@ -26,6 +26,10 @@ again, with what the app shows while it is sharing.
 **"Your phone's hotspot went off"** (in the app). Some phones turn it off when nobody has used
 it for a while, or when they join a Wi-Fi. Turn it on and start sharing again.
 
+**`status` says "Not sure: this command cannot reach the phone".** It asks the phone itself, and
+the system may not let it. macOS keeps some programs from the local network. If pages load,
+you are connected. If they do not, the phone does not answer.
+
 **"No sharing phone found"** (in the app). Is sharing on? Is this phone on the other
 phone's hotspot? If Android says that this Wi-Fi has no internet, stay connected. If
 that does not help, open **Connection details** and scan the code on the sharing phone.
@@ -74,15 +78,19 @@ look through it before you share it.
 
 ## On an iPhone
 
-**"No sharing phone answers."** Is the iPhone on that phone's hotspot, and does the phone
+**"No sharing phone found."** Is the iPhone on that phone's hotspot, and does the phone
 still say "Sharing is on"? If that does not help, open **Connection details** on both phones
 and scan the code.
 
 **"This iPhone could not join the sharing phone's Wi-Fi."** Join it in the Settings app and
 tap **Connect**.
 
-**"The other phone wants a password"**, or it refused the one you typed. Somebody turned on
-**Require a password** on that phone. Type what it shows while it is sharing.
+**"The other phone wants a username and password"**, or it **refused** the ones you typed, or it
+**does not ask for** them **any more**. Somebody changed **Require a password** on that phone.
+Connect again, with what it shows while it is sharing.
+
+**"The other phone already serves as many devices as its owner allows."** There is a limit under
+**Advanced** on that phone. A device that has left still counts for 90 seconds.
 
 **The iPhone is offline while connected.** That is on purpose when the sharing phone does
 not answer. Bring it back, or tap **Disconnect**. If the app is gone, turn the VPN off in
