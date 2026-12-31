@@ -95,8 +95,7 @@ private fun Stopped(
         }
     }
     val problems = if (showProblems) form.problems() else emptySet()
-    // Asks for a login only if the other phone does.
-    if (!needsWifi && (form.hasLogin || state.error == ConnectError.LOGIN_WANTED)) {
+    if (!needsWifi && form.showsLogin(state.error)) {
         Section(stringResource(R.string.login_title)) {
             Input(R.string.username, form.user, Field.USER in problems, R.string.missing) { onForm(form.copy(user = it)) }
             Input(R.string.password, form.pass, Field.PASS in problems, R.string.missing) { onForm(form.copy(pass = it)) }

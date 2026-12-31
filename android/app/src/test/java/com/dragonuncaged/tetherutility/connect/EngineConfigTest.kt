@@ -25,6 +25,7 @@ class EngineConfigTest {
               udp-address: "192.168.43.1"
             misc:
               log-file: 'null'
+              max-session-count: 256
             """.trimIndent(),
             config("tu-abcde", "secret"),
         )
@@ -39,7 +40,7 @@ class EngineConfigTest {
     @Test
     fun `a password cannot break out of its line`() {
         val text = config("u", "a\"\\\n  address: 6.6.6.6 # ß📱")
-        assertEquals(11, text.lines().size)
+        assertEquals(12, text.lines().size)
         assertTrue(text, text.contains("""  password: "a\"\\\U0000000A  address: 6.6.6.6 # \U000000DF\U0001F4F1""""))
     }
 

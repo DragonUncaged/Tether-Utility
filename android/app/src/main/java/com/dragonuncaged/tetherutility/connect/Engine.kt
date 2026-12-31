@@ -63,6 +63,7 @@ fun engineConfig(phone: InetAddress, port: Int, auth: PairingPayload.Auth?, mtu:
         "  udp-address: $address",
         "misc:",
         "  log-file: 'null'",
+        "  max-session-count: 256",
     ).joinToString("\n")
 }
 

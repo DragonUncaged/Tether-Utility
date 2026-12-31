@@ -3,7 +3,9 @@ package com.dragonuncaged.tetherutility.connect
 import com.dragonuncaged.tetherutility.connect.ConnectForm.Field
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectFormTest {
@@ -36,6 +38,20 @@ class ConnectFormTest {
         assertEquals(setOf(Field.PASS), good.copy(pass = "").problems())
         assertNull(good.copy(user = " ", pass = "").target()!!.auth)
         assertNull(good.copy(user = "").target())
+    }
+
+    @Test
+    fun `asks for a login only if the other phone wants one`() {
+        assertFalse(ConnectForm().showsLogin(null))
+        assertFalse(ConnectForm().showsLogin(ConnectError.NOT_FOUND))
+        assertTrue(ConnectForm().showsLogin(ConnectError.LOGIN_WANTED))
+        assertTrue("a scanned code can bring one", good.showsLogin(null))
+    }
+
+    @Test
+    fun `the login stays while a wrong one is typed again`() {
+        assertTrue(good.showsLogin(ConnectError.WRONG_PASSWORD))
+        assertTrue(good.copy(user = "", pass = "").showsLogin(ConnectError.WRONG_PASSWORD))
     }
 
     @Test

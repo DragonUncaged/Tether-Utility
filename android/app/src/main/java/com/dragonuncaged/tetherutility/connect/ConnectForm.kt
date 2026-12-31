@@ -17,6 +17,10 @@ data class ConnectForm(
     /** By default phones share without a login. */
     val hasLogin get() = user.isNotBlank() || pass.isNotEmpty()
 
+    /** Asks for a login only if the other phone does. */
+    fun showsLogin(error: ConnectError?): Boolean =
+        hasLogin || error == ConnectError.LOGIN_WANTED || error == ConnectError.WRONG_PASSWORD
+
     private val portNumber get() = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
 
     /** The fields that cannot be right. */
