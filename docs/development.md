@@ -6,12 +6,13 @@ To build the app and the command, see [Build it yourself](build.md).
 
 ```sh
 scripts/test.sh                # all checks that change no network settings, side by side
-scripts/test.sh go shell       # only some: go, vet, e2e, shell, android, ios
+scripts/test.sh go shell       # only some: go, vet, e2e, shell, readme, android, ios
 scripts/test-tunnel-linux.sh   # whole-computer mode, in disposable Linux containers
 scripts/test-android-emulator.sh   # one phone connected to another, on two emulators
+scripts/package.sh && scripts/check-readme.py --run dist   # the downloads, used as the README says, on a Mac
 ```
 
-The first needs Go. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
+The first needs Go and Python 3. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
 are there: without `pwsh`, the tests of the Windows network code and of Ctrl-C in
 `tether.ps1` are skipped. With the Android SDK, `android` also needs Python 3 and the rest of
 what [the app's build](build.md#without-android-studio) needs, the NDK included. `ios` needs
@@ -43,6 +44,7 @@ go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080; -login makes
 | `ios/App/`, `ios/Tunnel/` | the iPhone app and its VPN extension |
 | `ios/Config/` | bundle ID, team, permissions |
 | `ios/engine/` | builds hev-socks5-tunnel from source, with one patch |
+| `scripts/` | tests, and `package.sh`, which [makes the downloads](build.md#make-a-release) of the command |
 | `docs/` | everything that is not needed to use it |
 | `schemas/`, `testdata/qr/` | the pairing format, and samples that all sides test against |
 
@@ -92,6 +94,8 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, a normal user typing the admin password in a terminal, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
+| The downloads | the README's commands, up to `connect`, with the packages from `scripts/package.sh` on this computer in place of the release: on this Mac, and in clean Debian 13 and Ubuntu 24.04 containers on ARM64. Without Go, in a folder with a space in its name, and in one that cannot be written to | pass |
+| Installing Git and Go | the README's commands for Linux, and then the build and `go test ./...`, in the same two containers. For the Mac only that Apple has notarized Go's installer; it was not run. The commands for Windows come from the websites of Git and winget | pass on Linux |
 | A real phone | see below | works |
 
 **Packets around the VPN.** In the emulator tests of the connecting phone, a recorder lists
@@ -175,6 +179,7 @@ these must pass. The computers are GitHub's own, with a stand-in for the phone:
 | `desktop` | Ubuntu, macOS, Windows Server 2025 | the Go tests, and `--mode local` with the real sing-box: pages, Ctrl-C, engine crash, hard kill, wrong password, phone gone. Pairing text through a pipe, on Windows with PowerShell 5.1 |
 | `tunnel-experimental` | macOS, Windows Server 2025 | `--mode tunnel` on the computer itself, on macOS also through `tether.sh` and `sudo`: pages and name lookups through the stand-in, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. On Windows also that a lookup around the phone is blocked |
 | `tunnel-linux` | Ubuntu | `scripts/test-tunnel-linux.sh` |
+| `packages`, `use-packages` | macOS builds; macOS on Apple and Intel, Ubuntu and Windows on x64 and ARM64 try them | `scripts/package.sh`, then the README's commands up to `connect` with `scripts/check-readme.py`: no Go, `status` and `help`, a folder that cannot be written to. On macOS that no file is in quarantine, and on Windows that none has the mark of the web, which is what makes Gatekeeper and SmartScreen ask |
 | `scripts`, `shellcheck` | Windows, Ubuntu | `tether.ps1` and the shell scripts, without running them |
 | `android` | Ubuntu | unit tests, lint, debug build and unsigned release build, and that neither contains a path of the computer that built it |
 | `ios` | macOS | the package with the real tunnel engine and with a real network like an iPhone's hotspot that comes and goes, and again in the iPhone simulator without it; the app and its extension, built for the simulator and, unsigned, for an iPhone; the app started in the simulator, with pictures of both tabs |
@@ -219,6 +224,12 @@ through the app alone all worked.
   Both of its tests passed there before them, on the main branch on 31 December 2026. An earlier
   run failed: one emulator had no mobile data, another one no way out through its Wi-Fi. The two
   faults come and go, so a failure does not count yet; see the comment in the workflow.
+- the downloads from the real release page. GitHub's check takes them from the computer itself, and has
+  not run yet
+- that Gatekeeper and SmartScreen really stay silent on somebody's own computer. A runner has nobody to
+  ask and may have them switched off, so the check only looks for the marks that make them ask. The same
+  goes for virus scanners, for Smart App Control on Windows 11, and for company rules about unsigned programs
+- the README's commands that install Git and Go on Windows and on a Mac
 - these steps of the README: installing the app from the download page, the password prompt
   on somebody's own Mac, and everything for Windows, its admin prompt included
 - building the app in Android Studio
@@ -292,7 +303,9 @@ Do them on every iOS version you care about, and write down which.
 
 ## Not done yet
 
-- App stores, and signed downloads: the app to download is a debug build.
+- App stores, and signed downloads: the app to download is a debug build, and the programs for Mac and
+  Windows are not signed.
+- An installer, Homebrew or winget for the command.
 - `desktop/cmd/tether-utility-gui/`: the start of a desktop window. It cannot connect.
   `desktop/internal/helper`, `wrapper` and `settings` belong to it, and so do most files
   in `schemas/`.

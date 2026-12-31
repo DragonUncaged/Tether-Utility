@@ -1,6 +1,85 @@
 # Build it yourself
 
-First download the code:
+You need this only to change something, for the iPhone app, or to make a release. To use the Android app and the command,
+follow the [README](../README.md): both are ready to download.
+
+## Git and Go
+
+You need Git for everything here, and Go 1.24 or newer for the command.
+
+### Windows
+
+In PowerShell. Git:
+
+```powershell
+winget install --id Git.Git -e --source winget
+```
+
+Go:
+
+```powershell
+winget install --id GoLang.Go -e --source winget
+```
+
+Open a new PowerShell window. Both of these must show a version:
+
+```powershell
+git --version
+go version
+```
+
+### Mac
+
+In the Terminal. Git, which comes with Apple's developer tools. Click **Install** in the window that opens, and
+wait until it is done:
+
+```sh
+xcode-select --install
+```
+
+Go, with its own installer. It asks for your password:
+
+```sh
+curl -fL -o go.pkg "https://go.dev/dl/go1.27.5.darwin-$(uname -m | sed 's/x86_64/amd64/').pkg"
+sudo installer -pkg go.pkg -target /
+```
+
+Open a new Terminal window. Both of these must show a version:
+
+```sh
+git --version
+go version
+```
+
+### Linux
+
+On Ubuntu and Debian. Git, and `curl` for the next step:
+
+```sh
+sudo apt update
+sudo apt install -y git curl
+```
+
+Go. The one from `apt` is often too old, so this takes it from the Go project and replaces what is in `/usr/local/go`:
+
+```sh
+curl -fL -o go.tar.gz "https://go.dev/dl/go1.27.5.linux-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz"
+sudo rm -rf /usr/local/go
+sudo tar -C /usr/local -xzf go.tar.gz
+sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
+```
+
+You can stay in the same window. Both of these must show a version:
+
+```sh
+git --version
+go version
+```
+
+On other kinds of Linux, install `git` and `curl` with their own command, such as `sudo dnf install git curl` on Fedora.
+The commands for Go are the same.
+
+## The code
 
 ```sh
 git clone https://github.com/DragonUncaged/Tether-Utility.git
@@ -65,8 +144,9 @@ A phone with a debug build has to remove that first, because its key is another 
 
 ## Mac and Linux command
 
-Install [Go](https://go.dev/dl/) 1.24 or newer. Run this in the `desktop` folder. It builds the `tether-utility` program
-there and lists the commands. The first build needs an internet connection.
+With [Go](#git-and-go) installed, run this in the `desktop` folder. It builds the `tether-utility` program there and lists
+the commands. The first build needs an internet connection that is not the phone's hotspot: Go downloads two packages, and
+the command that could use the phone does not exist yet. After a change to the source, the script builds it again.
 
 ```sh
 ./tether.sh help
@@ -74,11 +154,66 @@ there and lists the commands. The first build needs an internet connection.
 
 ## Windows command
 
-Install [Go](https://go.dev/dl/) 1.24 or newer. Run this in the `desktop` folder:
+With [Go](#git-and-go) installed, run this in the `desktop` folder. The rest is as on a Mac.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tether.ps1 help
 ```
+
+## Make a release
+
+This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
+[the Android app needs](#without-android-studio). The example is version 0.1.0.
+
+1. In `android/app/build.gradle.kts`, set `versionName` and raise `versionCode`. In `README.md`, write the version into the
+   four download links. This checks that they agree:
+
+   ```sh
+   scripts/check-readme.py
+   ```
+
+   Merge that last, right before you publish: until then the new links lead nowhere.
+2. Check out the commit that you release, with nothing changed in it. Build the app and look for paths of your computer in it:
+
+   ```sh
+   (cd android && ./gradlew assembleDebug)
+   scripts/check-apk.py android/app/build/outputs/apk/debug/app-debug.apk
+   ```
+
+   This is the debug build, which is what the README offers today. For [a signed release](#a-signed-release), use
+   `assembleRelease` and its file instead. Android installs an update only if it has the same key as the version before. The
+   debug key is in `~/.android/debug.keystore` on the computer that built it, so keep that file.
+3. Build the packages for the computers, and try the one for your Mac as the README tells people to:
+
+   ```sh
+   scripts/package.sh
+   scripts/check-readme.py --run dist
+   ```
+
+   They are in `dist/`, with `SHA256SUMS`. The script takes one fixed version of Go, which Go downloads by itself, so the same
+   commit gives the same files again. It stops if a file contains a path of your computer.
+4. Add the app under the name that the README links to, and its hash:
+
+   ```sh
+   cp android/app/build/outputs/apk/debug/app-debug.apk dist/tether-utility-0.1.0.apk
+   (cd dist && shasum -a 256 tether-utility-* >SHA256SUMS)
+   ```
+
+5. Publish. This is public at once. The tag has a `v`, and `--prerelease` marks it as a test build:
+
+   ```sh
+   gh release create v0.1.0 --target "$(git rev-parse HEAD)" --prerelease --title "Tether Utility 0.1.0" dist/*
+   ```
+
+6. Follow the README once with the real links, on every system you have.
+
+The names of the packages have no version in them, so that only the links change. Each one holds the script, the program and
+`LICENCES.txt`, with the licences of Go and of the Go packages in the program. The programs are not signed by Apple or
+Microsoft. `curl` and `tar` do not mark files as downloaded, so macOS and Windows start them without a question. A browser does
+mark them: see [Troubleshooting](troubleshooting.md).
+
+To check a download, compare the line of `shasum -a 256 FILE` (Mac), `sha256sum FILE` (Linux) or `Get-FileHash FILE` (Windows)
+with `SHA256SUMS` on the [download page](https://github.com/DragonUncaged/Tether-Utility/releases).
 
 ## iPhone app
 

@@ -81,16 +81,15 @@ use is listed under this app.
 |---|---|
 | Sharing phone | Android 8.0 or newer. Sharing from an iPhone is [an experiment](#sharing-from-an-iphone). |
 | Connecting phone | Android 8.0 or newer. An iPhone with iOS 17 or newer, not tried on an iPhone yet. |
-| macOS | Apple silicon and Intel |
+| macOS | 12 or newer, Apple silicon and Intel |
 | Linux | x86-64 and ARM64, with or without systemd-resolved |
 | Windows | 10 and 11, x64 and ARM64 |
 | Traffic | TCP and UDP over IPv4, and names resolved through the phone. While connected, IPv6 is switched off and `ping` does not work. |
 
-The app is a debug build: there is no signed release yet. The command has no download.
-`tether.sh` and `tether.ps1` build it with Go when they first run. Go then downloads two
-packages. On a hotspot that gives the computer no internet of its own this fails, because
-the command that could use the phone does not exist yet. So run `help` once before you
-join the hotspot.
+The app is a debug build: there is no signed release yet. The command is a ready-made
+download for each system: `tether.sh` or `tether.ps1`, and next to it the program that it
+starts. Neither is signed by Apple or Microsoft. In a copy of the code there is no program,
+so there the scripts [build it with Go](build.md#mac-and-linux-command).
 
 ## On an iPhone
 
@@ -209,7 +208,7 @@ used, 172.20.10.1.
 - The iPhone app's tunnel engine is built from its source code. The version is pinned and
   the archive must match a SHA-256 hash in `ios/engine/build.sh`.
 - sing-box and this command run with admin rights while connected. `sudo` runs
-  whatever is in your copy of this repository, so keep that folder yours. The command
+  whatever is in the folder with `tether.sh`, so keep that folder yours. The command
   keeps its own files in a folder that only an admin can change, and refuses any other.
 
 **Your carrier.** Your contract still applies, including any rule about tethering or
@@ -220,6 +219,9 @@ sharing data. This project makes no promise that a carrier cannot notice sharing
 sing-box is a separate program under the GNU GPL, version 3 or later, with an extra
 condition about its name. It is not part of this repository. The command downloads it
 from the project's own releases and keeps its licence file next to it.
+
+The download of the command contains Go's standard library and the packages `golang.org/x/sys`
+and `golang.org/x/term`, all under a BSD licence. The texts are in `LICENCES.txt` next to it.
 
 hev-socks5-tunnel and the libraries in it (hev-socks5-core, hev-task-system, lwIP and
 LibYAML) are under the MIT and BSD licences. Their source is not in this repository

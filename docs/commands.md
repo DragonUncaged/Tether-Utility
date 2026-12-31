@@ -1,6 +1,7 @@
 # Commands
 
-Run these in the `desktop` folder. On Windows, write
+Run these in the folder that you [downloaded and unpacked](../README.md#3-connect-your-computer), or in the `desktop` folder
+of the code. On Windows, write
 `powershell -ExecutionPolicy Bypass -File .\tether.ps1` where these say `./tether.sh`.
 
 | | |

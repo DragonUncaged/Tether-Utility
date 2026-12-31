@@ -39,6 +39,11 @@ if ($outdated -and (Test-Path -LiteralPath $module) -and (Get-Command go -ErrorA
     }
 }
 
+if (-not (Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $module)) {
+    [Console]::Error.WriteLine('The program tether-utility.exe is missing next to this script. Download both together:')
+    [Console]::Error.WriteLine('  https://github.com/DragonUncaged/Tether-Utility/releases')
+    exit 1
+}
 if (-not (Test-Path -LiteralPath $exe)) {
     [Console]::Error.WriteLine('There is no tether-utility.exe next to this script, and Go is not installed to build it.')
     [Console]::Error.WriteLine('Install Go from https://go.dev/dl/ and run this again.')

@@ -37,6 +37,11 @@ if [ -f "$here/go.mod" ] && outdated; then
     fi
 fi
 
+if [ ! -x "$bin" ] && [ ! -f "$here/go.mod" ]; then
+    echo "The program tether-utility is missing next to this script. Download both together:" >&2
+    echo "  https://github.com/DragonUncaged/Tether-Utility/releases" >&2
+    exit 1
+fi
 if [ ! -x "$bin" ]; then
     echo "There is no tether-utility next to this script, and Go is not installed to build it." >&2
     echo "Install Go from https://go.dev/dl/ and run this again." >&2
