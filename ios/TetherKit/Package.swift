@@ -1,0 +1,26 @@
+// swift-tools-version: 6.0
+import Foundation
+import PackageDescription
+
+// Everything about the iPhone app that needs no iPhone: the pairing format, the
+// sharing server, and the code that runs the tunnel engine. It also builds for
+// macOS, which is where its tests run.
+let package = Package(
+    name: "TetherKit",
+    platforms: [.iOS(.v17), .macOS(.v14)],
+    products: [.library(name: "TetherKit", targets: ["TetherKit"])],
+    targets: [
+        .target(name: "TetherKit"),
+        .testTarget(name: "TetherKitTests", dependencies: ["TetherKit"]),
+    ]
+)
+
+// The tests with the real engine need it built first; scripts/test.sh does that.
+if let engine = ProcessInfo.processInfo.environment["TETHER_ENGINE"] {
+    package.targets.append(.testTarget(
+        name: "EngineTests",
+        dependencies: ["TetherKit"],
+        swiftSettings: [.unsafeFlags(["-I", "\(Context.packageDirectory)/../engine/include"])],
+        linkerSettings: [.unsafeFlags(["-L", engine, "-lhev-socks5-tunnel"])]
+    ))
+}

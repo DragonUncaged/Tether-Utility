@@ -1,0 +1,248 @@
+import Darwin
+import Foundation
+
+/// Limits of one `SocksServer`, the same as the Android app's. Times are in seconds.
+public struct SocksLimits: Sendable {
+    public var connections = 512
+    /// Connections that have not logged in yet, so strangers cannot use up `connections`.
+    public var handshakes = 128
+    public var handshakeTimeout: TimeInterval = 10
+    public var connectTimeout: TimeInterval = 10
+    public var idleTimeout: TimeInterval = 300
+    public var udpIdleTimeout: TimeInterval = 120
+    public var deviceLinger: TimeInterval = 30
+
+    public init() {}
+}
+
+public struct ShareStats: Equatable, Codable, Sendable {
+    public var devices = 0
+    public var connections = 0
+    public var bytesUp: Int64 = 0
+    public var bytesDown: Int64 = 0
+
+    public init() {}
+}
+
+/// Looks up a name, or an IPv4 address on a network that only has IPv6. Throws
+/// when there is no such name. May block.
+public typealias Resolver = @Sendable (String) throws -> [IPAddress]
+
+/// A SOCKS5 server (RFC 1928) that always asks for a username and password
+/// (RFC 1929). It supports CONNECT and UDP ASSOCIATE.
+///
+/// It listens on one address only, never on all interfaces. What clients ask for is
+/// neither logged nor kept.
+public final class SocksServer: @unchecked Sendable {
+    let credentials: Credentials
+    let targets: TargetPolicy
+    let limits: SocksLimits
+    private let peers: @Sendable (IPAddress) -> Bool
+    private let resolver: Resolver
+    private let lookups = OperationQueue()
+
+    private let lock = NSLock()
+    private var loop: EventLoop? // guarded by lock, as are the next four
+    private var stopped = false
+    private var counters = ShareStats()
+    private var devices = Devices()
+    private var boundPort: UInt16 = 0
+
+    // Used on the loop's thread only.
+    private var listener: EventLoop.Watch?
+    private var listenAgainAt: TimeInterval?
+    private var checkedAt: TimeInterval = 0
+    private var connections: [ObjectIdentifier: SocksConnection] = [:]
+    var address = IPAddress(bytes: [0, 0, 0, 0])!
+    /// Shared by all connections, so that an idle one costs next to nothing.
+    var scratch = [UInt8](repeating: 0, count: 65_535)
+
+    public init(
+        credentials: Credentials,
+        targets: TargetPolicy,
+        peers: @escaping @Sendable (IPAddress) -> Bool = { _ in true },
+        resolver: @escaping Resolver = systemResolver,
+        limits: SocksLimits = SocksLimits()
+    ) {
+        self.credentials = credentials
+        self.targets = targets
+        self.peers = peers
+        self.resolver = resolver
+        self.limits = limits
+        lookups.maxConcurrentOperationCount = 16
+    }
+
+    /// The port the server listens on, once `start` has returned.
+    public var port: Int { lock.withLock { Int(boundPort) } }
+
+    public var isRunning: Bool { lock.withLock { loop != nil && !stopped } }
+
+    public var stats: ShareStats {
+        lock.withLock {
+            var stats = counters
+            stats.devices = devices.count(now: monotonicTime(), linger: limits.deviceLinger)
+            return stats
+        }
+    }
+
+    /// Listens on `address`, and with `interface` only for what arrives there.
+    /// Port 0 takes a free one. A server can be started once.
+    public func start(address: IPAddress, port: UInt16, interface: UInt32? = nil) throws {
+        let fd = try makeSocket(address.isIPv4 ? AF_INET : AF_INET6, SOCK_STREAM)
+        do {
+            setOption(fd, SOL_SOCKET, SO_REUSEADDR, 1)
+            if let interface {
+                let ok = address.isIPv4
+                    ? setOption(fd, IPPROTO_IP, IP_BOUND_IF, Int32(interface))
+                    : setOption(fd, IPPROTO_IPV6, IPV6_BOUND_IF, Int32(interface))
+                guard ok else { throw SocketError(errno) }
+            }
+            guard Endpoint(address, port).withSockaddr({ bind(fd, $0, $1) }) == 0, listen(fd, 128) == 0 else {
+                throw SocketError(errno)
+            }
+            let loop = try lock.withLock {
+                guard !stopped, self.loop == nil else { throw SocketError(ECANCELED) }
+                let loop = try EventLoop()
+                self.loop = loop
+                boundPort = localEndpoint(fd)?.port ?? 0
+                return loop
+            }
+            self.address = address
+            let watch = loop.watch(fd) { [unowned self] in accept() }
+            loop.update(watch, read: true, write: false)
+            listener = watch
+            loop.run { [self] in tick() }
+        } catch {
+            close(fd)
+            throw error
+        }
+    }
+
+    /// Closes the port and every connection. The server cannot be started again.
+    public func stop() {
+        let loop = lock.withLock { () -> EventLoop? in
+            defer { stopped = true }
+            return stopped ? nil : self.loop
+        }
+        lookups.cancelAllOperations()
+        guard let loop else { return }
+        loop.post { [self] in
+            loop.stop()
+            connections = [:]
+            count { $0.connections = 0 }
+        }
+        loop.waitUntilEnded(timeout: 2)
+    }
+
+    // MARK: On the loop's thread
+
+    var events: EventLoop { loop! }
+
+    func count(_ change: (inout ShareStats) -> Void) { lock.withLock { change(&counters) } }
+
+    func deviceOpened(_ address: IPAddress) { lock.withLock { devices.opened(address, now: monotonicTime()) } }
+
+    func ended(_ connection: SocksConnection, loggedIn: Bool) {
+        guard connections.removeValue(forKey: ObjectIdentifier(connection)) != nil else { return }
+        lock.withLock {
+            counters.connections = connections.count
+            if loggedIn { devices.closed(connection.peer, now: monotonicTime()) }
+        }
+    }
+
+    /// Looks up `name` elsewhere and comes back with the addresses that are allowed,
+    /// or nil when there is no such name.
+    func addresses(of name: String, then: @escaping @Sendable ([IPAddress]?) -> Void) {
+        let (loop, targets, resolver) = (events, targets, resolver)
+        lookups.addOperation {
+            // Connections use the very addresses that were checked here. Looking the
+            // name up a second time could give a different, forbidden answer.
+            let allowed = (try? resolver(name))?.filter { targets.allows($0) }
+            let missing = allowed == nil
+            loop.post { then(missing ? nil : allowed) }
+        }
+    }
+
+    private func accept() {
+        for _ in 0..<64 {
+            var storage = sockaddr_storage()
+            var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
+            let fd = withUnsafeMutablePointer(to: &storage) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.accept(listener!.fd, $0, &length) }
+            }
+            guard fd >= 0 else {
+                if errno == EINTR || errno == ECONNABORTED { continue }
+                if errno != EWOULDBLOCK { // for example out of file descriptors; let some go
+                    events.update(listener!, read: false, write: false)
+                    listenAgainAt = monotonicTime() + 0.05
+                }
+                return
+            }
+            guard let peer = Endpoint(storage)?.address, peers(peer), connections.count < limits.connections,
+                  connections.values.lazy.filter(\.isHandshaking).count < limits.handshakes
+            else {
+                close(fd)
+                continue
+            }
+            prepare(fd)
+            setOption(fd, IPPROTO_TCP, TCP_NODELAY, 1)
+            let connection = SocksConnection(server: self, client: fd, peer: peer)
+            connections[ObjectIdentifier(connection)] = connection
+            count { $0.connections = connections.count }
+        }
+    }
+
+    private func tick() -> TimeInterval? {
+        let now = monotonicTime()
+        if let at = listenAgainAt, now >= at, let listener {
+            listenAgainAt = nil
+            events.update(listener, read: true, write: false)
+        }
+        if connections.isEmpty { return listenAgainAt.map { max($0 - now, 0) } }
+        let shortest = min(limits.handshakeTimeout, limits.connectTimeout, limits.idleTimeout, limits.udpIdleTimeout)
+        let interval = min(max(shortest / 8, 0.02), 1)
+        if now - checkedAt >= interval {
+            checkedAt = now
+            for connection in Array(connections.values) { connection.check(now) }
+        }
+        return listenAgainAt == nil ? interval : min(interval, 0.05)
+    }
+}
+
+/// Counts the distinct devices that use the proxy. A device stays in the count for
+/// a while after its last connection, because browsers open and close them all the time.
+struct Devices {
+    private var entries: [IPAddress: (open: Int, seen: TimeInterval)] = [:]
+
+    mutating func opened(_ address: IPAddress, now: TimeInterval) {
+        entries[address] = ((entries[address]?.open ?? 0) + 1, now)
+    }
+
+    mutating func closed(_ address: IPAddress, now: TimeInterval) {
+        if let entry = entries[address] { entries[address] = (entry.open - 1, now) }
+    }
+
+    mutating func count(now: TimeInterval, linger: TimeInterval) -> Int {
+        entries = entries.filter { $0.value.open > 0 || now - $0.value.seen <= linger }
+        return entries.count
+    }
+}
+
+/// Asks the system. On a mobile network that only has IPv6 this also turns an IPv4
+/// address into one that works there.
+public let systemResolver: Resolver = { name in
+    var hints = addrinfo()
+    hints.ai_socktype = SOCK_STREAM
+    hints.ai_flags = AI_DEFAULT
+    var list: UnsafeMutablePointer<addrinfo>?
+    guard getaddrinfo(name, nil, &hints, &list) == 0 else { throw SocketError(ENOENT) }
+    defer { freeaddrinfo(list) }
+    var found: [IPAddress] = []
+    for entry in sequence(first: list, next: { $0?.pointee.ai_next }) {
+        guard let info = entry?.pointee, let address = info.ai_addr else { continue }
+        var storage = sockaddr_storage()
+        memcpy(&storage, address, Int(info.ai_addrlen))
+        if let ip = Endpoint(storage)?.address, !found.contains(ip) { found.append(ip) }
+    }
+    return found
+}
