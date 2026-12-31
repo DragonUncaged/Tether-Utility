@@ -1,18 +1,6 @@
-# Building, testing and what is left to do
+# Testing and what is left to do
 
-## Building the app without Android Studio
-
-You need JDK 17, `adb`, and the Android SDK with platform 36 and build tools 35.0.0. In
-the `android` folder, on macOS and Linux:
-
-```sh
-export ANDROID_HOME=/path/to/your/android/sdk
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-In PowerShell, set the path with `$env:ANDROID_HOME = "C:\path\to\your\android\sdk"` and
-write `.\gradlew.bat` for `./gradlew`.
+To build the app and the command, see [Build it yourself](build.md).
 
 ## Testing
 
@@ -93,10 +81,10 @@ through the app alone all worked.
   and network adapters with names like "以太网"
 - the GitHub Actions workflow in `.github/workflows/test.yml`. It includes the Windows
   checks and has not run yet.
-- these steps of the README: installing the app from the download page, building it in
-  Android Studio, the Chrome commands for Linux and Windows, everything else for Windows,
-  and `sudo ./tether.sh connect` and `restore` on macOS
-- `restore --forget`, the PowerShell form of the build commands above, and
+- these steps of the README: installing the app from the download page, the Chrome commands
+  for Linux and Windows, and everything else for Windows
+- building the app in Android Studio, and `sudo ./tether.sh connect` and `restore` on macOS
+- `restore --forget`, the PowerShell form of the [build commands](build.md), and
   [restoring the network by hand](troubleshooting.md#restoring-the-network-by-hand)
 
 ### Checks to do on real devices
