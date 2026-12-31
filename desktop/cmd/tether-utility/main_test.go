@@ -379,7 +379,7 @@ func TestNeedsAdminCleansUpLocalMode(t *testing.T) {
 	}
 }
 
-func TestOwnWindowWaitsAfterAnError(t *testing.T) {
+func TestOwnWindowWaits(t *testing.T) {
 	t.Setenv("TETHER_STATE_DIR", testdir.New(t))
 	t.Setenv("TETHER_CACHE_DIR", testdir.New(t))
 	const wait = "Press Enter to close this window."
@@ -390,6 +390,7 @@ func TestOwnWindowWaitsAfterAnError(t *testing.T) {
 	}{
 		"an error in connect": {[]string{"connect", "--mode", "local", "--port", "70000", "--host", "1.2.3.4"}, exitFailed, "70000"},
 		"restore":             {[]string{"restore"}, exitOK, "Nothing to restore."},
+		"a normal end":        {[]string{"connect", "-h"}, exitOK, "connect options"},
 		"nothing":             {nil, exitUsage, "Commands"},
 	} {
 		if code, out := capture(t, "\n", append([]string{"own-window"}, c.args...)...); code != c.code ||

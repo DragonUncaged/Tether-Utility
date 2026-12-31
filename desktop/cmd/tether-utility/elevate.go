@@ -50,12 +50,10 @@ func restoreNeedsAdmin() bool {
 
 // cmdOwnWindow runs the command in args in a window that Windows has opened only
 // for it, and that disappears with it. So it waits until somebody has read how it
-// went, except when connect ended well: then somebody has just pressed Ctrl-C.
+// went, also when all is well: that the network settings are back is worth knowing.
 func cmdOwnWindow(args []string) int {
 	code := run(args)
-	if code != exitOK || args[0] != "connect" {
-		fmt.Fprint(os.Stderr, "\nPress Enter to close this window.")
-		_, _ = realInput().line()
-	}
+	fmt.Fprint(os.Stderr, "\nPress Enter to close this window.")
+	_, _ = realInput().line()
 	return code
 }
