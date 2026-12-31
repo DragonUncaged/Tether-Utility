@@ -37,13 +37,34 @@ if (-not (Test-Path -LiteralPath $exe)) {
     exit 1
 }
 
-# Only these two read input. The others must not wait for a pipe that stays open.
-if ($MyInvocation.ExpectingInput -and $args.Count -gt 0 -and $args[0] -in 'connect', 'qr') {
+# Only connect and qr read input. The others must not wait for a pipe that stays open.
+$command = if ($MyInvocation.ExpectingInput -and $args.Count -gt 0) { $args[0] }
+if ($command -eq 'qr') {
     # Pairing text may hold any character of a phone's name.
     $OutputEncoding = New-Object System.Text.UTF8Encoding $false
     $input | & $exe @args
+    exit $LASTEXITCODE
 }
-else {
+
+$variable = $null
+if ($command -eq 'connect') {
+    if ($args -match '^--?qr(=|$)') {
+        $name = 'TETHER_QR'
+        $text = @($input) -join "`n"
+    }
+    else {
+        $name = 'TETHER_PASSWORD'
+        $text = "$($input | Select-Object -First 1)".Trim()
+    }
+    if ($text -and -not (Test-Path -LiteralPath "Env:$name")) {
+        $variable = "Env:$name"
+        Set-Item -LiteralPath $variable -Value $text
+    }
+}
+try {
     & $exe @args
+}
+finally {
+    if ($variable) { Remove-Item -LiteralPath $variable }
 }
 exit $LASTEXITCODE

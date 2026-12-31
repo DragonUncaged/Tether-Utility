@@ -98,7 +98,7 @@ fun ShareScreen(
     onCopy: (String) -> Unit,
     onSettings: (ShareError) -> Unit,
 ) {
-    var method by rememberSaveable { mutableStateOf(Method.HOTSPOT) }
+    var method by rememberSaveable { mutableStateOf(Method.EXISTING) }
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) },
         bottomBar = {

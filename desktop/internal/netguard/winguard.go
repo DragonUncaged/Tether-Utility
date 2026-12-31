@@ -14,7 +14,8 @@ type windowsGuard struct{ run Runner }
 
 func (g *windowsGuard) ps(script string) (string, error) {
 	return g.run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-		"$ErrorActionPreference='Stop'; "+script)
+		"$ErrorActionPreference='Stop'; "+
+			"try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }; "+script)
 }
 
 // psRead reads the adapters in $adapters. Get-DnsClientServerAddress also lists

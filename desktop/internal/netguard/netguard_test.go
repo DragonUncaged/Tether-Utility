@@ -625,7 +625,8 @@ func (f *fakeWindows) run(name string, args ...string) (string, error) {
 		return "", err
 	}
 	args = slices.Clone(args)
-	args[last] = ". ([scriptblock]::Create([IO.File]::ReadAllText(" + psQuote(mock) + "))); " + args[last]
+	// Windows PowerShell answers in the console's code page unless told otherwise.
+	args[last] = "[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437); . ([scriptblock]::Create([IO.File]::ReadAllText(" + psQuote(mock) + "))); " + args[last]
 	cmd := exec.Command(f.shell, args...)
 	cmd.Env = append(os.Environ(), "FAKE_ADAPTERS="+f.file, "FAKE_STUCK=", "NO_COLOR=1")
 	if f.stuck {
@@ -646,13 +647,17 @@ func TestWindowsRoundTrip(t *testing.T) {
 		{Name: "Wi-Fi", GUID: "{A}", Index: 5, IPv6: true},
 		{Name: "Bob's [5G]", GUID: "{B}", Index: 9, DNS: "192.0.2.53,192.0.2.54"},
 		{Name: "Bob's 5", GUID: "{C}", Index: 12, DNS: "192.0.2.99", IPv6: true},
+		{Name: "以太网", GUID: "{D}", Index: 14, IPv6: true},
 	}
-	for i := range orig[:2] {
+	for _, i := range []int{0, 1, 3} {
 		t.Run(orig[i].Name, func(t *testing.T) {
 			t.Parallel()
 			f := newWindows(t, orig)
 			g := &windowsGuard{run: f.run}
 			st := snapshot(t, g, orig[i].Name)
+			if got := st.Links[0].Name; got != orig[i].Name {
+				t.Errorf("saved under the name %q", got)
+			}
 			if err := g.Apply(st, tunnelDNS); err != nil {
 				t.Fatal(err)
 			}

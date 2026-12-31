@@ -23,8 +23,8 @@ scripts/test-tunnel-linux.sh   # whole-computer mode, in disposable Linux contai
 ```
 
 The first needs Go. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
-are there: without `pwsh`, the tests of the Windows network code are skipped. The second
-script needs docker, podman or Apple's `container` as well.
+are there: without `pwsh`, the tests of the Windows network code and of Ctrl-C in
+`tether.ps1` are skipped. The second script needs docker, podman or Apple's `container` as well.
 
 You can try the command without a phone. In `desktop/`:
 
@@ -52,14 +52,14 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 
 | What | How | Result |
 |---|---|---|
-| Go code | 89 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
+| Go code | 90 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
 | Android app | 49 unit tests for the proxy, address rules, network choice, the password setting and QR codes; lint with warnings as errors; debug build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: both ways of sharing, denied permission, hotspot failing and dying, Wi-Fi lost, another network with the same address, stop, the password setting on and off and after an app restart, many quick taps on start and stop | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot and a joined Wi-Fi; with **Require a password** on, a wrong and a missing login and private addresses refused | pass |
-| `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted | pass |
+| `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
-| `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS** | pass |
+| `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
 | A real phone | see below | works, with one open point |
 
 **The real phone.** One Android phone, with its own hotspot and **Use my phone's hotspot or
@@ -80,7 +80,8 @@ through the app alone all worked.
 - on the real phone: whether it was on mobile data or on Wi-Fi during the test, its
   Android version, **Create a hotspot**, the screen being off, UDP, and whole-computer mode
 - whole-computer mode on a real Mac, and on a Linux desktop outside a container
-- anything at all on Windows
+- anything at all on Windows. That includes Ctrl-C after piped input, Windows PowerShell 5.1,
+  and network adapters with names like "以太网"
 - the GitHub Actions workflow in `.github/workflows/test.yml`. It includes the Windows
   checks and has not run yet.
 - these steps of the README: installing the app from the download page, building it in
@@ -104,7 +105,9 @@ through the app alone all worked.
 6. While connected, stop sharing on the phone: nothing may load until you press Ctrl-C,
    and `./tether.sh status` must say that the phone does not answer.
 7. Steps 4 to 6 on Windows 11, with `Get-DnsClientServerAddress` and
-   `Get-NetAdapterBinding -ComponentID ms_tcpip6`, and killing it in Task Manager.
+   `Get-NetAdapterBinding -ComponentID ms_tcpip6`, and killing it in Task Manager. Then
+   step 4 once more with `--qr` and the pairing text from a pipe, in Windows PowerShell 5.1
+   and in PowerShell 7.
 8. While connected, open a DNS leak test page: it may show only resolvers reached
    through the phone.
 

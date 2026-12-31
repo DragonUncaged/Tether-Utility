@@ -39,6 +39,18 @@ them. You can also give them:
 ./tether.sh connect --mode local --qr < file     # read it from a file or a pipe
 ```
 
+PowerShell has no `<`. Use a pipe there:
+
+```powershell
+Get-Content file | powershell -ExecutionPolicy Bypass -File .\tether.ps1 connect --mode local --qr
+```
+
+Windows PowerShell 5.1 changes accents and other special letters in a pipe. If the login
+has any, use `$env:TETHER_QR = Get-Content -Raw -Encoding UTF8 file` and leave out `--qr`.
+
+Do not pipe what `tether.ps1 connect` prints into another command. PowerShell may then
+end it on Ctrl-C before the network settings are back.
+
 Scripts can set `TETHER_PASSWORD` or `TETHER_QR`. A password on the command line is
 not accepted, because other users of the computer can see it there. For the same
 reason do not write `sudo TETHER_PASSWORD=...`; use

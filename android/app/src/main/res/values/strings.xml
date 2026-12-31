@@ -6,9 +6,9 @@
     <string name="intro">Share this phone\'s internet connection with a computer. The computer joins the phone\'s Wi-Fi and connects with the Tether Utility desktop command.</string>
     <string name="method_title">How should the computer reach this phone?</string>
     <string name="method_hotspot">Create a hotspot</string>
-    <string name="method_hotspot_detail">The app starts its own Wi-Fi network. Try this first.</string>
+    <string name="method_hotspot_detail">The app starts its own Wi-Fi network.</string>
     <string name="method_existing">Use my phone\'s hotspot or current Wi-Fi</string>
-    <string name="method_existing_detail">Turn on the hotspot in Android\'s settings first, or have the phone and the computer on the same Wi-Fi.</string>
+    <string name="method_existing_detail">Try this first. Before you start, turn on the hotspot in Android\'s settings, or have the phone and the computer on the same Wi-Fi.</string>
     <string name="start">Start sharing</string>
     <string name="stop">Stop sharing</string>
     <string name="starting">Starting…</string>
