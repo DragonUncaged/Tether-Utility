@@ -7,7 +7,7 @@ Run these in the `desktop` folder. On Windows, write
 |---|---|
 | `connect` | Use the phone for everything on this computer, until Ctrl-C. |
 | `restore` | Put the network settings back after a crash, a kill or a restart. |
-| `status` | Show whether you are connected, whether the phone still answers, and whether anything needs restoring. |
+| `status` | Show whether you are connected, whether the phone still answers as far as it can tell, and whether anything needs restoring. |
 | `help` | Show all options. |
 | `scan`, `probe`, `config`, `qr` | For troubleshooting. `help` explains them. |
 

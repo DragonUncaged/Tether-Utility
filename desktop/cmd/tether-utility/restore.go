@@ -247,6 +247,9 @@ func (s session) report(what string) {
 		return
 	}
 	switch answer := probe.Probe(context.Background(), s.Host, s.Port, 3*time.Second); {
+	case answer.Unreached:
+		// The connection itself may be fine: it is another program, with other rights.
+		say("Not sure: this command cannot reach the phone at %s. If pages load, all is well and only this command is kept away from it. If they do not, the phone does not answer.", phone)
 	case !answer.OK:
 		say("No connection: the phone at %s does not answer. Until it does, %s has no internet.", phone, what)
 	case answer.AuthRequired == s.NoLogin:

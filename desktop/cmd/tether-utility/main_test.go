@@ -517,7 +517,13 @@ func TestStatusAsksThePhone(t *testing.T) {
 	s.NoLogin = false
 	write()
 	phone.Close()
-	check("when the phone has stopped sharing", "No connection:", "does not answer")
+	check("when the phone has stopped sharing", "No connection:", "does not answer", "has no internet")
+	s.Host = "255.255.255.255" // nothing can connect there, and nothing is sent
+	write()
+	check("when the command cannot look", "Not sure:", "If pages load, all is well")
+	if _, out := capture(t, "", "status"); strings.Contains(out, "no internet") {
+		t.Errorf("it claims what it cannot know:\n%s", out)
+	}
 }
 
 // pace sets how often watch looks at the phone, for one test.
