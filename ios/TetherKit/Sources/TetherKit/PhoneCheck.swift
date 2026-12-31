@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// Why connecting did not work. Travels from the extension to the app as an NSError.
-public enum TunnelFailure: Int, Error, CaseIterable, CustomNSError, Sendable {
+public enum TunnelFailure: Int, Error, CaseIterable, Codable, CustomNSError, Sendable {
     /// Started from iOS's Settings, where nobody can enter the login.
     case missingDetails = 1
     case notOnPhonesNetwork

@@ -42,29 +42,32 @@ private final class Echo {
     /// The Swift server's own tests have these in Swift. Here a process of its own
     /// keeps the engine's descriptors apart from the test's.
     init() throws {
-        port = TestPhone.freePort()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = ["-I", "-c", """
         import socket, sys, threading
-        port = \(port)
         def tcp(c):
             with c:
                 while d := c.recv(65536): c.sendall(d)
-        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("127.0.0.1", port))
+        while True: # until a port is free for both
+            s = socket.create_server(("127.0.0.1", 0), backlog=512); port = s.getsockname()[1]
+            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try: u.bind(("127.0.0.1", port)); break
+            except OSError: s.close()
         def udp():
             while True:
                 d, a = u.recvfrom(65536); u.sendto(d, a)
         def quit(): sys.stdin.read(); import os; os._exit(0)
         threading.Thread(target=quit, daemon=True).start()
         threading.Thread(target=udp, daemon=True).start()
-        s = socket.create_server(("127.0.0.1", port), backlog=512); print("ready", flush=True)
+        print(port, flush=True)
         while True: threading.Thread(target=tcp, args=(s.accept()[0],), daemon=True).start()
         """]
         process.standardInput = input
         let output = Pipe()
         process.standardOutput = output
         try process.run()
-        _ = output.fileHandleForReading.availableData // "ready"
+        let line = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+        port = try #require(Int(line.trimmingCharacters(in: .newlines)))
     }
 
     deinit { process.terminate() }
@@ -256,6 +259,15 @@ struct EngineTests {
         let start = monotonicTime()
         for _ in 0..<20 { try FakeDevice(phone.details).engine.stop() }
         #expect(monotonicTime() - start < 5)
+    }
+
+    @Test func startsAgainAfterEndingByItself() throws {
+        let phone = try TestPhone(port: TestPhone.freePort())
+        let ended = DispatchSemaphore(value: 0)
+        let broken = try TunnelEngine(hev, config: "nonsense", receive: { _ in }, failed: { ended.signal() })
+        #expect(ended.wait(timeout: .now() + 5) == .success)
+        broken.stop()
+        #expect(try !FakeDevice(phone.details).lookUp("again.test").bytes.isEmpty)
     }
 
     @Test func staysWellBelowTheMemoryOfAnExtension() throws {

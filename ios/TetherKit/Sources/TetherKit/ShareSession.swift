@@ -105,19 +105,3 @@ public struct ShareStatus: Equatable, Codable, Sendable {
     public var login: Credentials
     public var stats: ShareStats
 }
-
-/// What the extension is doing. The app asks for it while it is on screen.
-public enum TunnelStatus: Equatable, Codable, Sendable {
-    /// `problem` is what is wrong with the phone right now, if anything.
-    case connected(traffic: TunnelEngine.Traffic, problem: Int?)
-    case sharing(ShareStatus)
-}
-
-/// How the app and the extension name things to each other.
-public enum TunnelKeys {
-    public static let mode = "mode"
-    public static let share = "share"
-    public static let connect = "connect"
-    public static let port = "port"
-    public static let details = "details"
-}

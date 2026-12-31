@@ -44,6 +44,7 @@ public final class TunnelEngine: @unchecked Sendable {
     private let lock = NSLock()
     private var counters = Traffic() // guarded by lock
     private var stopping = false // guarded by lock
+    private var over = false // guarded by lock
 
     public var traffic: Traffic { lock.withLock { counters } }
 
@@ -73,7 +74,11 @@ public final class TunnelEngine: @unchecked Sendable {
             _ = library.run(Array(config.utf8), engineFD)
             close(engineFD)
             ended.signal()
-            if !lock.withLock({ stopping }) { failed() }
+            let expected = lock.withLock { () -> Bool in
+                over = true
+                return stopping
+            }
+            if !expected { failed() }
         }
         thread.name = "engine"
         thread.stackSize = 512 * 1024
@@ -126,12 +131,13 @@ public final class TunnelEngine: @unchecked Sendable {
 
     /// Ends the engine and waits for it. Its open connections are cut.
     public func stop() {
-        let first = lock.withLock { () -> Bool in
+        let (first, running) = lock.withLock { () -> (Bool, Bool) in
             defer { stopping = true }
-            return !stopping
+            return (!stopping, !over)
         }
         guard first else { return }
-        library.quit()
+        // Without an engine to stop, this would stop the next one as soon as it starts.
+        if running { library.quit() }
         _ = ended.wait(timeout: .now() + 5)
         source.cancel()
     }

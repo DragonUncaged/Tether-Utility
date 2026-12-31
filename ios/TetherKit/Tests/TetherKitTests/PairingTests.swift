@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import Testing
 @testable import TetherKit
@@ -27,6 +28,16 @@ struct PairingTests {
     @Test func writesExactlyWhatTheAndroidAppWrites() throws {
         let text = String(decoding: try fixture("testdata/qr/from-phone.json"), as: UTF8.self)
         #expect(try sample.encoded() == text.trimmingCharacters(in: .newlines))
+    }
+
+    @Test func makesAQRCodeThatReadsBackTheSame() throws {
+        let code = try #require(sample.qrCode())
+        // As a camera would see it: larger, on white.
+        let image = CIImage(cgImage: code).samplingNearest().transformed(by: .init(scaleX: 8, y: 8))
+        let paper = CIImage(color: .white).cropped(to: image.extent.insetBy(dx: -40, dy: -40))
+        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)
+        let found = detector?.features(in: image.composited(over: paper)).first as? CIQRCodeFeature
+        #expect(found?.messageString == (try sample.encoded()))
     }
 
     @Test func readsTheExampleInTheSchema() throws {
