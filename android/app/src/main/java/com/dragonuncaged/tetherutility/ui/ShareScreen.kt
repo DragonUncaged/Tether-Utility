@@ -1,49 +1,27 @@
 package com.dragonuncaged.tetherutility.ui
 
-import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -54,64 +32,29 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.qrModules
+import com.dragonuncaged.tetherutility.share.LimitsForm
 import com.dragonuncaged.tetherutility.share.Method
 import com.dragonuncaged.tetherutility.share.ShareError
 import com.dragonuncaged.tetherutility.share.ShareState
 
+/** What the "Share" tab shows, without the button at the bottom. */
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val colors = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colors, content = content)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ShareScreen(
+fun ShareContent(
     state: ShareState,
-    onStart: (Method) -> Unit,
-    onStop: () -> Unit,
+    method: Method,
+    onMethod: (Method) -> Unit,
+    limits: LimitsForm,
+    onLimits: (LimitsForm) -> Unit,
     onCopy: (String) -> Unit,
     onSettings: (ShareError) -> Unit,
-) {
-    var method by rememberSaveable { mutableStateOf(Method.HOTSPOT) }
-    Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) },
-        bottomBar = {
-            Surface(tonalElevation = 2.dp) {
-                val button = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)
-                if (state is ShareState.Stopped) {
-                    Button(onClick = { onStart(method) }, button) { Text(stringResource(R.string.start)) }
-                } else {
-                    val red = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)
-                    Button(onStop, button, colors = red) { Text(stringResource(R.string.stop)) }
-                }
-            }
-        },
-    ) { padding ->
-        Column(
-            Modifier.fillMaxWidth().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            Arrangement.spacedBy(16.dp),
-            Alignment.CenterHorizontally,
-        ) {
-            when (state) {
-                is ShareState.Stopped -> Stopped(state, method, { method = it }, onSettings)
-                is ShareState.Starting -> Starting(state)
-                is ShareState.Sharing -> Sharing(state, onCopy)
-            }
-        }
-    }
+) = when (state) {
+    is ShareState.Stopped -> Stopped(state, method, onMethod, limits, onLimits, onSettings)
+    is ShareState.Starting -> Starting(state)
+    is ShareState.Sharing -> Sharing(state, onCopy)
 }
 
 @Composable
@@ -119,6 +62,8 @@ private fun Stopped(
     state: ShareState.Stopped,
     method: Method,
     onMethod: (Method) -> Unit,
+    limits: LimitsForm,
+    onLimits: (LimitsForm) -> Unit,
     onSettings: (ShareError) -> Unit,
 ) {
     state.error?.let { ErrorCard(it, onSettings) }
@@ -133,11 +78,29 @@ private fun Stopped(
             }
         }
     }
-    Text(
-        stringResource(R.string.carrier_note),
+    Section(stringResource(R.string.limits_title)) {
+        Limit(R.string.limit_devices, R.string.limit_devices_wrong, limits.devices, limits.devicesAreWrong) {
+            onLimits(limits.copy(devices = it))
+        }
+        Limit(R.string.limit_data, R.string.limit_data_wrong, limits.gigabytes, limits.gigabytesAreWrong) {
+            onLimits(limits.copy(gigabytes = it))
+        }
+    }
+    Note(stringResource(R.string.carrier_note))
+}
+
+@Composable
+private fun Limit(label: Int, problem: Int, value: String, isWrong: Boolean, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value,
+        onChange,
         Modifier.fillMaxWidth(),
-        MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall,
+        label = { Text(stringResource(label)) },
+        placeholder = { Text(stringResource(R.string.no_limit)) },
+        supportingText = if (isWrong) ({ Text(stringResource(problem)) }) else null,
+        isError = isWrong,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        singleLine = true,
     )
 }
 
@@ -151,11 +114,7 @@ private fun Choice(selected: Boolean, title: Int, detail: Int, onSelect: () -> U
         RadioButton(selected, onClick = null)
         Column {
             Text(stringResource(title))
-            Text(
-                stringResource(detail),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
+            Note(stringResource(detail))
         }
     }
 }
@@ -163,6 +122,7 @@ private fun Choice(selected: Boolean, title: Int, detail: Int, onSelect: () -> U
 @Composable
 private fun ErrorCard(error: ShareError, onSettings: (ShareError) -> Unit) {
     val message = when (error) {
+        ShareError.CONNECTED -> R.string.error_connected
         ShareError.PERMISSION -> R.string.error_permission
         ShareError.LOCATION_OFF -> R.string.error_location_off
         ShareError.HOTSPOT_FAILED -> R.string.error_hotspot_failed
@@ -171,20 +131,16 @@ private fun ErrorCard(error: ShareError, onSettings: (ShareError) -> Unit) {
         ShareError.NO_NETWORK -> R.string.error_no_network
         ShareError.NETWORK_LOST -> R.string.error_network_lost
         ShareError.PROXY -> R.string.error_proxy
+        ShareError.DATA_LIMIT -> R.string.error_data_limit
     }
     val settings = when (error) {
         ShareError.PERMISSION -> R.string.open_app_settings
         ShareError.LOCATION_OFF -> R.string.open_location_settings
-        ShareError.PROXY -> null
+        ShareError.CONNECTED, ShareError.PROXY, ShareError.DATA_LIMIT -> null
         else -> R.string.open_wifi_settings
     }
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer)) {
-        Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp)) {
-            Text(stringResource(message))
-            if (settings != null) {
-                TextButton({ onSettings(error) }, Modifier.align(Alignment.End)) { Text(stringResource(settings)) }
-            }
-        }
+    Problem(stringResource(message)) {
+        if (settings != null) TextButton({ onSettings(error) }) { Text(stringResource(settings)) }
     }
 }
 
@@ -201,13 +157,12 @@ private fun Sharing(state: ShareState.Sharing, onCopy: (String) -> Unit) {
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
 
     Section(stringResource(R.string.sharing_on)) {
-        Detail(R.string.devices, state.stats.devices.toString())
-        Detail(R.string.data_used, size(state.stats.bytesUp + state.stats.bytesDown))
-        Text(
-            stringResource(R.string.data_detail, size(state.stats.bytesUp), size(state.stats.bytesDown)),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
+        @Composable
+        fun of(value: String, limit: String?) =
+            if (limit == null) value else stringResource(R.string.used_of_limit, value, limit)
+        Detail(R.string.devices, of(state.stats.devices.toString(), state.limits.devices?.toString()))
+        Detail(R.string.data_used, of(size(state.stats.bytesUp + state.stats.bytesDown), state.limits.bytes?.let(::size)))
+        Note(stringResource(R.string.data_detail, size(state.stats.bytesUp), size(state.stats.bytesDown)))
     }
     val wifi = pairing.wifi
     if (wifi != null) {
@@ -222,6 +177,7 @@ private fun Sharing(state: ShareState.Sharing, onCopy: (String) -> Unit) {
     }
     val text = remember(pairing) { pairing.encode() }
     Section(stringResource(R.string.step_connect)) {
+        Note(stringResource(R.string.step_connect_detail))
         Detail(R.string.address, pairing.socks.host)
         Detail(R.string.port, pairing.socks.port.toString())
         Detail(R.string.username, pairing.socks.auth.user)
@@ -229,29 +185,7 @@ private fun Sharing(state: ShareState.Sharing, onCopy: (String) -> Unit) {
         OutlinedButton({ onCopy(text) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.copy_pairing)) }
     }
     QrCode(text)
-    Text(
-        stringResource(R.string.qr_note),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall,
-    )
-}
-
-@Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
-    }
-}
-
-@Composable
-private fun Detail(label: Int, value: String) {
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
-        Text(stringResource(label), Modifier.weight(2f), MaterialTheme.colorScheme.onSurfaceVariant)
-        SelectionContainer(Modifier.weight(3f)) { Text(value, fontFamily = FontFamily.Monospace) }
-    }
+    Note(stringResource(R.string.qr_note))
 }
 
 /** Black on white in the dark theme too, because many scanners need that. */

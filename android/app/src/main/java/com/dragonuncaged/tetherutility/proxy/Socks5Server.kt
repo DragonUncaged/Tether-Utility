@@ -31,6 +31,9 @@ data class Limits(
     val idleTimeout: Int = 300_000,
     val udpIdleTimeout: Int = 120_000,
     val deviceLinger: Long = 30_000,
+    val devices: Int = Int.MAX_VALUE,
+    /** Up and down together. When they are used up, nothing passes any more. */
+    val bytes: Long = Long.MAX_VALUE,
 )
 
 data class ProxyStats(
@@ -69,16 +72,18 @@ class Socks5Server(
     private val open: MutableSet<Closeable> = ConcurrentHashMap.newKeySet()
     private val connections = AtomicInteger()
     private val handshakes = AtomicInteger()
-    private val bytesUp = AtomicLong()
-    private val bytesDown = AtomicLong()
-    private val devices = Devices(limits.deviceLinger, now)
+    private val traffic = Traffic(limits.bytes)
+    private val devices = Devices(limits.deviceLinger, limits.devices, now)
 
     /** Port the server listens on, once [start] has returned. */
     val port: Int get() = listener?.localPort ?: 0
 
     val isRunning: Boolean get() = !stopped && listener?.isClosed == false
 
-    fun stats() = ProxyStats(devices.count(), connections.get(), bytesUp.get(), bytesDown.get())
+    fun stats() = ProxyStats(devices.count(), connections.get(), traffic.up, traffic.down)
+
+    /** True once [Limits.bytes] is used up. */
+    val isUsedUp: Boolean get() = traffic.isUsedUp
 
     /** Starts listening on [port], or on a free port for 0. Returns at once. */
     @Throws(IOException::class)
@@ -156,8 +161,9 @@ class Socks5Server(
                 val output = client.getOutputStream()
                 if (!login(input, output)) return
                 handshakeDone()
-                device = client.inetAddress.also(devices::opened)
-                request(client, input, output)
+                val welcome = devices.opened(client.inetAddress)
+                if (welcome) device = client.inetAddress
+                request(client, input, output, welcome)
             }
         } catch (_: Throwable) {
             // The client went away or did not keep to the protocol. Or the phone has
@@ -186,7 +192,7 @@ class Socks5Server(
         return ok
     }
 
-    private fun request(client: Socket, input: DeadlineReader, output: OutputStream) {
+    private fun request(client: Socket, input: DeadlineReader, output: OutputStream, welcome: Boolean) {
         val head = input.bytes(4)
         if (head[0].toInt() != VERSION) return
         val target = when (head[3].toInt()) {
@@ -195,6 +201,7 @@ class Socks5Server(
             ATYP_DOMAIN -> Target(null, String(input.bytes(input.byte()), Charsets.UTF_8), input.port())
             else -> return output.write(reply(REP_ADDRESS_NOT_SUPPORTED))
         }
+        if (!welcome) return output.write(reply(REP_NOT_ALLOWED)) // one device too many
         when (head[1].toInt()) {
             CMD_CONNECT -> connect(client, output, target)
             CMD_UDP_ASSOCIATE -> associate(client, output, target.port)
@@ -247,8 +254,8 @@ class Socks5Server(
         val lastActive = AtomicLong(now())
         client.soTimeout = limits.idleTimeout
         server.soTimeout = limits.idleTimeout
-        val upload = threads.submit { pump(client, server, bytesUp, lastActive) }
-        pump(server, client, bytesDown, lastActive)
+        val upload = threads.submit { pump(client, server, traffic::up, lastActive) }
+        pump(server, client, traffic::down, lastActive)
         try {
             upload.get()
         } catch (_: Exception) {
@@ -260,7 +267,7 @@ class Socks5Server(
      * Copies one direction. At the end of the data it closes only the sending half
      * of [to], so the other direction can finish. Any error ends both.
      */
-    private fun pump(from: Socket, to: Socket, counter: AtomicLong, lastActive: AtomicLong) {
+    private fun pump(from: Socket, to: Socket, mayPass: (Int) -> Boolean, lastActive: AtomicLong) {
         try {
             val input = from.getInputStream()
             val output = to.getOutputStream()
@@ -274,8 +281,8 @@ class Socks5Server(
                     continue
                 }
                 if (n < 0) break
+                if (!mayPass(n)) throw IOException("the data limit is used up")
                 output.write(buffer, 0, n)
-                counter.addAndGet(n.toLong())
                 lastActive.set(now())
             }
             to.shutdownOutput()
@@ -290,7 +297,7 @@ class Socks5Server(
             UdpRelay(
                 address, client.inetAddress, clientPort,
                 find = { host, name, port -> addresses(Target(host, name, port)).firstOrNull() },
-                bytesUp, bytesDown, now,
+                traffic, now,
             )
         } catch (_: IOException) {
             return output.write(reply(REP_GENERAL_FAILURE))

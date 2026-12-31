@@ -17,9 +17,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.dragonuncaged.tetherutility.R
+import com.dragonuncaged.tetherutility.connect.ConnectService
+import com.dragonuncaged.tetherutility.connect.ConnectState
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.proxy.Credentials
 import com.dragonuncaged.tetherutility.proxy.InternetOnly
+import com.dragonuncaged.tetherutility.proxy.Limits
 import com.dragonuncaged.tetherutility.proxy.Socks5Server
 import com.dragonuncaged.tetherutility.proxy.Subnet
 import com.dragonuncaged.tetherutility.ui.MainActivity
@@ -43,6 +46,7 @@ class ShareService : LifecycleService() {
     private var server: Socks5Server? = null
     private var work: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var limits = ShareLimits()
     private var lastStartId = 0
 
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
@@ -55,6 +59,10 @@ class ShareService : LifecycleService() {
                 // Android insists on the notification even if there is nothing to do.
                 showNotification(getString(R.string.starting))
                 if (state.value is ShareState.Stopped) {
+                    limits = ShareLimits(
+                        intent.getIntExtra(EXTRA_DEVICES, 0).takeIf { it > 0 },
+                        intent.getLongExtra(EXTRA_BYTES, 0).takeIf { it > 0 },
+                    )
                     start(if (intent.getBooleanExtra(EXTRA_HOTSPOT, true)) Method.HOTSPOT else Method.EXISTING)
                 }
             }
@@ -72,6 +80,7 @@ class ShareService : LifecycleService() {
     }
 
     private fun start(method: Method) {
+        if (ConnectService.state.value !is ConnectState.Stopped) return finish(ShareError.CONNECTED)
         mutableState.value = ShareState.Starting(method)
         when (method) {
             Method.EXISTING -> work = lifecycleScope.launch {
@@ -122,6 +131,7 @@ class ShareService : LifecycleService() {
             credentials,
             InternetOnly(::localNetworks),
             peers = { it in point.subnet },
+            limits = Limits(devices = limits.devices ?: Int.MAX_VALUE, bytes = limits.bytes ?: Long.MAX_VALUE),
         )
         server = proxy
         val open = withContext(Dispatchers.IO) {
@@ -145,11 +155,12 @@ class ShareService : LifecycleService() {
                 proxy.port,
                 PairingPayload.Auth(credentials.user, credentials.pass),
             ),
+            quota = limits.devices?.let(PairingPayload::Quota),
         )
         var shownDevices = -1
         while (true) {
             val stats = proxy.stats()
-            mutableState.value = ShareState.Sharing(pairing, stats)
+            mutableState.value = ShareState.Sharing(pairing, limits, stats)
             if (stats.devices != shownDevices) {
                 shownDevices = stats.devices
                 showNotification(resources.getQuantityString(R.plurals.notification_devices, shownDevices, shownDevices))
@@ -159,6 +170,7 @@ class ShareService : LifecycleService() {
             if (now.none { it.name == point.interfaceName && point.subnet in it.subnets }) {
                 return finish(if (wifi != null) ShareError.HOTSPOT_STOPPED else ShareError.NETWORK_LOST)
             }
+            if (proxy.isUsedUp) return finish(ShareError.DATA_LIMIT)
             if (!proxy.isRunning) return finish(ShareError.PROXY)
         }
     }
@@ -239,6 +251,8 @@ class ShareService : LifecycleService() {
         private const val ACTION_START = "start"
         private const val ACTION_STOP = "stop"
         private const val EXTRA_HOTSPOT = "hotspot"
+        private const val EXTRA_DEVICES = "devices"
+        private const val EXTRA_BYTES = "bytes"
         private const val CHANNEL = "sharing"
         private const val NOTIFICATION_ID = 1
         private const val HOTSPOT_TIMEOUT = 45_000L
@@ -248,11 +262,13 @@ class ShareService : LifecycleService() {
         private val mutableState = MutableStateFlow<ShareState>(ShareState.Stopped())
         val state: StateFlow<ShareState> = mutableState.asStateFlow()
 
-        fun start(context: Context, method: Method) = ContextCompat.startForegroundService(
+        fun start(context: Context, method: Method, limits: ShareLimits) = ContextCompat.startForegroundService(
             context,
             Intent(context, ShareService::class.java)
                 .setAction(ACTION_START)
-                .putExtra(EXTRA_HOTSPOT, method == Method.HOTSPOT),
+                .putExtra(EXTRA_HOTSPOT, method == Method.HOTSPOT)
+                .putExtra(EXTRA_DEVICES, limits.devices ?: 0)
+                .putExtra(EXTRA_BYTES, limits.bytes ?: 0L),
         )
 
         fun stop(context: Context) {

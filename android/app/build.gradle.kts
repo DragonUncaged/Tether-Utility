@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -7,10 +8,30 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// The engine that turns a VPN's packets into SOCKS5 connections, built from source.
+// To update it, change both lines; the hash is on the project's release page.
+val engineVersion = "2.21.0"
+val engineSha256 = "c44024187f71ddcda046e719aae4176db53838601c0b76e92457046ef56c59fc"
+
+// The owner's key for release builds, from environment variables or from
+// android/keystore.properties. Without one a release build stays unsigned.
+val signingKeys = listOf("TETHER_KEYSTORE", "TETHER_KEYSTORE_PASSWORD", "TETHER_KEY_ALIAS", "TETHER_KEY_PASSWORD")
+val signingFile = Properties().apply {
+    providers.fileContents(rootProject.layout.projectDirectory.file("keystore.properties")).asText.orNull
+        ?.let { load(it.reader()) }
+}
+val signing = signingKeys.mapNotNull { key ->
+    (providers.environmentVariable(key).orNull ?: signingFile.getProperty(key))?.takeIf(String::isNotEmpty)?.let { key to it }
+}.toMap()
+if (signing.isNotEmpty() && signing.size < signingKeys.size) {
+    throw GradleException("To sign a release, also set ${(signingKeys - signing.keys).joinToString()}")
+}
+
 android {
     namespace = "com.dragonuncaged.tetherutility"
     compileSdk = 36
     buildToolsVersion = "35.0.0"
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.dragonuncaged.tetherutility"
@@ -18,6 +39,23 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+    }
+
+    if (signing.isNotEmpty()) {
+        signingConfigs.create("release") {
+            storeFile = rootProject.file(signing.getValue("TETHER_KEYSTORE"))
+            storePassword = signing.getValue("TETHER_KEYSTORE_PASSWORD")
+            keyAlias = signing.getValue("TETHER_KEY_ALIAS")
+            keyPassword = signing.getValue("TETHER_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     compileOptions {
@@ -43,6 +81,28 @@ android {
     }
 }
 
+val fetchEngine by tasks.registering(FetchEngine::class) {
+    url = "https://github.com/heiher/hev-socks5-tunnel/releases/download/$engineVersion/hev-socks5-tunnel-$engineVersion.tar.xz"
+    sha256 = engineSha256
+    source = layout.buildDirectory.dir("engine/source")
+}
+val buildEngine by tasks.registering(BuildEngine::class) {
+    source = fetchEngine.flatMap { it.source }
+    jni = layout.projectDirectory.dir("src/main/jni")
+    abis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+    minSdk = android.defaultConfig.minSdk
+    ndkVersion = android.ndkVersion
+    ndk = androidComponents.sdkComponents.ndkDirectory
+}
+val collectLicences by tasks.registering(CollectLicences::class) {
+    source = fetchEngine.flatMap { it.source }
+    others = rootProject.layout.projectDirectory.dir("licences")
+}
+androidComponents.onVariants { variant ->
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(buildEngine, BuildEngine::libraries)
+    variant.sources.assets?.addGeneratedSourceDirectory(collectLicences, CollectLicences::assets)
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17
@@ -53,6 +113,9 @@ kotlin {
 dependencies {
     implementation(libs.androidx.core)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
     implementation(libs.androidx.lifecycle.compose)
     implementation(libs.androidx.lifecycle.service)
     implementation(platform(libs.compose.bom))
