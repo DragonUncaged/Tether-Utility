@@ -107,7 +107,7 @@ On 30 and 31 December 2026 and 1 January 2027, on a Mac with Apple silicon:
 | The update | version 0.1.2 (11), signed and shrunk, installed over 0.1.1 (10) on an Android 15 **emulator**: the login, the device limit and the chosen device are still there. The licences and both links for the iPhone open | pass |
 | The VPN | Android 15 **emulator**, against a stand-in for the phone at the gateway: VPN refused, no phone there, no Wi-Fi, the phone on another port, a typed address, a phone with and without a login, wrong password, a password full of special characters, HTTP, HTTPS, DNS. No packet around the VPN except from Android and the system apps it exempts (see below), IPv6 included, also with mobile data on and the other phone or the Wi-Fi gone. Ending it from the app, the notification and Android's settings; "Block connections without VPN" with the app killed. An earlier version, with a typed address and always a login, also on Android 8.0 | pass |
 | The app at rest | Android 15 **emulator**, sharing in the background with no device connected, for 45 seconds: its threads ran 5 times, all of them Android's own housekeeping. Before the app waited for events it was 571 times. A device that has gone leaves the count after 90 seconds, in the background too. Version 0.1.2 (11), shrunk, in three rounds of 45 seconds: 1 or 2 times, and about 35 MB of memory | pass |
-| Release build | shrunk, signed with a debug key: both tests above on Android 15, with an earlier version. With this one they were cut short by a bad internet connection | pass, then incomplete |
+| Release build | shrunk, signed with a debug key. An earlier version: **Phone to phone** and **The VPN** on Android 15. A later one: both cut short by a bad internet connection. Version 0.1.2 (11): see the rows above that name it. **The VPN** is not one of them | pass, then incomplete |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, a normal user typing the admin password in a terminal, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
 | `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input. As it is in the download, without the source and in a folder with a space in its name, with PowerShell 7 **on Linux**: `status`, `help`, and the message when the program is missing | pass |
@@ -242,7 +242,8 @@ through the app alone all worked.
   or Bluetooth, and a second phone that is refused because of the device limit
 - a release signed with a key of your own, installed over an older one. Version 0.1.2 over 0.1.1 was, with the debug key of both
 - on GitHub: the job `android-emulator` since the repairs in `scripts/test-android-emulator.sh`.
-  Both of its tests passed there before them, on the main branch on 31 December 2026. An earlier
+  `TestAndroidConnect` and `TestAndroidPhones` passed there before them, on the main branch on 31
+  December 2026. `TestAndroidBackground` is newer than that. An earlier
   run failed: one emulator had no mobile data, another one no way out through its Wi-Fi. The two
   faults come and go, so a failure does not count yet; see the comment in the workflow.
 - the downloads from the real release page. GitHub's check takes them from the

@@ -1,7 +1,7 @@
 # Troubleshooting
 
-**Android does not install the app.** An older copy may be in the way: debug builds from
-different computers have different keys. Uninstall the old one first. If Android asks whether your
+**Android does not install the app.** An older copy may be in the way: builds from
+different computers usually have different keys. Uninstall the old one first. If Android asks whether your
 browser may install apps, allow it.
 
 **The download of the command fails or stops halfway.** Then the lines after it run all the same, with

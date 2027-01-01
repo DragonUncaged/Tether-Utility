@@ -210,7 +210,7 @@ jobs:
           path: android/app/build/reports
           retention-days: 7
 
-  # Two linked emulators. Both tests passed on the main branch on 31 December 2026, before
+  # Two linked emulators. The first two tests passed on the main branch on 31 December 2026, before
   # the repairs in scripts/test-android-emulator.sh. An earlier run failed: one emulator had
   # no mobile data, another one no way out through its Wi-Fi. The two faults come and go, so
   # for now a failure informs but does not block. Remove continue-on-error once all tests

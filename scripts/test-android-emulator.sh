@@ -1,8 +1,9 @@
 #!/bin/sh
 # Tests the Android app on emulators of its own: one phone uses the internet of
-# another one, and one shares without the app on the screen. Needs Go, a JDK 17 and ANDROID_HOME with the emulator and the
-# system image below. The emulators live in a temporary folder and are gone
-# afterwards; ones that are running already are left alone.
+# another one, and one shares without the app on the screen. Needs Go, a JDK 17
+# and ANDROID_HOME with the emulator and the system image below. The emulators
+# live in a temporary folder and are gone afterwards; ones that are running
+# already are left alone.
 #
 #   scripts/test-android-emulator.sh             the debug build
 #   scripts/test-android-emulator.sh app.apk     this file, for example a release
