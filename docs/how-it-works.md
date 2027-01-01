@@ -86,7 +86,7 @@ use is listed under this app.
 | Windows | 10 and 11, x64 and ARM64 |
 | Traffic | TCP and UDP over IPv4, and names resolved through the phone. While connected, IPv6 is switched off and `ping` does not work. |
 
-The app is a debug build: there is no signed release yet. The command is a ready-made
+The app to download is a small release build. The command is a ready-made
 download for each system: `tether.sh` or `tether.ps1`, and next to it the program that it
 starts. Neither is signed by Apple or Microsoft. In a copy of the code there is no program,
 so there the scripts [build it with Go](build.md#mac-and-linux-command).
@@ -171,6 +171,21 @@ used, 172.20.10.1.
 - The app never shares over a USB cable or Bluetooth.
 - You can leave the app or turn off the screen while sharing. A notification stays,
   with a button to stop.
+- **Share internet**, a button for Android's quick settings, starts and stops sharing without the app
+  on the screen. Add it there with the pencil. Share once in the app first. When sharing cannot
+  start, because the hotspot is off for example, the button opens the app, which says what to do. A locked
+  phone has to be unlocked to start, but not to stop.
+- If Android ends the app while it shares, for example for lack of memory, Android starts it again
+  after a second, or later if that happens often. It then shares at the same address and port, with the same
+  settings. The devices lose the connections they had open. It does not come back after you have
+  stopped it, when the hotspot has gone off or has another address, or more than 3 times in an hour.
+- From Android 12 on, Android may refuse to let it come back. On an emulator with Android 15 it came back in 16 of 16
+  trials, but not in two runs of the whole test. Once Android had refused it; the other time the reason is not known.
+  It does not refuse an app that is left out of battery saving. The app
+  asks about that once, and the setting is under **Advanced**.
+- A phone that uses another phone's internet does not connect again by itself if Android ends the app. It
+  then uses its own internet, unless you have turned on the two settings
+  [above](#phone-to-phone).
 - **Connection details** has the address, the port, a QR code and **Copy pairing text**.
   Both of those hold the username and password too, if the app asks for them.
 - `connect` first looks for the phone at this computer's gateway, which is where it is on

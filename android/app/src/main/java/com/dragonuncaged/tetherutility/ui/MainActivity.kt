@@ -11,6 +11,7 @@ import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.PersistableBundle
 import android.provider.Settings
 import android.widget.Toast
@@ -22,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts.StartActivityFo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,10 +44,11 @@ import com.dragonuncaged.tetherutility.connect.Target
 import com.dragonuncaged.tetherutility.connect.isNearOthers
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.share.LimitsForm
+import com.dragonuncaged.tetherutility.share.LimitsStore
 import com.dragonuncaged.tetherutility.share.LoginSetting
-import com.dragonuncaged.tetherutility.share.ShareLimits
 import com.dragonuncaged.tetherutility.share.ShareService
 import com.dragonuncaged.tetherutility.share.ShareState
+import com.dragonuncaged.tetherutility.share.settings
 import com.dragonuncaged.tetherutility.share.watchHotspot
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -56,6 +59,13 @@ class MainActivity : ComponentActivity() {
     private var login by mutableStateOf(LoginSetting())
     private var hotspot by mutableStateOf<Boolean?>(null)
     private var version = ""
+
+    /** Whether Android leaves the app out of battery saving, and whether the user was asked about that. */
+    private var unrestricted by mutableStateOf(true)
+    private var batteryAsked by mutableStateOf(true)
+
+    /** How often the quick settings button has sent the user here. */
+    private var sentHere by mutableIntStateOf(0)
 
     private var showScanner: () -> Unit = {}
 
@@ -78,9 +88,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         pendingTarget = savedInstanceState?.getString(PENDING_TARGET)?.let(Json::decodeFromString)
         login = ShareService.loginStore(this).load()
+        batteryAsked = settings.getBoolean(BATTERY_ASKED, false)
+        if (savedInstanceState == null) noticeTile(intent)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 ConnectService.look()
+                unrestricted = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
                 watchHotspot(this@MainActivity).collect { hotspot = it }
             }
         }
@@ -95,6 +108,15 @@ class MainActivity : ComponentActivity() {
         outState.putString(PENDING_TARGET, pendingTarget?.let(Json::encodeToString))
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        noticeTile(intent)
+    }
+
+    private fun noticeTile(intent: Intent) {
+        if (intent.action == ACTION_SHARE) sentHere++
+    }
+
     @Composable
     private fun App() {
         val share by ShareService.state.collectAsStateWithLifecycle()
@@ -107,6 +129,7 @@ class MainActivity : ComponentActivity() {
         // The phone does one job at a time, so while it does one there is no way to the other.
         val connecting = connect !is ConnectState.Stopped
         LaunchedEffect(connecting) { if (connecting) place = Place.CONNECT }
+        LaunchedEffect(sentHere) { if (sentHere > 0) place = Place.START }
         val shown = when {
             connecting -> Place.CONNECT
             share !is ShareState.Stopped -> Place.START
@@ -129,29 +152,37 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Share(state: ShareState, onOtherPhone: () -> Unit) {
-        var devices by rememberSaveable { mutableStateOf(settings.getString(DEVICES, null).orEmpty()) }
+        var devices by rememberSaveable { mutableStateOf(limitsStore.load().devices) }
         var device by rememberSaveable {
             val last = settings.getString(OTHER_DEVICE, null)
             mutableStateOf(OtherDevice.entries.find { it.name == last } ?: OtherDevice.MAC_LINUX)
         }
         ShareScreen(
-            state, hotspot, login, LimitsForm(devices), device, version,
+            state, hotspot, login, LimitsForm(devices), device, version, unrestricted, askBattery = !unrestricted && !batteryAsked,
             // The service reads the file, so show only what is in there.
             onLogin = { if (ShareService.loginStore(this).save(it)) login = it },
-            onLimits = { devices = it.devices },
+            onLimits = {
+                devices = it.devices
+                limitsStore.typed(it)
+            },
             onDevice = {
                 device = it
                 settings.edit { putString(OTHER_DEVICE, it.name) }
             },
             onHotspotSettings = ::openHotspotSettings,
             onStart = {
-                settings.edit { putString(DEVICES, devices) }
+                limitsStore.save(LimitsForm(devices))
                 share()
             },
             onStop = { ShareService.stop(this) },
             onCopy = ::copy,
             onPage = ::openPage,
             onOtherPhone = onOtherPhone,
+            onBattery = { yes ->
+                batteryAsked = true
+                settings.edit { putBoolean(BATTERY_ASKED, true) }
+                if (yes) openBatterySettings()
+            },
         )
     }
 
@@ -219,16 +250,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startSharing() {
-        val limits = LimitsForm(settings.getString(DEVICES, null).orEmpty())
-        ShareService.start(this, limits.limits() ?: ShareLimits())
-    }
+    private fun startSharing() = ShareService.start(this)
 
     /** Android has no official way to the hotspot settings, and not every phone has this one. */
-    private fun openHotspotSettings() {
-        for (action in listOf("android.settings.TETHER_SETTINGS", Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS)) {
+    private fun openHotspotSettings() =
+        openFirst(Intent("android.settings.TETHER_SETTINGS"), Intent(Settings.ACTION_WIRELESS_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+
+    /**
+     * This app's page about battery use, or else its page with everything. Up to Android 11 the
+     * choice is in a list of all apps. Android could also ask with a yes and a no, but for that
+     * the app would need one more permission.
+     */
+    private fun openBatterySettings() {
+        val app = "package:$packageName".toUri()
+        val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        openFirst(
+            *if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) arrayOf(list) else emptyArray(),
+            Intent("android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL", app),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+    }
+
+    private fun openFirst(vararg pages: Intent) {
+        for (page in pages) {
             try {
-                return startActivity(Intent(action))
+                return startActivity(page)
             } catch (_: ActivityNotFoundException) {
                 // try the next one
             } catch (_: SecurityException) {
@@ -274,7 +321,8 @@ class MainActivity : ComponentActivity() {
 
     // ---- both
 
-    private val settings by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+    private val settings by lazy { settings(this) }
+    private val limitsStore by lazy { LimitsStore(settings) }
 
     private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
@@ -306,9 +354,12 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(Settings.ACTION_SETTINGS))
     }
 
-    private companion object {
-        const val PENDING_TARGET = "target"
-        const val DEVICES = "devices"
-        const val OTHER_DEVICE = "other_device"
+    companion object {
+        /** From the quick settings button, when sharing cannot start there. */
+        const val ACTION_SHARE = "share"
+
+        private const val PENDING_TARGET = "target"
+        private const val OTHER_DEVICE = "other_device"
+        private const val BATTERY_ASKED = "battery_asked"
     }
 }

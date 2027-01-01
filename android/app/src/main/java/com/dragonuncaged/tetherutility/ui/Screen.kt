@@ -1,5 +1,7 @@
 package com.dragonuncaged.tetherutility.ui
 
+import android.os.Build
+import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.share.ShareError
 import com.dragonuncaged.tetherutility.share.ShareLimits
@@ -37,6 +39,20 @@ fun screenFor(state: ShareState, hotspot: Boolean?): Screen = when (state) {
         } else {
             Screen.Connected(state.devices, state.limits)
         }
+}
+
+/** How to leave the app out of battery saving. The way there depends on the API level [sdk]. */
+fun batteryQuestion(sdk: Int): Int = when {
+    sdk >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> R.string.battery_question_15
+    sdk >= Build.VERSION_CODES.S -> R.string.battery_question
+    else -> R.string.battery_question_11
+}
+
+/** What the row about battery saving under "Advanced" says. */
+fun batteryNote(unrestricted: Boolean, sdk: Int): Int = when {
+    unrestricted -> R.string.battery_free
+    sdk >= Build.VERSION_CODES.S -> R.string.battery_saved
+    else -> batteryQuestion(sdk)
 }
 
 /** What the user wants to connect. The names are in the settings file, so do not change them. */

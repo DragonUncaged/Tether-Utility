@@ -110,6 +110,8 @@ fun ShareScreen(
     limits: LimitsForm,
     device: OtherDevice,
     version: String,
+    unrestricted: Boolean,
+    askBattery: Boolean,
     onLogin: (LoginSetting) -> Unit,
     onLimits: (LimitsForm) -> Unit,
     onDevice: (OtherDevice) -> Unit,
@@ -119,6 +121,7 @@ fun ShareScreen(
     onCopy: (String) -> Unit,
     onPage: (String) -> Unit,
     onOtherPhone: () -> Unit,
+    onBattery: (Boolean) -> Unit,
 ) {
     val screen = screenFor(state, hotspot)
     Scaffold(
@@ -131,6 +134,7 @@ fun ShareScreen(
         ) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
                 if (screen != Screen.Looking) Headline(screen)
+                if (askBattery && state is ShareState.Sharing) BatteryQuestion(onBattery)
                 when (screen) {
                     Screen.Looking -> {}
                     is Screen.TurnOnHotspot -> {
@@ -139,7 +143,7 @@ fun ShareScreen(
                     }
                     is Screen.Ready -> {
                         screen.error?.let { ErrorCard(it) }
-                        Advanced(login, onLogin, limits, onLimits)
+                        Advanced(login, onLogin, limits, onLimits, unrestricted) { onBattery(true) }
                     }
                     Screen.Starting -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     is Screen.Instructions -> Instructions(screen, device, onDevice, onPage)
@@ -219,6 +223,8 @@ private fun Advanced(
     onLogin: (LoginSetting) -> Unit,
     limits: LimitsForm,
     onLimits: (LimitsForm) -> Unit,
+    unrestricted: Boolean,
+    onBattery: () -> Unit,
 ) {
     var opened by rememberSaveable { mutableStateOf(false) }
     // While something in here is wrong the start button is off, and only the inside tells why.
@@ -257,6 +263,24 @@ private fun Advanced(
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
+        Column(Modifier.fillMaxWidth().clickable(onClick = onBattery).padding(vertical = 8.dp)) {
+            Text(stringResource(R.string.battery))
+            SmallText(stringResource(batteryNote(unrestricted, Build.VERSION.SDK_INT)))
+        }
+    }
+}
+
+/** Comes once, when sharing works and it is clear what it is about. */
+@Composable
+private fun BatteryQuestion(onAnswer: (Boolean) -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp)) {
+            Text(stringResource(batteryQuestion(Build.VERSION.SDK_INT)))
+            Row(Modifier.align(Alignment.End)) {
+                TextButton({ onAnswer(false) }) { Text(stringResource(R.string.battery_no)) }
+                TextButton({ onAnswer(true) }) { Text(stringResource(R.string.battery_open)) }
+            }
+        }
     }
 }
 

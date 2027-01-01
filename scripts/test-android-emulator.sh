@@ -1,14 +1,16 @@
 #!/bin/sh
 # Tests the Android app on emulators of its own: one phone uses the internet of
-# another one. Needs Go, a JDK 17 and ANDROID_HOME with the emulator and the
-# system image below. The emulators live in a temporary folder and are gone
-# afterwards; ones that are running already are left alone.
+# another one, and one shares without the app on the screen. Needs Go, a JDK 17
+# and ANDROID_HOME with the emulator and the system image below. The emulators
+# live in a temporary folder and are gone afterwards; ones that are running
+# already are left alone.
 #
 #   scripts/test-android-emulator.sh             the debug build
 #   scripts/test-android-emulator.sh app.apk     this file, for example a release
 #
-# TETHER_E2E_SHOTS=folder keeps screenshots there. TESTS=TestAndroidConnect or
-# TESTS=TestAndroidPhones runs only one of the two. ABI and API choose another image.
+# TETHER_E2E_SHOTS=folder keeps screenshots there. TESTS=TestAndroidConnect,
+# TESTS=TestAndroidPhones or TESTS=TestAndroidBackground runs only one of the three.
+# ABI and API choose another image.
 set -eu
 cd "$(dirname "$0")/.."
 

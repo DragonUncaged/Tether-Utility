@@ -37,8 +37,8 @@ android {
         applicationId = "com.dragonuncaged.tetherutility"
         minSdk = 26 // the first version with notification channels
         targetSdk = 36
-        versionCode = 10 // the start screen shows it, so raise it for every build that is handed out
-        versionName = "0.1.1"
+        versionCode = 11 // the start screen shows it, so raise it for every build that is handed out
+        versionName = "0.1.2"
     }
 
     if (signing.isNotEmpty()) {
