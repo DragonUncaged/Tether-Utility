@@ -108,7 +108,7 @@ GitHub builds this app for every change, but nobody has tried it on a real iPhon
 | The phone is on Wi-Fi | Turn its Wi-Fi off, then the hotspot on |
 | The download fails on the hotspot | Use other internet for it. Then join the hotspot and run the last line |
 | The computer has an ARM processor | Linux: `linux-arm64` instead of `mac`. Windows: `windows-arm64` instead of `windows`. Every Mac uses `mac` |
-| No internet after a crash | Run the last line with `restore` instead of `connect` |
+| No internet after a crash | Run the last two lines, with `restore` instead of `connect` |
 | Something else | [Troubleshooting](docs/troubleshooting.md), or [open an issue](https://github.com/DragonUncaged/Tether-Utility/issues) |
 
 </details>

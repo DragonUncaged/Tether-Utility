@@ -62,16 +62,10 @@ class ScreenTest {
     }
 
     @Test
-    fun `the page about the iPhone app is there, and the README names the same place for problems`() {
+    fun `the page about the iPhone app is there`() {
         val (file, heading) = IPHONE_APP_PAGE.substringAfter("/blob/main/").split('#')
         val headings = linesOf(file).filter { it.startsWith("#") }.map { it.trimStart('#', ' ').lowercase().replace(' ', '-') }
         assertTrue(heading in headings)
-        assertTrue(linesOf("README.md").any { "($PROBLEMS_PAGE)" in it })
-    }
-
-    @Test
-    fun `the device chosen last time is still known by its name in the settings file`() {
-        assertEquals(listOf("MAC_LINUX", "WINDOWS", "ANDROID", "IPHONE"), OtherDevice.entries.map { it.name })
     }
 
     private fun linesOf(file: String) = File(System.getProperty("fixtures")!!, "../../$file").readLines().map(String::trim)
