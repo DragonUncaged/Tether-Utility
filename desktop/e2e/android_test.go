@@ -390,7 +390,7 @@ func (d *device) strays(flows, phone string) (wrong, excused []string) {
 		}
 		host, port, _ := net.SplitHostPort(f[3])
 		switch {
-		case host == phone && port != "53" && f[3] != d.old: // the tunnel itself
+		case host == phone && port != "53" && !(f[1] == "tcp" && f[3] == d.old): // the tunnel itself
 		case strings.HasPrefix(f[1], "icmp"), strings.HasPrefix(f[3], "224."), strings.HasPrefix(f[3], "ff0"),
 			strings.HasPrefix(f[3], "[ff0"), port == "67":
 			// neighbour discovery, multicast in the local network, DHCP

@@ -1,4 +1,5 @@
 # Built or downloaded; nothing here belongs in the repository.
+/dist/
 /desktop/bin/
 /desktop/tether-utility
 /desktop/tether-utility.exe

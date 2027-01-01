@@ -621,6 +621,87 @@ func TestPowerShellCtrlC(t *testing.T) {
 	}
 }
 
+// TestScriptOfTheDownload runs the scripts as people get them: without the source, in a
+// folder with a space in its name that nobody can write to.
+func TestScriptOfTheDownload(t *testing.T) {
+	need(t, "local")
+	name, program, shell := "tether.sh", "tether-utility", []string{"sh"}
+	if runtime.GOOS == "windows" {
+		name, program = "tether.ps1", "tether-utility.exe"
+		shell = []string{"powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"}
+	}
+	dir := filepath.Join(testdir.New(t), "my downloads")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	add := func(name, from string) {
+		t.Helper()
+		b, err := os.ReadFile(from)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), b, 0o755)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := func() (int, string) {
+		cmd := exec.Command(shell[0], append(shell[1:], filepath.Join(dir, name), "help")...)
+		out, _ := cmd.CombinedOutput()
+		return cmd.ProcessState.ExitCode(), string(out)
+	}
+
+	add(name, filepath.Join("..", name))
+	if code, out := script(); code != 1 || !strings.Contains(out, "/Tether-Utility/releases") || strings.Contains(out, "Go") {
+		t.Errorf("without the program: exit %d, want 1 and the download page:\n%s", code, out)
+	}
+	// A copy of the code, on a computer without Go.
+	module := filepath.Join(dir, "go.mod")
+	if err := os.WriteFile(module, []byte("module test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", withoutGo(t))
+	if code, out := script(); code != 1 || !strings.Contains(out, "/Tether-Utility/releases") || !strings.Contains(out, "#install-git-and-go") {
+		t.Errorf("without Go: exit %d, want 1 and where to get it:\n%s", code, out)
+	}
+	if err := os.Remove(module); err != nil {
+		t.Fatal(err)
+	}
+	add(program, cli)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o755)
+	if code, out := script(); code != exitOK || !strings.HasPrefix(out, "Tether Utility:") {
+		t.Errorf("exit %d, want the help text:\n%s", code, out)
+	}
+}
+
+// withoutGo is a PATH that has what the scripts need, but no Go.
+func withoutGo(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		var kept []string
+		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+			if _, err := exec.LookPath(filepath.Join(dir, "go")); err != nil {
+				kept = append(kept, dir)
+			}
+		}
+		return strings.Join(kept, string(os.PathListSeparator))
+	}
+	// Go may be in the same folder as everything else, so take the tools one by one.
+	bin := testdir.New(t)
+	for _, tool := range []string{"sh", "dirname", "find", "id"} {
+		path, err := exec.LookPath(tool)
+		if err == nil {
+			err = os.Symlink(path, filepath.Join(bin, tool))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bin
+}
+
 // playProgram stands in for the command, to see what tether.ps1 does with it.
 func playProgram(self string, args []string) int {
 	if len(args) > 0 && args[0] == "needs-admin" {

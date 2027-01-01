@@ -4,16 +4,16 @@ To build the app and the command, see [Build it yourself](build.md).
 
 ## Testing
 
-```sh
-scripts/test.sh                # all checks that change no network settings, side by side
-scripts/test.sh go shell       # only some: go, vet, e2e, shell, android, ios
-scripts/test-tunnel-linux.sh   # whole-computer mode, in disposable Linux containers
-scripts/test-android-emulator.sh   # one phone connected to another, on two emulators
-```
+| | |
+|---|---|
+| `scripts/test.sh` | All checks that change no network settings, side by side. |
+| `scripts/test.sh go shell` | Only some of them: `go`, `vet`, `e2e`, `shell`, `readme`, `android`, `ios`. |
+| `scripts/test-tunnel-linux.sh` | Whole-computer mode, in disposable Linux containers. |
+| `scripts/test-android-emulator.sh` | One phone connected to another, on two emulators. |
 
-The first needs Go. ShellCheck, the Android SDK and PowerShell 7 (`pwsh`) are used if they
-are there: without `pwsh`, the tests of the Windows network code and of Ctrl-C in
-`tether.ps1` are skipped. With the Android SDK, `android` also needs Python 3 and the rest of
+The first needs Go and Python 3, and on Linux a C compiler. ShellCheck, the Android SDK and
+PowerShell 7 (`pwsh`) are used if they are there: without `pwsh`, the tests of the Windows
+network code and of Ctrl-C in `tether.ps1` are skipped. With the Android SDK, `android` also needs
 what [the app's build](build.md#without-android-studio) needs, the NDK included. `ios` needs
 a Mac with Xcode or its Command Line Tools and tests the package, not the app. The second
 script needs docker, podman or Apple's `container` as well. The third needs the Android SDK
@@ -24,10 +24,22 @@ connecting one a working Wi-Fi, and deletes them afterwards. Now and then a new 
 emulator is without one of the two. Then the script turns airplane mode on and off, or joins
 the Wi-Fi again, and says so.
 
-You can try the command without a phone. In `desktop/`:
+On a Mac, this builds the downloads and uses the one for the Mac as the README says:
 
 ```sh
-go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080; -login makes it want a login
+scripts/package.sh && scripts/check-readme.py --run dist
+```
+
+You can try the command without a phone. In `desktop/`, this plays the phone on `127.0.0.1:1080` until Ctrl-C. With
+`-login` after it, it wants a login:
+
+```sh
+go run ./e2e/testphone
+```
+
+Then connect to it from a second terminal, also in `desktop/`:
+
+```sh
 ./tether.sh connect --mode local --host 127.0.0.1
 ```
 
@@ -43,6 +55,7 @@ go run ./e2e/testphone         # plays the phone on 127.0.0.1:1080; -login makes
 | `ios/App/`, `ios/Tunnel/` | the iPhone app and its VPN extension |
 | `ios/Config/` | bundle ID, team, permissions |
 | `ios/engine/` | builds hev-socks5-tunnel from source, with one patch |
+| `scripts/` | tests, and `package.sh`, which [makes the downloads](build.md#make-a-release) of the command |
 | `docs/` | everything that is not needed to use it |
 | `schemas/`, `testdata/qr/` | the pairing format, and samples that all sides test against |
 
@@ -91,7 +104,9 @@ On 30 and 31 December 2026, on a Mac with Apple silicon:
 | Release build | shrunk, signed with a debug key: both tests above on Android 15, with an earlier version. With this one they were cut short by a bad internet connection | pass, then incomplete |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, a normal user typing the admin password in a terminal, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
-| `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input | pass |
+| `tether.ps1` | PSScriptAnalyzer and a run with PowerShell 7 **on macOS**, with Ctrl-C after piped input. As it is in the download, without the source and in a folder with a space in its name, with PowerShell 7 **on Linux**: `status`, `help`, and the message when the program is missing | pass |
+| The downloads | the README's commands, up to `connect`, with the packages from `scripts/package.sh` on this computer in place of the release: on this Mac, and in clean Debian 13 and Ubuntu 24.04 containers on ARM64. Without Go, in a folder with a space in its name, and in one that cannot be written to | pass |
+| Installing Git and Go | the README's commands for Linux, and then the build and `go test ./...`, in the same two containers, before these commands also installed a C compiler and Python. For the Mac only that Apple has notarized Go's installer; it was not run. The commands for Windows come from the websites of Git and winget | pass on Linux |
 | A real phone | see below | works |
 
 **Packets around the VPN.** In the emulator tests of the connecting phone, a recorder lists
@@ -108,7 +123,7 @@ not exempt, because the test looks for leaks as the shell.
 The test prints every connection of these apps that it excuses, with address, user ID and
 package name, and ends with their number, also if that is 0 or a step has failed. Android's own
 checks are among them if the program behind them has the permission. In the last run there
-were 2 with one phone and 1 with two, all of Play services.
+were 3 with one phone and 1 with two.
 
 The checks begin when the VPN takes over and leave no gaps between the steps. Before the
 last two runs they only began when the app showed "Connected", about a second later, so the
@@ -175,6 +190,7 @@ these must pass. The computers are GitHub's own, with a stand-in for the phone:
 | `desktop` | Ubuntu, macOS, Windows Server 2025 | the Go tests, and `--mode local` with the real sing-box: pages, Ctrl-C, engine crash, hard kill, wrong password, phone gone. Pairing text through a pipe, on Windows with PowerShell 5.1 |
 | `tunnel-experimental` | macOS, Windows Server 2025 | `--mode tunnel` on the computer itself, on macOS also through `tether.sh` and `sudo`: pages and name lookups through the stand-in, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. On Windows also that a lookup around the phone is blocked |
 | `tunnel-linux` | Ubuntu | `scripts/test-tunnel-linux.sh` |
+| `packages`, `use-packages` | macOS, which builds them and tries its own for Apple chips, and for Intel through Rosetta; Ubuntu and Windows, on x64 and ARM64 | `scripts/package.sh`, then the README's commands up to `connect` with `scripts/check-readme.py`: no Go, on Windows no Git either and only the tools of Windows itself, `status` and `help`, a folder that cannot be written to. On macOS that no file is in quarantine, and on Windows that none has the mark of the web, which is what makes Gatekeeper and SmartScreen ask |
 | `scripts`, `shellcheck` | Windows, Ubuntu | `tether.ps1` and the shell scripts, without running them |
 | `android` | Ubuntu | unit tests, lint, debug build and unsigned release build, and that neither contains a path of the computer that built it |
 | `ios` | macOS | the package with the real tunnel engine and with a real network like an iPhone's hotspot that comes and goes, and again in the iPhone simulator without it; the app and its extension, built for the simulator and, unsigned, for an iPhone; the app started in the simulator, with pictures of both tabs |
@@ -219,6 +235,12 @@ through the app alone all worked.
   Both of its tests passed there before them, on the main branch on 31 December 2026. An earlier
   run failed: one emulator had no mobile data, another one no way out through its Wi-Fi. The two
   faults come and go, so a failure does not count yet; see the comment in the workflow.
+- the downloads from the real release page. GitHub's check takes them from the
+  computer itself
+- that Gatekeeper and SmartScreen really stay silent on somebody's own computer. A runner has nobody to
+  ask and may have them switched off, so the check only looks for the marks that make them ask. The same
+  goes for virus scanners, for Smart App Control on Windows 11, and for company rules about unsigned programs
+- the README's commands that install Git and Go on Windows and on a Mac
 - these steps of the README: installing the app from the download page, the password prompt
   on somebody's own Mac, and everything for Windows, its admin prompt included
 - building the app in Android Studio
@@ -292,7 +314,9 @@ Do them on every iOS version you care about, and write down which.
 
 ## Not done yet
 
-- App stores, and signed downloads: the app to download is a debug build.
+- App stores, and signed downloads: the app to download is a debug build, and the programs for Mac and
+  Windows are not signed.
+- An installer, Homebrew or winget for the command.
 - `desktop/cmd/tether-utility-gui/`: the start of a desktop window. It cannot connect.
   `desktop/internal/helper`, `wrapper` and `settings` belong to it, and so do most files
   in `schemas/`.

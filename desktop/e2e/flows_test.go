@@ -73,6 +73,15 @@ func TestStrays(t *testing.T) {
 		}
 	}
 
+	// The old connection is TCP. The phone may give a UDP relay of the tunnel the same number.
+	same := &device{old: old}
+	if wrong, _ := same.strays("wlan0 tcp 10.0.2.17 "+old+" uid=2000 state=1 before=2000", "10.0.2.2"); len(wrong) != 1 {
+		t.Errorf("the old connection to the phone's own address: got %q", wrong)
+	}
+	if wrong, _ := same.strays("wlan0 udp 10.0.2.17 "+old, "10.0.2.2"); len(wrong) != 0 {
+		t.Errorf("a UDP relay with the old connection's number: got %q", wrong)
+	}
+
 	// Android's own checks are allowed anyway, but not in silence if the permission covers them.
 	d := &device{exempt: map[string]string{"1000": "shared user android.uid.system"}}
 	wrong, excused := d.strays("wlan0 tcp 192.168.16.231 142.251.150.120:443 uid=1000 opened=08:54:26.123 port=47392", phone)

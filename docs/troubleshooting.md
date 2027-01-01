@@ -3,6 +3,14 @@
 **Android does not install the app.** An older copy may be in the way: debug builds from
 different computers have different keys. Uninstall the old one first.
 
+**macOS says that it cannot check `tether-utility`, or Windows says that it protected your PC.** You
+downloaded the file with a browser, which marks it, and the program is not signed by Apple or
+Microsoft. Delete it and download it with the command in the [README](../README.md#3-connect-your-computer).
+
+**"The program tether-utility is missing next to this script."** The script needs the program that
+comes with it. Keep both in the folder that you unpacked, or download it again. If the program
+disappears again on Windows, your virus scanner may have removed it.
+
 **Which version of the app is this?** The start screen shows it at the bottom, for
 example "Version 0.1.0 (3)". The number in brackets is higher in every newer build.
 

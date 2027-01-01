@@ -37,6 +37,7 @@ suite_shell() {
     command -v shellcheck >/dev/null || { skip "shellcheck is not installed"; return; }
     shellcheck desktop/tether.sh ios/engine/build.sh scripts/*.sh
 }
+suite_readme() { scripts/check-readme.py; }
 suite_android() {
     [ -n "${ANDROID_HOME:-}" ] || [ -f android/local.properties ] || { skip "ANDROID_HOME is not set"; return; }
     cd android
@@ -61,7 +62,7 @@ suite_ios() {
     swift test --package-path ios/TetherKit "$@"
 }
 
-[ $# -gt 0 ] || set -- go vet e2e shell android ios
+[ $# -gt 0 ] || set -- go vet e2e shell readme android ios
 for suite in "$@"; do
     # "if" would switch off "set -e" inside the suite.
     (
