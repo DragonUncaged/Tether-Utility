@@ -133,7 +133,7 @@ in this repository creates one or contains one.
    `app/build/outputs/apk/release/app-release.apk`. Raise `versionCode` in
    `app/build.gradle.kts` for every release.
 
-A phone with a debug build has to remove that first, because its key is another one.
+A phone with a build that has another key has to remove that first.
 
 ## Mac and Linux command
 
@@ -156,7 +156,7 @@ powershell -ExecutionPolicy Bypass -File .\tether.ps1 help
 ## Make a release
 
 This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
-[the Android app needs](#without-android-studio). The example is version 0.1.1.
+[the Android app needs](#without-android-studio). The example is version 0.1.2.
 
 1. In `android/app/build.gradle.kts`, set `versionName` and raise `versionCode`. In `README.md`, write the version into the
    four download links: two for the app, one for the Mac and one for Windows. This compares only the links in the README
@@ -176,23 +176,37 @@ This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
    ```
 
    The last command must show nothing. If it lists files, stop and put them away first. Then build the app and look for paths
-   of your computer in it:
+   of your computer in it. For the key, set the four variables of [a signed release](#a-signed-release) in this terminal
+   first. Without them the file is called `app-release-unsigned.apk`, and the next command stops:
 
    ```sh
-   (cd android && ./gradlew assembleDebug)
-   scripts/check-apk.py android/app/build/outputs/apk/debug/app-debug.apk
+   (cd android && ./gradlew assembleRelease)
+   scripts/check-apk.py android/app/build/outputs/apk/release/app-release.apk
    ```
 
    This shows the `versionCode` and `versionName` of the app you built. They must be the ones from step 1, and `versionName`
    the version in the links:
 
    ```sh
-   "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging android/app/build/outputs/apk/debug/app-debug.apk | head -1
+   "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging android/app/build/outputs/apk/release/app-release.apk | head -1
    ```
 
-   This app is the debug build, which is what the README offers today. For [a signed release](#a-signed-release), use
-   `assembleRelease` and its file instead. Android installs an update only if it has the same key as the version before. The
-   debug key is in `~/.android/debug.keystore` on the computer that built it, so keep that file.
+   Android installs an update only if it has the same key as the version before, so always use the same one. All versions
+   so far have the debug key of the computer that built 0.1.0. Its alias is `androiddebugkey`, and both passwords are
+   `android`, as for every debug key. Keep that file safe and out of this repository. To see that the key is the same,
+   compare what this shows for the new file and for the last version:
+
+   ```sh
+   "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk
+   ```
+
+   This build is shrunk: what the build finds unused is not in it, and that can go wrong. So
+   [test this very file](development.md#testing) on emulators, not the debug build:
+
+   ```sh
+   scripts/test-android-emulator.sh android/app/build/outputs/apk/release/app-release.apk
+   ```
+
 3. Build the packages for the computers, and try the one for your Mac as the README tells people to:
 
    ```sh
@@ -205,14 +219,14 @@ This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
 4. Add the app under the name that the README links to, and its hash:
 
    ```sh
-   cp android/app/build/outputs/apk/debug/app-debug.apk dist/tether-utility-0.1.1.apk
+   cp android/app/build/outputs/apk/release/app-release.apk dist/tether-utility-0.1.2.apk
    (cd dist && shasum -a 256 tether-utility-* >SHA256SUMS)
    ```
 
 5. Publish the app and the packages together, once. This is public at once. The tag has a `v`, and `--prerelease` marks it as a test build:
 
    ```sh
-   gh release create v0.1.1 --target "$(git rev-parse HEAD)" --prerelease --title "Tether Utility 0.1.1" dist/*
+   gh release create v0.1.2 --target "$(git rev-parse HEAD)" --prerelease --title "Tether Utility 0.1.2" dist/*
    ```
 
 6. Follow the README once with the real links, on every system you have.

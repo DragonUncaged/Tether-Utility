@@ -19,7 +19,7 @@ comes with it. Keep both in the folder that you unpacked, or download it again. 
 disappears again on Windows, your virus scanner may have removed it.
 
 **Which version of the app is this?** The start screen shows it at the bottom, for
-example "Version 0.1.1 (10)". The number in brackets is higher in every newer build.
+example "Version 0.1.2 (11)". The number in brackets is higher in every newer build.
 
 **The app says "Turn on your phone's hotspot", but the phone is on Wi-Fi.** It shares over its
 own hotspot only. Turn the hotspot on, and the screen changes by itself.
@@ -65,7 +65,8 @@ wait: it goes on when there is room.
 VPN settings. Turn it off there, or connect again.
 
 **The connection ends by itself after a while.** Some phone makers stop apps in
-the background. Allow this one to run there, in Android's battery settings.
+the background. On the sharing phone, open **Advanced** in the app, tap **Battery saving** and choose
+**Unrestricted**. On Android 15 that is behind **Allow background usage**.
 
 **"The last session did not end cleanly."** The command was killed, or the computer lost
 power, while connected. Run `./tether.sh restore`.

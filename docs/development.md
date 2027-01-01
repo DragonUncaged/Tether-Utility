@@ -317,7 +317,7 @@ Do them on every iOS version you care about, and write down which.
 
 ## Not done yet
 
-- App stores, and signed downloads: the app to download is a debug build, and the programs for Mac and
+- App stores, and signed downloads: the app is signed with a debug key, and the programs for Mac and
   Windows are not signed.
 - An installer, Homebrew or winget for the command.
 - `desktop/cmd/tether-utility-gui/`: the start of a desktop window. It cannot connect.

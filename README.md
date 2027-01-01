@@ -3,13 +3,13 @@
 **Your phone's internet, on your computer.**
 
 <p>
-<a href="https://github.com/DragonUncaged/Tether-Utility/releases/download/v0.1.1/tether-utility-0.1.1.apk"><img src="docs/images/step-1.svg" width="24%" alt="Step 1: install the app on your phone"></a>
+<a href="https://github.com/DragonUncaged/Tether-Utility/releases/download/v0.1.2/tether-utility-0.1.2.apk"><img src="docs/images/step-1.svg" width="24%" alt="Step 1: install the app on your phone"></a>
 <img src="docs/images/step-2.svg" width="24%" alt="Step 2: turn on the phone's hotspot">
 <img src="docs/images/step-3.svg" width="24%" alt="Step 3: open the app and tap Start sharing">
 <img src="docs/images/step-4.svg" width="24%" alt="Step 4: join the phone's hotspot on the computer">
 </p>
 
-**[Download the Android app](https://github.com/DragonUncaged/Tether-Utility/releases/download/v0.1.1/tether-utility-0.1.1.apk)**
+**[Download the Android app](https://github.com/DragonUncaged/Tether-Utility/releases/download/v0.1.2/tether-utility-0.1.2.apk)**
 
 ### 5. Run this on the computer
 
@@ -18,7 +18,7 @@ You do not need Git or Go for this.
 **Mac** (Linux: write `linux-x64` instead of `mac`, both times)
 
 ```sh
-curl -fL https://github.com/DragonUncaged/Tether-Utility/releases/download/v0.1.1/tether-utility-mac.tar.gz | tar -xz
+curl -fL https://github.com/DragonUncaged/Tether-Utility/releases/download/v0.1.2/tether-utility-mac.tar.gz | tar -xz
 cd tether-utility-mac
 ./tether.sh connect
 ```
@@ -26,7 +26,7 @@ cd tether-utility-mac
 **Windows** (PowerShell)
 
 ```powershell
-curl.exe -fLO https://github.com/DragonUncaged/Tether-Utility/releases/download/v0.1.1/tether-utility-windows.zip
+curl.exe -fLO https://github.com/DragonUncaged/Tether-Utility/releases/download/v0.1.2/tether-utility-windows.zip
 tar.exe -xf tether-utility-windows.zip
 cd tether-utility-windows
 powershell -ExecutionPolicy Bypass -File .\tether.ps1 connect
@@ -122,6 +122,7 @@ If something does not work, [open an issue](https://github.com/DragonUncaged/Tet
 
 - It asks for your computer's password, or **Yes** on Windows, because it changes the network settings. Ctrl-C puts them back.
 - The first time, it downloads 26 MB more.
+- To start and stop without opening the app, add **Share internet** to Android's quick settings.
 - To add a login, open **Advanced** in the app and turn on **Require a password**.
 - This is a test build. So far one Mac used one real phone, with an earlier version of the app, and nobody has tried a real Windows computer. [What was tested](docs/development.md#what-was-tested)
 - It needs Android 8, and Windows 10, macOS 13 or Linux.

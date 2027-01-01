@@ -213,13 +213,13 @@ jobs:
   # Two linked emulators. Both tests passed on the main branch on 31 December 2026, before
   # the repairs in scripts/test-android-emulator.sh. An earlier run failed: one emulator had
   # no mobile data, another one no way out through its Wi-Fi. The two faults come and go, so
-  # for now a failure informs but does not block. Remove continue-on-error once both tests
+  # for now a failure informs but does not block. Remove continue-on-error once all tests
   # have passed on a pull request with the repaired script as well.
   android-emulator:
     strategy:
       fail-fast: false
       matrix:
-        test: [TestAndroidConnect, TestAndroidPhones]
+        test: [TestAndroidConnect, TestAndroidPhones, TestAndroidBackground]
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 45

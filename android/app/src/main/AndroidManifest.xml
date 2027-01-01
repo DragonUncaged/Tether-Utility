@@ -51,6 +51,21 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- The button in the quick settings. Only Android can use it. -->
+        <service
+            android:name=".share.ShareTile"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="@string/tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <service
             android:name=".connect.ConnectService"
             android:exported="false"

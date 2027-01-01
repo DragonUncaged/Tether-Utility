@@ -52,6 +52,7 @@ class ShareService : LifecycleService() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var limits = ShareLimits()
     private var lastStartId = 0
+    private val comeback by lazy { Comeback(settings(this)) }
 
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
 
@@ -63,19 +64,35 @@ class ShareService : LifecycleService() {
                 // Android insists on the notification even if there is nothing to do.
                 showNotification(getString(R.string.starting))
                 if (state.value is ShareState.Stopped) {
-                    if (ConnectService.state.value !is ConnectState.Stopped) {
-                        finish(ShareError.CONNECTED)
-                    } else {
-                        limits = ShareLimits(intent.getIntExtra(EXTRA_DEVICES, 0).takeIf { it > 0 })
-                        mutableState.value = ShareState.Starting
-                        work = lifecycleScope.launch { share() }
-                    }
+                    comeback.forget()
+                    begin()
                 }
             }
+            // Only Android starts it without an intent: it ended the app while sharing was on.
+            null -> if (state.value is ShareState.Stopped) comeBack()
             else -> finish(null)
         }
-        // After a crash, leave it to the user to share again.
-        return START_NOT_STICKY
+        // Once sharing has stopped, for whatever reason, only the user starts it again.
+        return if (state.value is ShareState.Stopped) START_NOT_STICKY else START_STICKY
+    }
+
+    private fun begin() {
+        if (ConnectService.state.value !is ConnectState.Stopped) return finish(ShareError.CONNECTED)
+        limits = LimitsForm(settings(this).getString(DEVICES, null).orEmpty()).limits() ?: ShareLimits()
+        mutableState.value = ShareState.Starting
+        work = lifecycleScope.launch { share() }
+    }
+
+    private fun comeBack() {
+        if (!comeback.isAllowed(System.currentTimeMillis())) return finish(null)
+        try {
+            showNotification(getString(R.string.starting))
+        } catch (_: IllegalStateException) {
+            // Android 12 and later may refuse it to an app in the background, except when it is
+            // left out of battery saving.
+            return finish(null)
+        }
+        begin()
     }
 
     override fun onDestroy() {
@@ -88,6 +105,10 @@ class ShareService : LifecycleService() {
     private suspend fun share() {
         val point = withContext(Dispatchers.IO) { findSharePoint(currentInterfaces(connectivity)) }
             ?: return finish(ShareError.NETWORK_LOST)
+        val address = point.subnet.address.hostAddress.orEmpty()
+        val before = comeback.place
+        // With another address it is another hotspot: the one from before went off meanwhile.
+        if (before != null && before.first != address) return finish(ShareError.NETWORK_LOST)
 
         val login = loginStore(this).load()
         if (!login.isUsable) return finish(ShareError.LOGIN)
@@ -109,7 +130,7 @@ class ShareService : LifecycleService() {
             return finish(ShareError.PROXY)
         }
         val open = withContext(Dispatchers.IO) {
-            PORTS.any { port ->
+            (listOfNotNull(before?.second) + PORTS).any { port ->
                 try {
                     proxy.start(port)
                     true
@@ -119,13 +140,14 @@ class ShareService : LifecycleService() {
             }
         }
         if (!open) return finish(ShareError.PROXY)
+        comeback.remember(address, proxy.port)
         keepAwake()
 
         val pairing = PairingPayload.create(
             name = Build.MODEL.take(64),
             wifi = null, // an app cannot read the hotspot's name and password
             socks = PairingPayload.Socks(
-                point.subnet.address.hostAddress.orEmpty(),
+                address,
                 proxy.port,
                 credentials?.let { PairingPayload.Auth(it.user, it.pass) },
             ),
@@ -227,7 +249,6 @@ class ShareService : LifecycleService() {
     companion object {
         private const val ACTION_START = "start"
         private const val ACTION_STOP = "stop"
-        private const val EXTRA_DEVICES = "devices"
         private const val CHANNEL = "sharing"
         private const val NOTIFICATION_ID = 1
         private val PORTS = 1080..1089
@@ -237,12 +258,16 @@ class ShareService : LifecycleService() {
 
         fun loginStore(context: Context) = LoginStore(File(context.noBackupFilesDir, "login.json"))
 
-        fun start(context: Context, limits: ShareLimits) = ContextCompat.startForegroundService(
-            context,
-            Intent(context, ShareService::class.java)
-                .setAction(ACTION_START)
-                .putExtra(EXTRA_DEVICES, limits.devices ?: 0)
-        )
+        /** Whether sharing can start right now. If not, the app says what to do. */
+        suspend fun isReady(context: Context): Boolean = withContext(Dispatchers.IO) {
+            ConnectService.state.value is ConnectState.Stopped && loginStore(context).load().isUsable &&
+                findSharePoint(currentInterfaces(context.getSystemService(ConnectivityManager::class.java))) != null
+        }
+
+        /** With the login and the limit from the settings. */
+        fun start(context: Context) {
+            ContextCompat.startForegroundService(context, Intent(context, ShareService::class.java).setAction(ACTION_START))
+        }
 
         fun stop(context: Context) {
             context.startService(Intent(context, ShareService::class.java).setAction(ACTION_STOP))
