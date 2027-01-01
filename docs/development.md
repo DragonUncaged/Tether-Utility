@@ -9,7 +9,7 @@ To build the app and the command, see [Build it yourself](build.md).
 | `scripts/test.sh` | All checks that change no network settings, side by side. |
 | `scripts/test.sh go shell` | Only some of them: `go`, `vet`, `e2e`, `shell`, `readme`, `android`, `ios`. |
 | `scripts/test-tunnel-linux.sh` | Whole-computer mode, in disposable Linux containers. |
-| `scripts/test-android-emulator.sh` | One phone connected to another, on two emulators. |
+| `scripts/test-android-emulator.sh` | One phone connected to another, and sharing without the app on the screen, on two emulators. |
 
 The first needs Go and Python 3, and on Linux a C compiler. ShellCheck, the Android SDK and
 PowerShell 7 (`pwsh`) are used if they are there: without `pwsh`, the tests of the Windows
@@ -96,14 +96,16 @@ On 30 and 31 December 2026 and 1 January 2027, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 98 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 96 unit tests for the proxy, when devices come and go, the device limit, the password setting, address rules, network choice, when the app looks at its networks, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
+| Android app | 99 unit tests for the proxy, when sharing may come back, when devices come and go, the device limit, the password setting, address rules, network choice, when the app looks at its networks, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | The choice **iPhone** | version 0.1.1 (10) on an Android 15 **emulator**: the text, both links open the browser, a phone whose only browser is switched off shows a message and the app goes on, a login, the dark theme, and the largest text on a small screen. This is about the screen only | pass |
 | Traffic through the app | HTTP, HTTPS and DNS over UDP to real sites; without a login over a hotspot; with **Require a password** on, a wrong and a missing login and private addresses refused; with a limit of one device, a second one refused while the first goes on | pass |
-| Phone to phone | two linked Android 15 **emulators**: Android's own hotspot on one, joined by the other, which finds the phone with nothing typed or scanned. HTTP, HTTPS, DNS over UDP; losing the hotspot and joining it again; sharing stopped; **Require a password** on, with the QR code read by the camera. With the app in the background: the hotspot turned off, which ends sharing. All of this before the app stopped sharing over a joined Wi-Fi. Since then, on 31 December 2026: with Wi-Fi on and the hotspot off, the app asks for the hotspot and offers no way to share; and sharing ends when a Wi-Fi takes the hotspot's place. The whole test again with version 0.1.1 (10) on 1 January 2027 | pass |
+| Phone to phone | two linked Android 15 **emulators**: Android's own hotspot on one, joined by the other, which finds the phone with nothing typed or scanned. HTTP, HTTPS, DNS over UDP; losing the hotspot and joining it again; sharing stopped; **Require a password** on, with the QR code read by the camera. With the app in the background: the hotspot turned off, which ends sharing. All of this before the app stopped sharing over a joined Wi-Fi. Since then, on 31 December 2026: with Wi-Fi on and the hotspot off, the app asks for the hotspot and offers no way to share; and sharing ends when a Wi-Fi takes the hotspot's place. The whole test again on 1 January 2027 with version 0.1.1 (10), and with the signed, shrunk file of version 0.1.2 (11) | pass |
+| Sharing in the background | the signed, shrunk file of version 0.1.2 (11) on an Android 15 **emulator**. The button in the quick settings: on, off, hotspot off, locked phone. The app killed while it shares: it comes back at the same address and port, with the same limit. It stays off after a stop in the app, with the button or with Android's own **Stop**, after the hotspot went off, and after 3 returns in an hour. The question about battery saving comes once | pass |
+| The update | version 0.1.2 (11), signed and shrunk, installed over 0.1.1 (10) on an Android 15 **emulator**: the login, the device limit and the chosen device are still there. The licences and both links for the iPhone open | pass |
 | The VPN | Android 15 **emulator**, against a stand-in for the phone at the gateway: VPN refused, no phone there, no Wi-Fi, the phone on another port, a typed address, a phone with and without a login, wrong password, a password full of special characters, HTTP, HTTPS, DNS. No packet around the VPN except from Android and the system apps it exempts (see below), IPv6 included, also with mobile data on and the other phone or the Wi-Fi gone. Ending it from the app, the notification and Android's settings; "Block connections without VPN" with the app killed. An earlier version, with a typed address and always a login, also on Android 8.0 | pass |
-| The app at rest | Android 15 **emulator**, sharing in the background with no device connected, for 45 seconds: its threads ran 5 times, all of them Android's own housekeeping. Before the app waited for events it was 571 times. A device that has gone leaves the count after 90 seconds, in the background too | pass |
+| The app at rest | Android 15 **emulator**, sharing in the background with no device connected, for 45 seconds: its threads ran 5 times, all of them Android's own housekeeping. Before the app waited for events it was 571 times. A device that has gone leaves the count after 90 seconds, in the background too. Version 0.1.2 (11), shrunk, in three rounds of 45 seconds: 1 or 2 times, and about 35 MB of memory | pass |
 | Release build | shrunk, signed with a debug key: both tests above on Android 15, with an earlier version. With this one they were cut short by a bad internet connection | pass, then incomplete |
 | `--mode local` | on macOS, through the app on the emulator, and against a stand-in for the phone: Ctrl-C, engine crash, hard kill, wrong password, phone gone, sharing restarted with another login setting | pass |
 | `--mode tunnel` | in **Linux containers**, against a stand-in for the phone: DNS, UDP, IPv6 blocked, no packet around the phone when it disappears, finding the phone at the gateway with nothing typed, a normal user typing the admin password in a terminal, settings identical after Ctrl-C, a closed output pipe, engine crash and hard kill. An earlier version also through the app on the emulator, with and without systemd-resolved | pass |
@@ -228,12 +230,14 @@ through the app alone all worked.
   whole-computer mode
 - on Windows: Windows 10 and 11, ARM64, a real phone, Ctrl-C in `tether.ps1` after piped
   input, and network adapters with names like "以太网"
+- the button in the quick settings, and sharing that comes back, on any Android version but 15 and on a real phone. Phone
+  makers may end apps in their own way
 - the app on any Android version but 15 since it waits for Android to report changes of the
   hotspot, and on phones whose maker may have changed that report
 - phone to phone on real phones: camera, Wi-Fi, screen off, battery saving, and what phone
   makers change. Also any Android version but 8.0 and 15, a phone that connects over USB
   or Bluetooth, and a second phone that is refused because of the device limit
-- a release signed with a key of your own, installed over an older one
+- a release signed with a key of your own, installed over an older one. Version 0.1.2 over 0.1.1 was, with the debug key of both
 - on GitHub: the job `android-emulator` since the repairs in `scripts/test-android-emulator.sh`.
   Both of its tests passed there before them, on the main branch on 31 December 2026. An earlier
   run failed: one emulator had no mobile data, another one no way out through its Wi-Fi. The two

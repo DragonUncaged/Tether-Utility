@@ -51,6 +51,9 @@ func TestAndroidBackground(t *testing.T) {
 	// Android starts a service again after a second, or after 11 if it was killed shortly before.
 	staysOff := func(t *testing.T) {
 		t.Helper()
+		// The kernel may list the port for a moment after the process has gone.
+		for end := time.Now().Add(800 * time.Millisecond); d.sharedPort() != 0 && time.Now().Before(end); {
+		}
 		for end := time.Now().Add(16 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
 			if port := d.sharedPort(); port != 0 {
 				t.Fatalf("it shares again, on port %d", port)
@@ -61,7 +64,6 @@ func TestAndroidBackground(t *testing.T) {
 
 	step("with the hotspot off, the button opens the app", func(t *testing.T) {
 		d.shell("svc wifi disable; cmd statusbar add-tile " + tileID)
-		d.shell("settings put global soft_ap_timeout_enabled 0") // or Android turns an unused one off after 10 minutes
 		d.shell("input keyevent KEYCODE_HOME")
 		panel()
 		d.waitText(10*time.Second, tile+", Off")
