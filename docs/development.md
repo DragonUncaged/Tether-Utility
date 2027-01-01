@@ -96,7 +96,7 @@ On 30 and 31 December 2026 and 1 January 2027, on a Mac with Apple silicon:
 | What | How | Result |
 |---|---|---|
 | Go code | 98 unit tests with race detection; `go vet` for all three systems. The Windows network code runs in PowerShell 7 on macOS, against stand-ins for the Windows cmdlets | pass |
-| Android app | 97 unit tests for the proxy, when devices come and go, the device limit, the password setting, address rules, network choice, when the app looks at its networks, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
+| Android app | 96 unit tests for the proxy, when devices come and go, the device limit, the password setting, address rules, network choice, when the app looks at its networks, the screens, what the user types, the VPN engine's settings and QR codes; lint with warnings as errors; debug and release build | pass |
 | Pairing text | each side reads what the other one writes, and both refuse the same broken texts; QR scanned from a screenshot | pass |
 | The app | Android 15 **emulator**: every screen over the phone's hotspot, with and without a password; connecting, disconnecting and coming back; the hotspot turned on and off; dark theme, and the largest text on a small screen. An earlier version also: another network with the same address, many quick taps on start and stop | pass |
 | The choice **iPhone** | version 0.1.1 (10) on an Android 15 **emulator**: the text, both links open the browser, a phone whose only browser is switched off shows a message and the app goes on, a login, the dark theme, and the largest text on a small screen. Only the screen: no iPhone was there | pass |

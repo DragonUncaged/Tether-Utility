@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File .\tether.ps1 connect
 
 <br>
 
-Put the app on that phone too.
+Put the app on that phone too. Open it and tap **Use another phone's internet**.
 
 <table>
 <tr>
