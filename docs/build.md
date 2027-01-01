@@ -159,7 +159,8 @@ This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
 [the Android app needs](#without-android-studio). The example is version 0.1.1.
 
 1. In `android/app/build.gradle.kts`, set `versionName` and raise `versionCode`. In `README.md`, write the version into the
-   four download links: two for the app, one for the Mac and one for Windows. This compares only the links in the README with each other, not with the version of the app:
+   four download links: two for the app, one for the Mac and one for Windows. This compares only the links in the README
+   with each other, not with the version of the app:
 
    ```sh
    scripts/check-readme.py

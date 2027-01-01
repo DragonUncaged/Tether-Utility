@@ -75,9 +75,9 @@ Open `ios/TetherUtility.xcodeproj` with Xcode 16 or newer. The steps are in
   ([list](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)).
   An individual membership is enough to run it on your own iPhone. For the App Store, VPN
   apps must come from an organization (App Review Guideline 5.4).
-- **Signing** is set in `ios/Config/Signing.xcconfig` only: team and bundle ID. The
-  extension (`….tunnel`) and the App Group (`group.…`) follow from it. Values you do not
-  want in git go into `Signing.local.xcconfig` next to it. With automatic signing Xcode
+- **Signing** needs a team and a bundle ID. The steps write yours to
+  `ios/Config/Signing.local.xcconfig`, which wins over the defaults in `Signing.xcconfig` next to it. The
+  extension (`….tunnel`) and the App Group (`group.…`) follow from it. With automatic signing Xcode
   registers the IDs and capabilities itself. If you do it by hand, both IDs need Network
   Extensions and the App Group, and the app's needs Hotspot as well.
 - **The engine** is built by a build phase, the first time and when something about it
