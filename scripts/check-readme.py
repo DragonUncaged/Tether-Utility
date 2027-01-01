@@ -49,7 +49,7 @@ def only(pattern, text, what):
 
 def closed_section(text, title):
     """What a click on the title shows. Only for one that has no other section inside."""
-    return only(rf"<summary><b>{re.escape(title)}</b></summary>(.*?)</details>", text, f'the section "{title}"')
+    return only(rf"<summary><b>{re.escape(title)}</b>[^<\n]*</summary>(.*?)</details>", text, f'the section "{title}"')
 
 
 def block_to_connect(text, system):

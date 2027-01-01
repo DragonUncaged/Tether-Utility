@@ -13,6 +13,8 @@
 
 ### 5. Run this on the computer
 
+You do not need Git or Go for this.
+
 **Mac** (Linux: write `linux-x64` instead of `mac`, both times)
 
 ```sh
@@ -94,7 +96,7 @@ open TetherUtility.xcodeproj
 
 **3.** In Xcode, sign in under Settings → **Accounts**. Choose your iPhone at the top and press **Run**.
 
-GitHub builds this app for every change, but nobody has tried it on a real iPhone yet. If something does not work, [open an issue](https://github.com/DragonUncaged/Tether-Utility/issues) or send a pull request. [More about it](docs/build.md#iphone-app)
+If something does not work, [open an issue](https://github.com/DragonUncaged/Tether-Utility/issues) or send a pull request. [More about it](docs/build.md#iphone-app)
 
 </details>
 
@@ -148,9 +150,11 @@ powershell -ExecutionPolicy Bypass -File .\tether.ps1 connect
 ```
 
 <details>
-<summary><b>Install Git and Go</b></summary>
+<summary><b>Install Git and Go</b> (skip this if you have them)</summary>
 
 <br>
+
+To see if you have them, run `git --version` and `go version`. Go has to be 1.24 or newer.
 
 Get them from the official pages, **[Git](https://git-scm.com/downloads)** and **[Go](https://go.dev/dl/)**, or paste this. Then open a new terminal.
 

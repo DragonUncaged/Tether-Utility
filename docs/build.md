@@ -226,8 +226,8 @@ with `SHA256SUMS` on the [download page](https://github.com/DragonUncaged/Tether
 
 ## iPhone app
 
-It connects an iPhone to a sharing Android phone. GitHub builds it with Xcode for every change, but nobody has tried it
-on an iPhone yet, so expect problems. You need a Mac, an iPhone with iOS 17 or newer, a cable, and a paid
+It connects an iPhone to a sharing Android phone. GitHub builds it with Xcode for every change. You need a Mac, an
+iPhone with iOS 17 or newer, a cable, and a paid
 [Apple Developer Program](https://developer.apple.com/programs/) membership. A free Apple account is not enough.
 
 1. Install [Xcode](https://apps.apple.com/app/xcode/id497799835) 16 or newer and open it once. Sign in under

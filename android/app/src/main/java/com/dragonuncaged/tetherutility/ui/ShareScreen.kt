@@ -317,7 +317,6 @@ private fun Instructions(
             OtherDevice.ANDROID -> OpenAppThere(R.string.use_other_phone)
             OtherDevice.IPHONE -> {
                 OpenAppThere(R.string.connect)
-                SmallText(stringResource(R.string.iphone_untried))
                 Column {
                     PageLink(R.string.get_iphone_app) { onPage(IPHONE_APP_PAGE) }
                     PageLink(R.string.report_problem) { onPage(PROBLEMS_PAGE) }
