@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -43,6 +44,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -115,6 +117,7 @@ fun ShareScreen(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onCopy: (String) -> Unit,
+    onPage: (String) -> Unit,
     onOtherPhone: () -> Unit,
 ) {
     val screen = screenFor(state, hotspot)
@@ -139,7 +142,7 @@ fun ShareScreen(
                         Advanced(login, onLogin, limits, onLimits)
                     }
                     Screen.Starting -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    is Screen.Instructions -> Instructions(screen, device, onDevice)
+                    is Screen.Instructions -> Instructions(screen, device, onDevice, onPage)
                     is Screen.Connected -> Usage(screen)
                 }
                 if (state is ShareState.Stopped && screen != Screen.Looking) OtherPhone(onOtherPhone)
@@ -299,15 +302,27 @@ private fun ErrorCard(error: ShareError) {
 
 /** One path from top to bottom: join, type or tap, and only if needed log in. */
 @Composable
-private fun Instructions(screen: Screen.Instructions, device: OtherDevice, onDevice: (OtherDevice) -> Unit) {
+private fun Instructions(
+    screen: Screen.Instructions,
+    device: OtherDevice,
+    onDevice: (OtherDevice) -> Unit,
+    onPage: (String) -> Unit,
+) {
     Section(stringResource(R.string.on_other_device)) {
         DeviceChoice(device, onDevice)
         Text(stringResource(R.string.join_hotspot))
-        if (device == OtherDevice.ANDROID) {
-            Text(stringResource(R.string.open_app_there, stringResource(R.string.app_name), stringResource(R.string.use_other_phone)))
-        } else {
-            Text(stringResource(R.string.run_command, stringResource(R.string.app_name)))
-            Command(if (device == OtherDevice.WINDOWS) COMMAND_WINDOWS else COMMAND_MAC_LINUX)
+        when (device) {
+            OtherDevice.MAC_LINUX -> RunCommand(COMMAND_MAC_LINUX)
+            OtherDevice.WINDOWS -> RunCommand(COMMAND_WINDOWS)
+            OtherDevice.ANDROID -> OpenAppThere(R.string.use_other_phone)
+            OtherDevice.IPHONE -> {
+                OpenAppThere(R.string.connect)
+                SmallText(stringResource(R.string.iphone_untried))
+                Column {
+                    PageLink(R.string.get_iphone_app) { onPage(IPHONE_APP_PAGE) }
+                    PageLink(R.string.report_problem) { onPage(PROBLEMS_PAGE) }
+                }
+            }
         }
         if (screen.login != null) {
             Text(stringResource(R.string.login_when_asked))
@@ -317,13 +332,31 @@ private fun Instructions(screen: Screen.Instructions, device: OtherDevice, onDev
     }
 }
 
-/** Below each other: side by side, the three do not fit on a small screen. */
+@Composable
+private fun RunCommand(command: String) {
+    Text(stringResource(R.string.run_command, stringResource(R.string.app_name)))
+    Command(command)
+}
+
+@Composable
+private fun OpenAppThere(button: Int) {
+    Text(stringResource(R.string.open_app_there, stringResource(R.string.app_name), stringResource(button)))
+}
+
+/** Opens a page in the browser. In line with the text above it, unlike other buttons of this kind. */
+@Composable
+private fun PageLink(label: Int, onClick: () -> Unit) {
+    TextButton(onClick, contentPadding = PaddingValues(vertical = 8.dp)) { Text(stringResource(label)) }
+}
+
+/** Below each other: side by side, they do not fit on a small screen. */
 @Composable
 private fun DeviceChoice(device: OtherDevice, onChange: (OtherDevice) -> Unit) {
     val choices = listOf(
         OtherDevice.MAC_LINUX to R.string.mac_linux,
         OtherDevice.WINDOWS to R.string.windows,
         OtherDevice.ANDROID to R.string.android_phone,
+        OtherDevice.IPHONE to R.string.iphone,
     )
     Column(Modifier.selectableGroup()) {
         for ((value, label) in choices) {

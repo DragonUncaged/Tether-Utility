@@ -9,15 +9,10 @@ You need Git for everything here, and Go 1.24 or newer for the command.
 
 ### Windows
 
-In PowerShell. Git:
+In PowerShell:
 
 ```powershell
 winget install --id Git.Git -e --source winget
-```
-
-Go:
-
-```powershell
 winget install --id GoLang.Go -e --source winget
 ```
 
@@ -30,17 +25,12 @@ go version
 
 ### Mac
 
-In the Terminal. Building needs macOS 13 or newer.
-
-Git, which comes with Apple's developer tools. Click **Install** in the window that opens, and wait until it is done:
+In the Terminal. Building needs macOS 13 or newer. The first line gets Git, which comes with Apple's developer tools: click
+**Install** in the window that opens, and wait until it is done. The others get Go, with its own installer. It asks for
+your password:
 
 ```sh
 xcode-select --install
-```
-
-Go, with its own installer. It asks for your password:
-
-```sh
 curl -fL -o go.pkg "https://go.dev/dl/go1.27.5.darwin-$(uname -m | sed 's/x86_64/amd64/').pkg"
 sudo installer -pkg go.pkg -target /
 ```
@@ -54,20 +44,15 @@ go version
 
 ### Linux
 
-On Ubuntu and Debian. Git, `curl` for the next step, and a C compiler and Python for the tests:
+On Ubuntu and Debian. The Go from `apt` is often too old, so this takes it from the Go project and replaces what is in
+`/usr/local/go`:
 
 ```sh
-sudo apt update
-sudo apt install -y git curl build-essential python3
-```
-
-Go. The one from `apt` is often too old, so this takes it from the Go project and replaces what is in `/usr/local/go`:
-
-```sh
+sudo apt update && sudo apt install -y git curl
 curl -fL -o go.tar.gz "https://go.dev/dl/go1.27.5.linux-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" &&
 sudo rm -rf /usr/local/go &&
 sudo tar -C /usr/local -xzf go.tar.gz &&
-sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
+sudo ln -sf /usr/local/go/bin/go /usr/local/bin/
 ```
 
 You can stay in the same window. Both of these must show a version:
@@ -75,6 +60,13 @@ You can stay in the same window. Both of these must show a version:
 ```sh
 git --version
 go version
+```
+
+[The tests](development.md#testing) also need a C compiler, Python and `gofmt`:
+
+```sh
+sudo apt install -y build-essential python3
+sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/
 ```
 
 On other kinds of Linux, install the same things with their own command. On Fedora that is
@@ -164,10 +156,10 @@ powershell -ExecutionPolicy Bypass -File .\tether.ps1 help
 ## Make a release
 
 This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
-[the Android app needs](#without-android-studio). The example is version 0.1.0.
+[the Android app needs](#without-android-studio). The example is version 0.1.1.
 
 1. In `android/app/build.gradle.kts`, set `versionName` and raise `versionCode`. In `README.md`, write the version into the
-   four download links. This compares only the links in the README with each other, not with the version of the app:
+   four download links: two for the app, one for the Mac and one for Windows. This compares only the links in the README with each other, not with the version of the app:
 
    ```sh
    scripts/check-readme.py
@@ -212,14 +204,14 @@ This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
 4. Add the app under the name that the README links to, and its hash:
 
    ```sh
-   cp android/app/build/outputs/apk/debug/app-debug.apk dist/tether-utility-0.1.0.apk
+   cp android/app/build/outputs/apk/debug/app-debug.apk dist/tether-utility-0.1.1.apk
    (cd dist && shasum -a 256 tether-utility-* >SHA256SUMS)
    ```
 
 5. Publish the app and the packages together, once. This is public at once. The tag has a `v`, and `--prerelease` marks it as a test build:
 
    ```sh
-   gh release create v0.1.0 --target "$(git rev-parse HEAD)" --prerelease --title "Tether Utility 0.1.0" dist/*
+   gh release create v0.1.1 --target "$(git rev-parse HEAD)" --prerelease --title "Tether Utility 0.1.1" dist/*
    ```
 
 6. Follow the README once with the real links, on every system you have.
@@ -240,9 +232,21 @@ on an iPhone yet, so expect problems. You need a Mac, an iPhone with iOS 17 or n
 
 1. Install [Xcode](https://apps.apple.com/app/xcode/id497799835) 16 or newer and open it once. Sign in under
    Xcode → Settings → Accounts.
-2. Open `ios/TetherUtility.xcodeproj`. In the left column, open **Config → Signing**.
-3. Write your team ID after `DEVELOPMENT_TEAM =`. It is on [developer.apple.com](https://developer.apple.com/account)
-   under Membership details. Change `com.dragonuncaged.tetherutility` to a name of your own, such as `com.yourname.tether`.
+2. Get [the code](#the-code). In its `ios` folder, run this with your team ID instead of `ABCDE12345` and a name of your
+   own instead of `yourname`. The team ID is on [developer.apple.com](https://developer.apple.com/account) under
+   **Membership details**:
+
+   ```sh
+   printf 'DEVELOPMENT_TEAM = ABCDE12345\nAPP_BUNDLE_ID = com.yourname.tether\n' > Config/Signing.local.xcconfig
+   ```
+
+   This makes the file `ios/Config/Signing.local.xcconfig`, which git ignores. To change something later, edit that file.
+3. Open the project, `ios/TetherUtility.xcodeproj`:
+
+   ```sh
+   open TetherUtility.xcodeproj
+   ```
+
 4. Plug in the iPhone, unlock it and tap **Trust**. Turn on Settings → Privacy & Security → **Developer Mode**.
 5. At the top of the window choose the **TetherUtility** scheme and your iPhone. Press **Run**. The first build needs an
    internet connection.

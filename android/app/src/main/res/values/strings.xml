@@ -32,7 +32,12 @@
     <string name="mac_linux">Mac or Linux</string>
     <string name="windows">Windows</string>
     <string name="android_phone">Android phone</string>
+    <string name="iphone">iPhone</string>
     <string name="open_app_there">Then open %1$s there and tap “%2$s”.</string>
+    <string name="iphone_untried">Nobody has tried this on a real iPhone yet.</string>
+    <string name="get_iphone_app">Get the iPhone app</string>
+    <string name="report_problem">Report a problem</string>
+    <string name="no_browser">There is no browser on this phone to open the page.</string>
     <string name="login_when_asked">When it asks for a login, type:</string>
     <string name="connected">Connected</string>
     <string name="devices">Devices</string>

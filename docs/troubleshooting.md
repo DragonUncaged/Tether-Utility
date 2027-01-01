@@ -1,18 +1,25 @@
 # Troubleshooting
 
 **Android does not install the app.** An older copy may be in the way: debug builds from
-different computers have different keys. Uninstall the old one first.
+different computers have different keys. Uninstall the old one first. If Android asks whether your
+browser may install apps, allow it.
+
+**The download of the command fails or stops halfway.** Then the lines after it run all the same, with
+whatever is in the folder: nothing, half of the program, or an older version. Delete the folder
+`tether-utility-…` and run the whole block again. On the phone's hotspot your carrier may block the
+download, so use other internet for it. If Linux has no `curl`, install it first. On Ubuntu and Debian
+that is `sudo apt install curl`.
 
 **macOS says that it cannot check `tether-utility`, or Windows says that it protected your PC.** You
 downloaded the file with a browser, which marks it, and the program is not signed by Apple or
-Microsoft. Delete it and download it with the command in the [README](../README.md#3-connect-your-computer).
+Microsoft. Delete it and download it with the command in the [README](../README.md#5-run-this-on-the-computer).
 
 **"The program tether-utility is missing next to this script."** The script needs the program that
 comes with it. Keep both in the folder that you unpacked, or download it again. If the program
 disappears again on Windows, your virus scanner may have removed it.
 
 **Which version of the app is this?** The start screen shows it at the bottom, for
-example "Version 0.1.0 (3)". The number in brackets is higher in every newer build.
+example "Version 0.1.1 (10)". The number in brackets is higher in every newer build.
 
 **The app says "Turn on your phone's hotspot", but the phone is on Wi-Fi.** It shares over its
 own hotspot only. Turn the hotspot on, and the screen changes by itself.
@@ -111,7 +118,7 @@ on during an update. Restart the iPhone, and disconnect before the next update.
 
 **Xcode cannot sign the app.** "Personal team" in the message means a free account, which
 Apple does not let use VPN and hotspot features. If the name is taken, choose another
-`APP_BUNDLE_ID` in `ios/Config/Signing.xcconfig`.
+`APP_BUNDLE_ID` in `ios/Config/Signing.local.xcconfig`.
 
 **The computer cannot find a sharing iPhone.** Open Personal Hotspot in the Settings app,
 stay on that screen, and join from the computer. If it has joined and the command still

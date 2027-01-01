@@ -660,7 +660,7 @@ func TestScriptOfTheDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", withoutGo(t))
-	if code, out := script(); code != 1 || !strings.Contains(out, "/Tether-Utility/releases") || !strings.Contains(out, "#install-git-and-go") {
+	if code, out := script(); code != 1 || !strings.Contains(out, "/Tether-Utility/releases") || !strings.Contains(out, "/docs/build.md#git-and-go") {
 		t.Errorf("without Go: exit %d, want 1 and where to get it:\n%s", code, out)
 	}
 	if err := os.Remove(module); err != nil {

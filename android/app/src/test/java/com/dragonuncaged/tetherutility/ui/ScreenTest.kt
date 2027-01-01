@@ -56,8 +56,23 @@ class ScreenTest {
 
     @Test
     fun `shows the commands of the README`() {
-        val lines = File(System.getProperty("fixtures")!!, "../../README.md").readLines().map(String::trim)
+        val lines = linesOf("README.md")
         assertTrue(COMMAND_MAC_LINUX in lines)
         assertTrue(COMMAND_WINDOWS in lines)
     }
+
+    @Test
+    fun `the page about the iPhone app is there, and the README names the same place for problems`() {
+        val (file, heading) = IPHONE_APP_PAGE.substringAfter("/blob/main/").split('#')
+        val headings = linesOf(file).filter { it.startsWith("#") }.map { it.trimStart('#', ' ').lowercase().replace(' ', '-') }
+        assertTrue(heading in headings)
+        assertTrue(linesOf("README.md").any { "($PROBLEMS_PAGE)" in it })
+    }
+
+    @Test
+    fun `the device chosen last time is still known by its name in the settings file`() {
+        assertEquals(listOf("MAC_LINUX", "WINDOWS", "ANDROID", "IPHONE"), OtherDevice.entries.map { it.name })
+    }
+
+    private fun linesOf(file: String) = File(System.getProperty("fixtures")!!, "../../$file").readLines().map(String::trim)
 }
