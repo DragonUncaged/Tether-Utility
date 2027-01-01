@@ -48,6 +48,13 @@ fun batteryQuestion(sdk: Int): Int = when {
     else -> R.string.battery_question_11
 }
 
+/** What the row about battery saving under "Advanced" says. */
+fun batteryNote(unrestricted: Boolean, sdk: Int): Int = when {
+    unrestricted -> R.string.battery_free
+    sdk >= Build.VERSION_CODES.S -> R.string.battery_saved
+    else -> batteryQuestion(sdk)
+}
+
 /** What the user wants to connect. The names are in the settings file, so do not change them. */
 enum class OtherDevice { MAC_LINUX, WINDOWS, ANDROID, IPHONE }
 

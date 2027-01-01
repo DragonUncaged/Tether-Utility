@@ -265,7 +265,7 @@ private fun Advanced(
         )
         Column(Modifier.fillMaxWidth().clickable(onClick = onBattery).padding(vertical = 8.dp)) {
             Text(stringResource(R.string.battery))
-            SmallText(stringResource(if (unrestricted) R.string.battery_free else R.string.battery_saved))
+            SmallText(stringResource(batteryNote(unrestricted, Build.VERSION.SDK_INT)))
         }
     }
 }

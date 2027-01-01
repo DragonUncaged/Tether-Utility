@@ -56,10 +56,13 @@ class ScreenTest {
     }
 
     @Test
-    fun `the question about battery saving fits the Android version`() {
+    fun `the texts about battery saving fit the Android version`() {
         for (sdk in 26..30) assertEquals("$sdk", R.string.battery_question_11, batteryQuestion(sdk))
         for (sdk in 31..34) assertEquals("$sdk", R.string.battery_question, batteryQuestion(sdk))
         for (sdk in 35..36) assertEquals("$sdk", R.string.battery_question_15, batteryQuestion(sdk))
+        for (sdk in 26..30) assertEquals("$sdk", R.string.battery_question_11, batteryNote(false, sdk))
+        for (sdk in 31..36) assertEquals("$sdk", R.string.battery_saved, batteryNote(false, sdk))
+        for (sdk in 26..36) assertEquals("$sdk", R.string.battery_free, batteryNote(true, sdk))
     }
 
     @Test
