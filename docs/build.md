@@ -223,11 +223,13 @@ This needs a Mac with Go, Git, Python 3, the Xcode Command Line Tools, and what
    (cd dist && shasum -a 256 tether-utility-* >SHA256SUMS)
    ```
 
-5. Publish the app and the packages together, once. This is public at once. The tag has a `v`, and `--prerelease` marks it as a test build:
+5. Publish the app and the packages together, once. This is public at once. The tag has a `v`:
 
    ```sh
-   gh release create v0.1.2 --target "$(git rev-parse HEAD)" --prerelease --title "Tether Utility 0.1.2" dist/*
+   gh release create v0.1.2 --target "$(git rev-parse HEAD)" --latest --title "Tether Utility 0.1.2" dist/*
    ```
+
+   `--prerelease` instead of `--latest` is for a build that people should not take by default, because then GitHub does not show it on the repository page.
 
 6. Follow the README once with the real links, on every system you have.
 

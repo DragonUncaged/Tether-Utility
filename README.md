@@ -124,7 +124,7 @@ If something does not work, [open an issue](https://github.com/DragonUncaged/Tet
 - The first time, it downloads 26 MB more.
 - To start and stop without opening the app, add **Share internet** to Android's quick settings.
 - To add a login, open **Advanced** in the app and turn on **Require a password**.
-- This is a test build. So far one Mac used one real phone, with an earlier version of the app, and nobody has tried a real Windows computer. [What was tested](docs/development.md#what-was-tested)
+- This is an early version. So far one Mac used one real phone, with an earlier version of the app, and nobody has tried a real Windows computer. [What was tested](docs/development.md#what-was-tested)
 - It needs Android 8, and Windows 10, macOS 13 or Linux.
 
 </details>

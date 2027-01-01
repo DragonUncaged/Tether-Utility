@@ -179,7 +179,8 @@ used, 172.20.10.1.
   after a second, or later if that happens often. It then shares at the same address and port, with the same
   settings. The devices lose the connections they had open. It does not come back after you have
   stopped it, when the hotspot has gone off or has another address, or more than 3 times in an hour.
-- From Android 12 on, Android may refuse to let it come back. In the tests on an emulator that was rare.
+- From Android 12 on, Android may refuse to let it come back. On an emulator with Android 15 it came back in 16 of 16
+  trials, but not in two runs of the whole test. Once Android had refused it; the other time the reason is not known.
   It does not refuse an app that is left out of battery saving. The app
   asks about that once, and the setting is under **Advanced**.
 - A phone that uses another phone's internet does not connect again by itself if Android ends the app. It
