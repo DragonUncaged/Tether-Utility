@@ -66,7 +66,9 @@ VPN settings. Turn it off there, or connect again.
 
 **The connection ends by itself after a while.** Some phone makers stop apps in
 the background. On the sharing phone, open **Advanced** in the app, tap **Battery saving** and choose
-**Unrestricted**. On Android 15 that is behind **Allow background usage**.
+**Unrestricted**. On Android 15 that is behind **Allow background usage**. On Android 8 to 11 a list
+opens instead. Tap **Not optimized** there and choose **All apps**. Then tap **Tether Utility** and choose
+**Don't optimize**.
 
 **"The last session did not end cleanly."** The command was killed, or the computer lost
 power, while connected. Run `./tether.sh restore`.

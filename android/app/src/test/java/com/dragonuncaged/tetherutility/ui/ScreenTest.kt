@@ -1,5 +1,6 @@
 package com.dragonuncaged.tetherutility.ui
 
+import com.dragonuncaged.tetherutility.R
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
 import com.dragonuncaged.tetherutility.share.ShareError
 import com.dragonuncaged.tetherutility.share.ShareLimits
@@ -52,6 +53,13 @@ class ScreenTest {
         val limits = ShareLimits(devices = 3)
         assertEquals(Screen.Connected(2, limits), screenFor(used.copy(limits = limits), true))
         assertEquals(Screen.Instructions(login), screenFor(used.copy(devices = 0), true))
+    }
+
+    @Test
+    fun `the question about battery saving fits the Android version`() {
+        for (sdk in 26..30) assertEquals("$sdk", R.string.battery_question_11, batteryQuestion(sdk))
+        for (sdk in 31..34) assertEquals("$sdk", R.string.battery_question, batteryQuestion(sdk))
+        for (sdk in 35..36) assertEquals("$sdk", R.string.battery_question_15, batteryQuestion(sdk))
     }
 
     @Test

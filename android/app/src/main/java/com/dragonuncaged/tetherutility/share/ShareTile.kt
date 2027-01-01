@@ -55,7 +55,7 @@ class ShareTile : TileService() {
 
     private suspend fun startSharing(): Boolean {
         // The first time belongs in the app, which asks for the notification.
-        if (!settings(this).contains(DEVICES) || !ShareService.isReady(this)) return false
+        if (!LimitsStore(settings(this)).hasStarted || !ShareService.isReady(this)) return false
         return try {
             ShareService.start(this)
             true

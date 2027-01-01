@@ -78,7 +78,7 @@ class ShareService : LifecycleService() {
 
     private fun begin() {
         if (ConnectService.state.value !is ConnectState.Stopped) return finish(ShareError.CONNECTED)
-        limits = LimitsForm(settings(this).getString(DEVICES, null).orEmpty()).limits() ?: ShareLimits()
+        limits = LimitsStore(settings(this)).load().limits() ?: ShareLimits()
         mutableState.value = ShareState.Starting
         work = lifecycleScope.launch { share() }
     }

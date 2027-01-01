@@ -7,9 +7,6 @@ import androidx.core.content.edit
 /** What the app remembers, apart from the login. */
 fun settings(context: Context): SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-/** The device limit as it was typed. It is there once the user has started sharing in the app. */
-const val DEVICES = "devices"
-
 /** What sharing needs to go on by itself after Android has ended the app in the background. */
 class Comeback(private val settings: SharedPreferences) {
     /** Where the devices know the phone from: its address and port. Null before the first one could know. */

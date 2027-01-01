@@ -275,8 +275,7 @@ private fun Advanced(
 private fun BatteryQuestion(onAnswer: (Boolean) -> Unit) {
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp)) {
-            val has15 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
-            Text(stringResource(if (has15) R.string.battery_question_15 else R.string.battery_question))
+            Text(stringResource(batteryQuestion(Build.VERSION.SDK_INT)))
             Row(Modifier.align(Alignment.End)) {
                 TextButton({ onAnswer(false) }) { Text(stringResource(R.string.battery_no)) }
                 TextButton({ onAnswer(true) }) { Text(stringResource(R.string.battery_open)) }

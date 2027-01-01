@@ -43,8 +43,8 @@ import com.dragonuncaged.tetherutility.connect.ConnectState
 import com.dragonuncaged.tetherutility.connect.Target
 import com.dragonuncaged.tetherutility.connect.isNearOthers
 import com.dragonuncaged.tetherutility.pairing.PairingPayload
-import com.dragonuncaged.tetherutility.share.DEVICES
 import com.dragonuncaged.tetherutility.share.LimitsForm
+import com.dragonuncaged.tetherutility.share.LimitsStore
 import com.dragonuncaged.tetherutility.share.LoginSetting
 import com.dragonuncaged.tetherutility.share.ShareService
 import com.dragonuncaged.tetherutility.share.ShareState
@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Share(state: ShareState, onOtherPhone: () -> Unit) {
-        var devices by rememberSaveable { mutableStateOf(settings.getString(DEVICES, null).orEmpty()) }
+        var devices by rememberSaveable { mutableStateOf(limitsStore.load().devices) }
         var device by rememberSaveable {
             val last = settings.getString(OTHER_DEVICE, null)
             mutableStateOf(OtherDevice.entries.find { it.name == last } ?: OtherDevice.MAC_LINUX)
@@ -161,14 +161,17 @@ class MainActivity : ComponentActivity() {
             state, hotspot, login, LimitsForm(devices), device, version, unrestricted, askBattery = !unrestricted && !batteryAsked,
             // The service reads the file, so show only what is in there.
             onLogin = { if (ShareService.loginStore(this).save(it)) login = it },
-            onLimits = { devices = it.devices },
+            onLimits = {
+                devices = it.devices
+                limitsStore.typed(it)
+            },
             onDevice = {
                 device = it
                 settings.edit { putString(OTHER_DEVICE, it.name) }
             },
             onHotspotSettings = ::openHotspotSettings,
             onStart = {
-                settings.edit { putString(DEVICES, devices) }
+                limitsStore.save(LimitsForm(devices))
                 share()
             },
             onStop = { ShareService.stop(this) },
@@ -254,12 +257,15 @@ class MainActivity : ComponentActivity() {
         openFirst(Intent("android.settings.TETHER_SETTINGS"), Intent(Settings.ACTION_WIRELESS_SETTINGS), Intent(Settings.ACTION_SETTINGS))
 
     /**
-     * This app's page about battery use, or else its page with everything. Android could also
-     * ask with a yes and a no, but for that the app would need one more permission.
+     * This app's page about battery use, or else its page with everything. Up to Android 11 the
+     * choice is in a list of all apps. Android could also ask with a yes and a no, but for that
+     * the app would need one more permission.
      */
     private fun openBatterySettings() {
         val app = "package:$packageName".toUri()
+        val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         openFirst(
+            *if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) arrayOf(list) else emptyArray(),
             Intent("android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL", app),
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app),
             Intent(Settings.ACTION_SETTINGS),
@@ -316,6 +322,7 @@ class MainActivity : ComponentActivity() {
     // ---- both
 
     private val settings by lazy { settings(this) }
+    private val limitsStore by lazy { LimitsStore(settings) }
 
     private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 

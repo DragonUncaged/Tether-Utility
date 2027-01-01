@@ -27,9 +27,12 @@ func TestAndroidBackground(t *testing.T) {
 			return strings.Contains(d.shell("dumpsys tethering"), "wlan0 - TetheredState") == on
 		})
 	}
+	// A busy emulator ignores this now and then.
 	panel := func() {
-		d.shell("cmd statusbar expand-settings")
-		d.waitText(10*time.Second, tile)
+		eventually(d.t, "the quick settings", 30*time.Second, func() bool {
+			d.shell("cmd statusbar expand-settings")
+			return slices.Contains(d.texts(), tile)
+		})
 	}
 	closePanel := func() { d.shell("cmd statusbar collapse; input keyevent KEYCODE_HOME") }
 	t.Cleanup(func() {
@@ -66,18 +69,30 @@ func TestAndroidBackground(t *testing.T) {
 		d.shell("svc wifi disable; cmd statusbar add-tile " + tileID)
 		d.shell("input keyevent KEYCODE_HOME")
 		panel()
-		d.waitText(10*time.Second, tile+", Off")
+		d.waitText(time.Minute, tile+", Off") // Android may still be busy with its start
 		d.screenshot("tile-off")
 		d.tap(tile)
 		d.waitText(20*time.Second, "Turn on your phone's hotspot")
 	})
 
-	step("the app asks once about battery saving", func(t *testing.T) {
+	step("before the first start in the app, the button opens the app, also with a limit typed there", func(t *testing.T) {
 		hotspot(true)
 		d.waitText(20*time.Second, "Your phone's hotspot is on")
 		d.tap("Advanced")
 		d.waitText(5*time.Second, "Battery saving")
 		d.fill("3")
+		closePanel()
+		panel()
+		d.tap(tile)
+		d.waitText(20*time.Second, "Your phone's hotspot is on")
+		if port := d.sharedPort(); port != 0 {
+			t.Errorf("it shares on port %d", port)
+		}
+		time.Sleep(2 * time.Second) // the keyboard comes back with the app
+		d.closeKeyboard()
+	})
+
+	step("the app asks once about battery saving", func(t *testing.T) {
 		d.tap("Start sharing")
 		d.waitText(20*time.Second, "So that Android does not stop sharing")
 		d.screenshot("battery-question")
@@ -139,7 +154,10 @@ func TestAndroidBackground(t *testing.T) {
 		closePanel()
 		comesBack(t)
 		d.open()
-		d.tap("Connection details")
+		d.waitText(20*time.Second, "Connection details")
+		if d.detail("Address") == "" { // still open if Android had saved the screen before the end
+			d.tap("Connection details")
+		}
 		if now := d.detail("Address"); address == "" || now != address {
 			t.Errorf("the address was %q and is %q", address, now)
 		}
@@ -154,6 +172,27 @@ func TestAndroidBackground(t *testing.T) {
 		closePanel()
 		die("")
 		staysOff(t)
+	})
+
+	step("the button shares with the limit that was typed last", func(t *testing.T) {
+		d.open()
+		d.waitText(20*time.Second, "Your phone's hotspot is on")
+		d.tap("Advanced")
+		d.waitText(5*time.Second, "Battery saving")
+		d.fill("1")
+		closePanel()
+		panel()
+		d.tap(tile)
+		d.waitText(10*time.Second, tile+", On")
+		closePanel()
+		// The app shows the limit once a device asks for something, so the phone does that itself.
+		d.shell(fmt.Sprintf(`address=$(ip -4 -o addr show wlan0 | sed 's|.*inet \([0-9.]*\)/.*|\1|')
+			(printf '\005\001\000\005\001\000\001\001\001\001\001\000\120'; sleep 2) | nc -w 3 $address %d`, on(t)))
+		d.open()
+		d.waitText(10*time.Second, "1 of 1")
+		d.tap("Stop sharing")
+		d.waitText(10*time.Second, "Your phone's hotspot is on")
+		closePanel()
 	})
 
 	step("started with the button, it comes back if the app is left out of battery saving", func(t *testing.T) {

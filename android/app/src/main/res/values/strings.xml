@@ -29,6 +29,8 @@
     <string name="tile">Share internet</string>
 
     <string name="battery_question">So that Android does not stop sharing after a while, set this app\'s battery use to “Unrestricted”.</string>
+    <!-- Up to Android 11 the choice is in a list of apps, which starts with only some of them. -->
+    <string name="battery_question_11">So that Android does not stop sharing after a while, tap “Not optimized” in the settings and choose “All apps”. Then tap this app and choose “Don\'t optimize”.</string>
     <!-- Android 15 has the choice one tap further. -->
     <string name="battery_question_15">So that Android does not stop sharing after a while, tap “Allow background usage” in the settings and choose “Unrestricted”.</string>
     <string name="battery_open">Open settings</string>
