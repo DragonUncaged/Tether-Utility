@@ -40,8 +40,12 @@ fun screenFor(state: ShareState, hotspot: Boolean?): Screen = when (state) {
 }
 
 /** What the user wants to connect. The names are in the settings file, so do not change them. */
-enum class OtherDevice { MAC_LINUX, WINDOWS, ANDROID }
+enum class OtherDevice { MAC_LINUX, WINDOWS, ANDROID, IPHONE }
 
 /** What to type on a computer, letter for letter as in the README. */
 const val COMMAND_MAC_LINUX = "./tether.sh connect"
 const val COMMAND_WINDOWS = "powershell -ExecutionPolicy Bypass -File .\\tether.ps1 connect"
+
+/** For people who want to try an iPhone: how to build the app for it, and where to say what does not work. */
+const val IPHONE_APP_PAGE = "https://github.com/DragonUncaged/Tether-Utility/blob/main/docs/build.md#iphone-app"
+const val PROBLEMS_PAGE = "https://github.com/DragonUncaged/Tether-Utility/issues"

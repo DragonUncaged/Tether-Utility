@@ -56,8 +56,17 @@ class ScreenTest {
 
     @Test
     fun `shows the commands of the README`() {
-        val lines = File(System.getProperty("fixtures")!!, "../../README.md").readLines().map(String::trim)
+        val lines = linesOf("README.md")
         assertTrue(COMMAND_MAC_LINUX in lines)
         assertTrue(COMMAND_WINDOWS in lines)
     }
+
+    @Test
+    fun `the page about the iPhone app is there`() {
+        val (file, heading) = IPHONE_APP_PAGE.substringAfter("/blob/main/").split('#')
+        val headings = linesOf(file).filter { it.startsWith("#") }.map { it.trimStart('#', ' ').lowercase().replace(' ', '-') }
+        assertTrue(heading in headings)
+    }
+
+    private fun linesOf(file: String) = File(System.getProperty("fixtures")!!, "../../$file").readLines().map(String::trim)
 }

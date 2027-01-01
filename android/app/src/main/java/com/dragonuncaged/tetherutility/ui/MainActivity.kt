@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.core.content.pm.PackageInfoCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -149,6 +150,7 @@ class MainActivity : ComponentActivity() {
             },
             onStop = { ShareService.stop(this) },
             onCopy = ::copy,
+            onPage = ::openPage,
             onOtherPhone = onOtherPhone,
         )
     }
@@ -290,6 +292,12 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun openPage(address: String) = try {
+        startActivity(Intent(Intent.ACTION_VIEW, address.toUri()))
+    } catch (_: ActivityNotFoundException) { // no browser, or one that is switched off
+        Toast.makeText(this, R.string.no_browser, Toast.LENGTH_LONG).show()
     }
 
     private fun open(settings: String) = try {

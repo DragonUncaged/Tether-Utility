@@ -47,7 +47,7 @@ if (-not (Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $module
 if (-not (Test-Path -LiteralPath $exe)) {
     [Console]::Error.WriteLine('There is no tether-utility.exe next to this script, and Go is not installed to build it.')
     [Console]::Error.WriteLine('Only want to use it? Take the ready-made download: https://github.com/DragonUncaged/Tether-Utility/releases')
-    [Console]::Error.WriteLine('Want to build it? The commands that install Go: https://github.com/DragonUncaged/Tether-Utility#install-git-and-go')
+    [Console]::Error.WriteLine('Want to build it? The commands that install Go: https://github.com/DragonUncaged/Tether-Utility/blob/main/docs/build.md#git-and-go')
     exit 1
 }
 

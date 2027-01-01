@@ -27,6 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASE = "https://github.com/DragonUncaged/Tether-Utility/releases/download/"
 SYSTEM = {"Darwin": "Mac", "Linux": "Linux", "Windows": "Windows"}.get(platform.system())
 ARM = platform.machine().lower() in ("arm64", "aarch64")
+DOWNLOADS = ["tether-utility-VERSION.apk", "tether-utility-VERSION.apk", "tether-utility-mac.tar.gz", "tether-utility-windows.zip"]
 
 
 def read(path):
@@ -38,27 +39,54 @@ def blocks(text):
     return re.findall(r"^```\w+\n(.*?)^```$", text, re.M | re.S)
 
 
-def section(text, heading):
-    """The text below a heading, up to the next one of the same or a higher level."""
-    level = len(heading) - len(heading.lstrip("#"))
-    found = re.search(rf"^{re.escape(heading)}$(.*?)(?=^#{{1,{level}}} |\Z)", text, re.M | re.S)
-    if not found:
-        sys.exit(f'README.md has no heading "{heading}"')
-    return found[1]
+def only(pattern, text, what):
+    """The groups of a pattern that has to be there once."""
+    found = re.findall(pattern, text, re.M | re.S)
+    if len(found) != 1:
+        sys.exit(f"README.md has {what} {len(found)} times, not once")
+    return found[0]
+
+
+def closed_section(text, title):
+    """What a click on the title shows. Only for one that has no other section inside."""
+    return only(rf"<summary><b>{re.escape(title)}</b>[^<\n]*</summary>(.*?)</details>", text, f'the section "{title}"')
+
+
+def block_to_connect(text, system):
+    """The block below the line that starts with the system's name, as the README wants it on this computer."""
+    part = only(r"^### 5\. Run this on the computer$(.*?)^### ", text, "step 5")
+    block = only(rf"^\*\*{'Windows' if system == 'Windows' else 'Mac'}\*\*[^\n]*\n\n```\w+\n(.*?)^```$", part, f"the block for {system}")
+    # What to write instead comes from the README too, so that this tries its words and not ours.
+    if system == "Linux":
+        linux, mac = only(r"^\*\*Mac\*\* \(Linux: write `([\w-]+)` instead of `([\w-]+)`, both times\)$", part, "what to write on Linux")
+        if block.count(mac) != 2:
+            sys.exit(f'"{mac}" is in the block {block.count(mac)} times, not both times')
+    arm_linux, arm_mac, arm_windows, windows = only(
+        r"^\| The computer has an ARM processor \| Linux: `([\w-]+)` instead of `([\w-]+)`\. Windows: `([\w-]+)` instead of `([\w-]+)`\.",
+        text, "what to write on ARM")
+    if system == "Linux":
+        block = block.replace(arm_mac, arm_linux) if ARM else block.replace(mac, linux)
+    if system == "Windows" and ARM:
+        block = block.replace(windows, arm_windows)
+    return block
 
 
 def check_links():
     readme, build = read("README.md"), read("docs/build.md")
     problems = []
-    links = re.findall(re.escape(RELEASE) + r"v([^/\s]+)/([^\s)]+)", readme)
+    links = re.findall(re.escape(RELEASE) + r'v([^/\s]+)/([^\s)"]+)', readme)
     versions = {version for version, _ in links}
     versions |= {v for _, name in links for v in re.findall(r"-(\d[\d.]*)\.apk$", name)}
     if len(versions) != 1:
         problems.append(f"the downloads in README.md must name one version, not {sorted(versions)}")
-    if len(links) != 4:
-        problems.append(f"README.md has {len(links)} downloads, not 4")
-    for block in blocks(section(readme, "### Install Git and Go")):
-        if block not in build:
+    names = sorted(name.replace(f"-{version}.apk", "-VERSION.apk") for version, name in links)
+    if names != DOWNLOADS:
+        problems.append(f"the downloads in README.md must be {DOWNLOADS}, not {names}")
+    install = blocks(closed_section(readme, "Install Git and Go"))
+    if len(install) != 3:
+        problems.append(f"README.md installs Git and Go in {len(install)} blocks, not one each for Mac, Linux and Windows")
+    for block in install:
+        if block not in blocks(build):
             problems.append("docs/build.md does not have this block of README.md:\n" + block)
     if problems:
         sys.exit("\n".join(problems))
@@ -113,7 +141,8 @@ def shell(commands, folder, env, prefix=()):
         lines = [f"{line}\nif (-not $?) {{ exit 1 }}" for line in commands.strip().splitlines()]
         call = [tool("WindowsPowerShell\\v1.0\\powershell.exe"), "-NoProfile", "-Command", "\n".join(lines)]
     else:
-        call = [*prefix, "/bin/zsh" if SYSTEM == "Mac" else "bash", "-ec", commands]
+        # With pipefail, because a download that fails into a pipe does not stop "-e" otherwise.
+        call = [*prefix, "/bin/zsh" if SYSTEM == "Mac" else "bash", "-o", "pipefail", "-ec", commands]
     print(commands, flush=True)
     done = subprocess.run(call, cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           encoding="utf-8", errors="replace")
@@ -172,14 +201,10 @@ def run(packages, prefix=()):
     if not SYSTEM:
         sys.exit("The README has no part for this system")
     env = without_go()
-    parts = blocks(section(read("README.md"), "### " + SYSTEM))
-    if len(parts) != 2 or not parts[1].rstrip().endswith(" connect") or parts[1].count("\n") != 1:
-        sys.exit(f'"### {SYSTEM}" needs two blocks: the download, and one line that connects')
-    once, connect = parts
-    if ARM and SYSTEM == "Linux":
-        once = once.replace("x64", "arm64")
-    if ARM and SYSTEM == "Windows":
-        once = once.replace("windows", "windows-arm64")
+    lines = block_to_connect(read("README.md"), SYSTEM).splitlines(keepends=True)
+    once, connect = "".join(lines[:-1]), lines[-1]
+    if not connect.endswith(" connect\n") or " connect\n" in once or not lines[-2].startswith("cd "):
+        sys.exit(f'the block for {SYSTEM} must end with "cd" and the one line that connects, which are for the next time too')
 
     class Handler(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -189,7 +214,7 @@ def run(packages, prefix=()):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     once, changed = re.subn(re.escape(RELEASE) + r"v[^/]+/", f"http://127.0.0.1:{server.server_port}/", once)
     if changed != 1:
-        sys.exit("the first block must download one file of the release")
+        sys.exit("the block must download one file of the release")
 
     work = tempfile.mkdtemp(prefix="tether readme ")  # with a space
     folder = os.path.join(work, once.split()[-1])

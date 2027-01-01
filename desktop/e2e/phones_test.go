@@ -72,6 +72,13 @@ func TestAndroidPhones(t *testing.T) {
 		if shown := strings.Join(sharer.texts(), " "); strings.Contains(shown, "tether.sh") {
 			t.Errorf("it shows a command for a phone: %s", shown)
 		}
+		sharer.tap("iPhone")
+		sharer.waitText(5*time.Second, "Then open Tether Utility there and tap “Connect”.")
+		sharer.screenshot("share-iphone")
+		if shown := sharer.texts(); !slices.Contains(shown, "Get the iPhone app") || !slices.Contains(shown, "Report a problem") {
+			t.Errorf("the links for the iPhone are missing: %q", shown)
+		}
+		sharer.tap("Android phone")
 		sharer.tap("Connection details")
 		address = sharer.detail("Address")
 	})

@@ -1,6 +1,6 @@
 # Commands
 
-Run these in the folder that you [downloaded and unpacked](../README.md#3-connect-your-computer), or in the `desktop` folder
+Run these in the folder that you [downloaded and unpacked](../README.md#5-run-this-on-the-computer), or in the `desktop` folder
 of the code. On Windows, write
 `powershell -ExecutionPolicy Bypass -File .\tether.ps1` where these say `./tether.sh`.
 
@@ -12,13 +12,28 @@ of the code. On Windows, write
 | `help` | Show all options. |
 | `scan`, `probe`, `config`, `qr` | For troubleshooting. `help` explains them. |
 
-`connect` and `restore` change network settings, so they ask for admin rights: `tether.sh` for your password, through
-`sudo`, and Windows with its usual prompt. On Windows the rest then happens in a new window.
+`connect` and `restore` change network settings, so they ask for admin rights:
+
+- **Mac and Linux:** for the password you use to log in to the computer, through `sudo`. It does not show while you type.
+- **Windows:** with its usual **Yes** or **No**. It calls the publisher unknown, because the program is not signed. After
+  **Yes** the rest happens in a new window.
+
+Wait for **Connected**, and leave the window open. Every app on the computer then uses the phone's internet.
 
 `connect` and `restore` end with 0 when all is well, 1 when something failed, 2 for
 wrong usage and 3 when network settings are still waiting to be restored.
 
-Ctrl-C puts the settings back. If the internet does not work after a crash or a restart, run `./tether.sh restore`.
+Ctrl-C puts the settings back. Then tap **Stop sharing** on the phone and turn its hotspot off. If the internet does not
+work after a crash or a restart, run `./tether.sh restore`.
+
+Next time you do not download anything again. Open a new window and go back to the folder. If you did not change the folder
+before the download, this takes you there, and with an ARM processor on Linux or Windows the name ends with `arm64`:
+
+| | |
+|---|---|
+| Mac | `cd tether-utility-mac` |
+| Linux | `cd tether-utility-linux-x64` |
+| Windows | `cd tether-utility-windows` |
 
 While you are connected, the command looks once a minute whether the phone is still there and has room for this
 computer, and every few seconds while one of the two is not so. So it can take a minute until it says that the phone has

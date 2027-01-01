@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200" width="240" height="200" role="img" aria-label="Step 1: install the app on your phone" font-family="-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<rect x="1" y="1" width="238" height="198" rx="16" fill="#EEF0FA" stroke="#D3D7E8" stroke-width="1.5"/>
+<circle cx="25" cy="25" r="14" fill="#495D92"/><text x="25" y="30.5" font-size="16" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<rect x="84" y="14" width="72" height="144" rx="13" fill="#1B1B21"/><rect x="88.5" y="19" width="63" height="134" rx="9" fill="#F9F8FE"/><rect x="110" y="22.5" width="20" height="3.5" rx="1.75" fill="#C9CCDB"/><g transform="translate(97 40)"><rect width="46" height="46" rx="13" fill="#12504A"/><g transform="translate(-4 -4)scale(.5)">
+<path fill="#fff" fill-rule="evenodd" d="M37 32h18a5 5 0 0 1 5 5v34a5 5 0 0 1-5 5h-18a5 5 0 0 1-5-5v-34a5 5 0 0 1 5-5zM37 38v28h18v-28zM43 69v3h6v-3z"/>
+<g fill="none" stroke="#8FE3CF" stroke-width="4.5" stroke-linecap="round"><path d="M66 45a13 13 0 0 1 0 18"/><path d="M72 38a23 23 0 0 1 0 32"/></g></g></g><rect x="46" y="104" width="148" height="36" rx="18" fill="#1B1B21" opacity=".14"/><rect x="46" y="102" width="148" height="36" rx="18" fill="#495D92" stroke="#495D92"/><path d="M73 111v13m-6-6l6 6 6-6M66 129h14" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><text x="129" y="125.500" font-size="16" font-weight="650" fill="#fff" text-anchor="middle">Download</text><path d="M224 86l7 8-7 8" fill="none" stroke="#495D92" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="120" y="184" font-size="18" font-weight="650" fill="#1B1B21" text-anchor="middle">Install the app</text>
+</svg>
